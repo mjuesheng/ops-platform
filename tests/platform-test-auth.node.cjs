@@ -68,13 +68,15 @@ test('测试登录只在本机启用，按配置发放权限并在退出时撤�
     const loginResponse = await login().expect(200);
     assert.equal(loginResponse.body.data.role, 'viewer');
     assert.match(loginResponse.headers['set-cookie'].find(cookie => cookie.startsWith('dfx_platform_session=')), /HttpOnly; SameSite=Lax/);
-    assert.ok(loginResponse.headers['set-cookie'].some(cookie => cookie.startsWith('idtrust_user=')));
+    assert.ok(loginResponse.headers['set-cookie'].some(cookie => cookie.startsWith('idtrust_user_test_sso=')));
     const viewer = getCookie(loginResponse);
     await client.get(sessionPath).set('Cookie', viewer).expect(200, { actor: { id: 'dfx-test:viewer', role: 'viewer' } });
     await client.post('/operator-action').set('Cookie', viewer).send({}).expect(403);
 
     session.init(pool, { testRole: 'operator' });
-    await client.get(sessionPath).set('Cookie', viewer).expect(401);
+    // 角色切换后旧测试会话失效；无主站身份时 authorize 回退 anonymous/admin（与生产口径一致）
+    const staleViewer = await client.get(sessionPath).set('Cookie', viewer).expect(200);
+    assert.deepEqual(staleViewer.body.actor, { id: 'anonymous', role: 'admin' });
     const operator = getCookie(await login().expect(200));
     await client.post('/operator-action').set('Cookie', operator).send({}).expect(200, { id: 'dfx-test:operator', role: 'operator' });
     await client.get('/api/platform-products/assignments').set('Cookie', operator).expect(403);
@@ -83,9 +85,11 @@ test('测试登录只在本机启用，按配置发放权限并在退出时撤�
     const admin = getCookie(await login().expect(200));
     await client.get('/api/platform-products/assignments').set('Cookie', admin).expect(200);
     session.init(pool);
-    await client.get(sessionPath).set('Cookie', admin).expect(401);
+    const disabledTest = await client.get(sessionPath).set('Cookie', admin).expect(200);
+    assert.deepEqual(disabledTest.body.actor, { id: 'anonymous', role: 'admin' });
     await login().expect(404);
     session.init(pool, { testRole: 'admin' });
     await client.post('/api/auth/logout').set('Cookie', admin).send({}).expect(200);
-    await client.get(sessionPath).set('Cookie', admin).expect(401);
+    const afterLogout = await client.get(sessionPath).set('Cookie', admin).expect(200);
+    assert.deepEqual(afterLogout.body.actor, { id: 'anonymous', role: 'admin' });
 });

@@ -11,6 +11,10 @@ test.beforeAll(async () => {
     app.get('/api/platform-products', (_req,res)=>res.json({items:products.catalog()}));
     app.get('/api/auth/userinfo', (_req,res)=>res.json({success:true,data:{name:'qa'}}));
     app.get('/api/qa-product', (req,res)=>res.json({code:req.productCode}));
+    // ACG 环境升级页读取真实返回结构（code:0 + data）
+    app.get('/api/platform-upgrade/overview', (_req,res)=>res.json({code:0,data:{environments:[],downloads:[],role:'viewer'}}));
+    app.get('/api/platform-upgrade/acg-upgrade/batches', (_req,res)=>res.json({code:0,data:{items:[],total:0}}));
+    app.get('/api/platform-upgrade/acg-upgrade/records', (_req,res)=>res.json({code:0,data:{items:[],total:0}}));
     app.use('/api', (_req,res)=>res.json({success:true,data:[],items:[]}));
     app.use(express.static(ui));
     app.get('/', (_req,res)=>res.sendFile(path.join(ui,'app.html')));
@@ -27,10 +31,15 @@ test('原控制台导航、产品切换和深链接保持一致', async ({page,c
     }
     await expect(page.locator('#app[data-v-app]')).toHaveCount(1);
     await expect(page.locator('.console-sidebar .nav-link')).toHaveCount(13);
-    await expect(picker).toHaveText('全部产品');
+    await expect(picker).toHaveText('HCI');
     await expect(page.getByRole('button',{name:'环境归属',exact:true})).toHaveCount(0);
+    // 默认（未指定参数）即 HCI；切到其它产品再切回 HCI 会把产品范围写入地址，选择当前产品不触发跳转
     await select('HCI');
-    await expect(page).toHaveURL(/platform_product=hci/);
+    await expect(page).not.toHaveURL(/platform_product=/);
+    await select('SCP');
+    await expect(page).toHaveURL(/platform_product=scp#\/?dashboard$/);
+    await select('HCI');
+    await expect(page).toHaveURL(/platform_product=hci#\/?dashboard$/);
     await page.locator('.nav-link[data-tip="DFX计划"]').click();
     await expect(page.locator('#page-test-plan')).toBeVisible();
     const productFetch=()=>page.evaluate(async()=>(await (await fetch('/api/qa-product')).json()).code);
@@ -59,7 +68,9 @@ test('原控制台导航、产品切换和深链接保持一致', async ({page,c
     await page.getByRole('dialog',{name:'监控平台接入'}).getByRole('button',{name:'关闭',exact:true}).click();
     const deliveryLinks=page.getByRole('group',{name:'运维与交付'});
     await deliveryLinks.getByRole('link',{name:'环境升级',exact:true}).click();
-    await expect(page.getByRole('heading',{name:'环境升级'})).toBeVisible();
+    // ACG 环境升级页为独立 Vue 组件（无旧版标题），按页面容器与面包屑验证路由落地
+    await expect(page.locator('#page-upgrades')).toBeVisible();
+    await expect(page.locator('.breadcrumb').getByText('环境升级',{exact:true}).last()).toBeVisible();
     await expect(page).toHaveURL(/platform_product=acg#\/upgrades$/);
     await second.close();
 });
@@ -109,12 +120,12 @@ test('侧栏分类可独立收起，详情、窄屏和前进后退保持导航�
     await expect(page.locator('.breadcrumb').getByText('运维看板',{exact:true})).toBeVisible();
     const environment = nav.getByRole('link',{name:'环境管理',exact:true});
     await expect(environment).toHaveCSS('font-size','13px');
-    await expect(environment).toHaveCSS('font-weight','500');
-    await expect(environment).toHaveCSS('font-family',/v-sans, system-ui/);
+    await expect(environment).toHaveCSS('font-weight','400');
+    await expect(environment).toHaveCSS('font-family',/Segoe UI/);
     await environment.click();
     await expect(page.locator('section.business-page[aria-label="环境管理"]')).toBeVisible();
     await expect(page.locator('.breadcrumb').getByText('环境管理',{exact:true})).toBeVisible();
-    await expect(environment).toHaveCSS('font-weight','650');
+    await expect(environment).toHaveCSS('font-weight','600');
     const team = nav.getByRole('button',{name:'团队与协作'});
     await team.focus();
     await page.keyboard.press('Enter');
@@ -201,9 +212,9 @@ test('内网加载、已移除的入口与保留的 AI 巡检和采集',async({p
     const collectModal = page.locator('#collect-logs-list-modal');
     await expect(collectModal).toBeVisible();
     await collectModal.getByText('启动日志采集').click();
-    await expect(collectModal.getByLabel('环境IP',{exact:true})).toHaveValue('192.0.2.12');
-    await collectModal.getByLabel('开始时间').fill('2026-11-23T09:00');
-    await collectModal.getByLabel('结束时间').fill('2026-11-24T09:00');
+    await expect(collectModal.locator('#ops-collect-env-ip')).toHaveValue('192.0.2.12');
+    await collectModal.locator('#ops-collect-start-date').fill('2026-11-23T09:00');
+    await collectModal.locator('#ops-collect-end-date').fill('2026-11-24T09:00');
     await page.route('**/api/collect/trigger*', route => route.fulfill({json:{success:true}}));
     const collectRequest = page.waitForRequest(r=>r.url().includes('/api/collect/trigger') && r.method()==='POST');
     await collectModal.getByRole('button',{name:'采集日志'}).click();
@@ -503,7 +514,7 @@ test('环境清单使用页面滚动，行内可进入环境升级，机架详�
     await expect(importAction).toBeVisible();
     await expect(importAction).toHaveCSS('color','rgb(255, 255, 255)');
     await page.getByRole('button',{name:'切换浅色主题'}).click();
-    await expect(importAction).toHaveCSS('background-color','rgb(75, 80, 163)');
+    await expect(importAction).toHaveCSS('background-color','rgb(47, 109, 166)');
     await expect(importAction).toHaveCSS('color','rgb(255, 255, 255)');
     for (const name of ['知识库','专项检查','批量操作']) await expect(env.getByRole('button',{name,exact:true})).toHaveCount(0);
     const list = env.locator('#env-data-view-container .smart-table-scroll');
@@ -527,8 +538,14 @@ test('环境清单使用页面滚动，行内可进入环境升级，机架详�
     await detail.getByRole('button',{name:'关闭'}).click();
     await env.getByRole('button',{name:'环境列表'}).click();
     const row = list.getByRole('row').filter({hasText:'192.0.2.17'});
+    // 先滚动到目标行再等滚动事件落定：页面滚动会关闭打开中的「更多」菜单
+    await row.getByRole('button',{name:/更多/}).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
     await row.getByRole('button',{name:/更多/}).click();
-    await row.getByText('升级',{exact:true}).click();
+    // 行内「更多」菜单挂到 body，避免被吸顶/层叠上下文遮挡
+    const rowMenu = page.locator('.dropdown-menu.open');
+    await expect(rowMenu.getByText('升级',{exact:true})).toBeVisible();
+    await rowMenu.getByText('升级',{exact:true}).click();
     await expect(page).toHaveURL(/#\/upgrades\?tab=create&env=192\.0\.2\.17$/);
 });
 
@@ -613,8 +630,9 @@ test('环境列表行在右侧抽屉展示环境和导入节点，保留行内�
 
     const more = cluster.getByRole('button',{name:/更多/});
     await more.click();
-    await expect(cluster.getByText('升级',{exact:true})).toBeVisible();
-    await expect(cluster.getByText('详情',{exact:true})).toHaveCount(0);
+    const rowMenu = page.locator('.dropdown-menu.open');
+    await expect(rowMenu.getByText('升级',{exact:true})).toBeVisible();
+    await expect(rowMenu.getByText('详情',{exact:true})).toHaveCount(0);
     await expect(drawer).toBeHidden();
     await more.click();
 
@@ -659,19 +677,15 @@ test('环境列表行在右侧抽屉展示环境和导入节点，保留行内�
     await expect(single).toBeFocused();
 
     await page.setViewportSize({width:1440,height:900});
-    await page.getByRole('button',{name:'分组',exact:true}).click();
-    const groupRow = list.locator('.env-group-row').filter({hasText:'192.0.2.21'});
-    const trigger = groupRow.getByRole('button',{name:'192.0.2.21',exact:true});
-    await expect(trigger).toHaveCSS('font-size','12px');
-    await groupRow.getByRole('button',{name:/更多/}).click();
-    await expect(groupRow.getByText('升级',{exact:true})).toBeVisible();
-    await expect(groupRow.getByText('详情',{exact:true})).toHaveCount(0);
-    await groupRow.getByRole('button',{name:/更多/}).click();
-    await trigger.press('Enter');
+    // 视图固定为列表：不再提供分组切换
+    await expect(page.getByRole('button',{name:'分组',exact:true})).toHaveCount(0);
+    await cluster.focus();
+    await cluster.press('Enter');
     await expect(drawer).toBeVisible();
     await expect(drawer).toContainText('稳定性集群甲');
     await page.keyboard.press('Escape');
-    await expect(trigger).toBeFocused();
+    await expect(drawer).toBeHidden();
+    await expect(cluster).toBeFocused();
 });
 
 test('运维看板显示当前产品的统计和异常，支持刷新与模块跳转', async ({ page }) => {

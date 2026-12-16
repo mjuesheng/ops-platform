@@ -50,7 +50,7 @@ bash docs/api/check_apis.sh
 或手动生成清单：
 
 ```bash
-cd /root/workspace/dfx-ops-console
+cd "$(git rev-parse --show-toplevel)"
 grep -rn "router\.(get|post|put|delete|patch)(" \
   Service/dfx_platform/ Service/api_server/ \
   --include="*.js" \

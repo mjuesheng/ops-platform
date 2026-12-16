@@ -16,13 +16,17 @@ const root=path.resolve(__dirname,'..');
 // SQLite exercises transactions, constraints and SQL filtering locally. Translate the MySQL JOIN UPDATE separately.
 function fixturePool() {
   const db=new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE env_info(id INTEGER PRIMARY KEY,cluster_ip TEXT,platform_product_code TEXT,collect_password TEXT);
+  db.exec(`CREATE TABLE env_info(id INTEGER PRIMARY KEY,env_key TEXT,cluster_ip TEXT,arch TEXT,platform_product_code TEXT,collect_password TEXT,ssh_user TEXT,ssh_port INTEGER,acg_username TEXT,acg_password TEXT,front_password TEXT);
     CREATE TABLE upgrade_record(id INTEGER PRIMARY KEY,cluster_ip TEXT,product TEXT,upgrade_file TEXT,product_version TEXT,status TEXT,start_time TEXT,end_time TEXT,error_msg TEXT,log_content TEXT,interrupt_step TEXT,interrupt_reason TEXT);
     CREATE TABLE platform_upgrade_package(id TEXT PRIMARY KEY,product_code TEXT,filename TEXT,version TEXT,sha256 TEXT,size_bytes INTEGER,created_by TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,retired_at TEXT);
     CREATE TABLE platform_upgrade_batch(id TEXT PRIMARY KEY,product_code TEXT,name TEXT,package_id TEXT,dry_run INTEGER,request_key TEXT,input_sha TEXT,created_by TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(product_code,created_by,request_key));
-    CREATE TABLE platform_upgrade_target(id TEXT PRIMARY KEY,batch_id TEXT,env_id INTEGER,cluster_ip TEXT,active_ip TEXT UNIQUE,legacy_id INTEGER,status TEXT,message TEXT,pid INTEGER,worker_id TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE platform_upgrade_download(id TEXT PRIMARY KEY,product_code TEXT,filename TEXT,active_file TEXT UNIQUE,status TEXT,bytes_done INTEGER DEFAULT 0,total_bytes INTEGER,message TEXT,created_by TEXT,worker_id TEXT,published_sha TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-    INSERT INTO env_info VALUES(1,'192.0.2.1','acg','fixture'),(2,'192.0.2.2','hci','fixture'),(3,'192.0.2.3','acg','fixture'),(4,'192.0.2.4',NULL,NULL);
+    CREATE TABLE platform_upgrade_target(id TEXT PRIMARY KEY,batch_id TEXT,env_id INTEGER,cluster_ip TEXT,active_ip TEXT UNIQUE,legacy_id INTEGER,status TEXT,message TEXT,pid INTEGER,worker_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,started_at TEXT,finished_at TEXT,exit_code INTEGER,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE platform_upgrade_download(id TEXT PRIMARY KEY,product_code TEXT,url TEXT,filename TEXT,target_path TEXT,arch TEXT,active_file TEXT UNIQUE,status TEXT,bytes_done INTEGER DEFAULT 0,total_bytes INTEGER,message TEXT,created_by TEXT,worker_id TEXT,published_sha TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+    INSERT INTO env_info(id,env_key,cluster_ip,arch,platform_product_code,collect_password,ssh_user,ssh_port,acg_username,acg_password,front_password) VALUES
+      (1,'cluster-192.0.2.1','192.0.2.1','x86_64','acg','fixture','admin',22,'admin','xos','front'),
+      (2,'cluster-192.0.2.2','192.0.2.2','x86_64','hci','fixture','admin',22,NULL,NULL,NULL),
+      (3,'cluster-192.0.2.3','192.0.2.3','x86_64','acg','fixture','admin',22,'admin','xos','front'),
+      (4,'cluster-192.0.2.4','192.0.2.4','x86_64',NULL,NULL,NULL,NULL,NULL,NULL,NULL);
     INSERT INTO upgrade_record(id,cluster_ip,status) VALUES(9,'192.0.2.1','completed'),(10,'192.0.2.2','completed');
     INSERT INTO upgrade_record(id,cluster_ip,product,status) VALUES(11,'192.0.2.1','hci_sec','completed'),(12,'192.0.2.4','ske_business','completed');`);
   const pool={
@@ -55,11 +59,17 @@ async function mysqlFixture(t,port){
   await admin.query('CREATE DATABASE '+name+' CHARACTER SET utf8mb4');
   const pool=mysql.createPool({...login,database:name,connectionLimit:8});
   t.after(async()=>{await pool.end();await admin.query('DROP DATABASE '+name);await admin.end();});
-  await pool.query('CREATE TABLE env_info(id INTEGER PRIMARY KEY,cluster_ip VARCHAR(64),platform_product_code VARCHAR(64),collect_password TEXT)');
+  await pool.query('CREATE TABLE env_info(id INTEGER PRIMARY KEY,env_key VARCHAR(64),cluster_ip VARCHAR(64),arch VARCHAR(16),platform_product_code VARCHAR(64),collect_password TEXT,ssh_user VARCHAR(64),ssh_port INT,acg_username VARCHAR(64),acg_password VARCHAR(128),front_password VARCHAR(128))');
   await pool.query('CREATE TABLE upgrade_record(id INTEGER PRIMARY KEY,cluster_ip VARCHAR(64),product VARCHAR(64),upgrade_file TEXT,product_version TEXT,status VARCHAR(24),start_time DATETIME,end_time DATETIME,error_msg TEXT,log_content TEXT,interrupt_step TEXT,interrupt_reason TEXT)');
-  const source=await fs.readFile(path.join(root,'database/migrations/20261123_120000_platform_upgrade.sql'),'utf8');
-  for(const statement of source.split(';').map(s=>s.trim()).filter(Boolean))await pool.query(statement);
-  await pool.query("INSERT INTO env_info VALUES(1,'192.0.2.1','acg','fixture'),(2,'192.0.2.2','hci','fixture'),(3,'192.0.2.3','acg','fixture'),(4,'192.0.2.4',NULL,NULL)");
+  for(const name of ['20261123_120000_platform_upgrade.sql','20261125_190000_platform_upgrade_target_timestamps.sql','20261125_200000_platform_upgrade_download_parity.sql']) {
+    const source=await fs.readFile(path.join(root,'database/migrations',name),'utf8');
+    for(const statement of source.split(';').map(s=>s.trim()).filter(Boolean))await pool.query(statement);
+  }
+  await pool.query(`INSERT INTO env_info(id,env_key,cluster_ip,arch,platform_product_code,collect_password,ssh_user,ssh_port,acg_username,acg_password,front_password) VALUES
+    (1,'cluster-192.0.2.1','192.0.2.1','x86_64','acg','fixture','admin',22,'admin','xos','front'),
+    (2,'cluster-192.0.2.2','192.0.2.2','x86_64','hci','fixture','admin',22,NULL,NULL,NULL),
+    (3,'cluster-192.0.2.3','192.0.2.3','x86_64','acg','fixture','admin',22,'admin','xos','front'),
+    (4,'cluster-192.0.2.4','192.0.2.4','x86_64',NULL,NULL,NULL,NULL,NULL,NULL,NULL)`);
   await pool.query("INSERT INTO upgrade_record(id,cluster_ip,status) VALUES(9,'192.0.2.1','completed'),(10,'192.0.2.2','completed')");
   await pool.query("INSERT INTO upgrade_record(id,cluster_ip,product,status) VALUES(11,'192.0.2.1','hci_sec','completed'),(12,'192.0.2.4','ske_business','completed')");
   return pool;
@@ -70,6 +80,20 @@ test('scoped upgrade API, execution receipts, cancellation and real ranged local
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ops-upgrade-test-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
   const pool=process.env.OPS_UPGRADE_TEST_MYSQL_PORT?await mysqlFixture(t,process.env.OPS_UPGRADE_TEST_MYSQL_PORT):fixturePool();
   if(pool.db)t.after(()=>pool.db.close());
+  // ACG 预检/演练会探测 https://<环境IP>/xos/_login.html；测试夹具环境为文档保留地址，这里直接返回可达。
+  const https=require('node:https');
+  const {EventEmitter}=require('node:events');
+  const originalHttpsRequest=https.request;
+  https.request=function(options,callback){
+    if(options && options.host==='192.0.2.1'){
+      const req=new EventEmitter();
+      req.destroy=()=>{};
+      req.end=()=>{setImmediate(()=>{const res=new EventEmitter();res.statusCode=200;res.resume=()=>{};callback(res);});};
+      return req;
+    }
+    return originalHttpsRequest.apply(this,arguments);
+  };
+  t.after(()=>{https.request=originalHttpsRequest;});
   const blob=Buffer.alloc(5*1024*1024,47);
   const hash=createHash('sha256').update(blob).digest('hex');
   let ranges=0;

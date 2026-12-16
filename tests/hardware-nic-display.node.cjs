@@ -8,9 +8,14 @@ const assert = require('node:assert/strict');
 
 const panel = { innerHTML: '' };
 const context = vm.createContext({
+    addEventListener() {},
+    removeEventListener() {},
     localStorage: { getItem() { return null; } },
     document: {
         addEventListener() {},
+        removeEventListener() {},
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
         getElementById() { return panel; },
         createElement() {
             return {
@@ -25,6 +30,7 @@ const context = vm.createContext({
     },
 });
 context.window = context;
+vm.runInContext(readFileSync(path.join(__dirname, '../Web_UI/common/utils.js'), 'utf8'), context);
 vm.runInContext(readFileSync(path.join(__dirname, '../Web_UI/pages/environments.js'), 'utf8'), context);
 
 const intel = 'Intel Corporation Ethernet Controller X710 for 10GbE SFP+ [8086:1572] (rev 02)';

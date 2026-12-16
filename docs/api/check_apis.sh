@@ -7,7 +7,9 @@
 #   3. 检查接口是否已有测试用例
 
 set -e
-cd /root/workspace/dfx-ops-console
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+cd "$REPO_ROOT"
 
 echo "============================================"
 echo "  API 自检：代码 → 文档 → 测试"
@@ -38,8 +40,8 @@ echo "【Step 2】检查文档同步..."
 DOC_FILES=$(find docs/api -name "*.md" ! -name "README.md" ! -name "MANIFEST.md" ! -name "check_apis.sh" ! -name "common.md" 2>/dev/null)
 DOC_COUNT=0
 for f in $DOC_FILES; do
-  count=$(grep -cE "GET|POST|PUT|DELETE|PATCH" "$f" 2>/dev/null || echo 0)
-  DOC_COUNT=$((DOC_COUNT + count))
+  count=$(grep -cE "GET|POST|PUT|DELETE|PATCH" "$f" 2>/dev/null || true)
+  DOC_COUNT=$((DOC_COUNT + ${count:-0}))
 done
 echo "  文档接口总数: $DOC_COUNT (约)"
 echo ""

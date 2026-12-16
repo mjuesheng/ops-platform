@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
 import { NButton, NInput, NSpin } from 'naive-ui';
 import { ArrowLeft, RefreshCw } from 'lucide-vue-next';
 import {
@@ -28,7 +28,7 @@ import {
  *  - 接口返回/错误文案与旧实现一致
  */
 
-const catalog = ref<MlCatalog | null>(null);
+const catalog = shallowRef<MlCatalog | null>(null);
 const loadingCatalog = ref(false);
 const catalogError = ref('');
 const search = ref('');
@@ -38,13 +38,15 @@ const activeTab = ref<'specs' | 'scenes'>('specs');
 const specTitle = ref('未选择类型');
 const specLoading = ref(false);
 const specError = ref('');
-const specData = ref<MlSpec | null>(null);
+const specData = shallowRef<MlSpec | null>(null);
 const expandedModels = reactive(new Set<string>());
 const expandedCats = reactive(new Set<string>());
 const subText = ref('按模型与接口查看类型定义');
 
 let catalogRequest = 0;
 let specRequest = 0;
+let catalogAbort: AbortController | undefined;
+let specAbort: AbortController | undefined;
 
 const qNorm = computed(() => search.value.trim().toLowerCase());
 
@@ -135,11 +137,14 @@ const scenesNote = computed(
 );
 
 async function loadCatalog() {
+  catalogAbort?.abort();
+  const controller = new AbortController();
+  catalogAbort = controller;
   const request = ++catalogRequest;
   loadingCatalog.value = true;
   catalogError.value = '';
   try {
-    const resp = await fetch(ML_API, { headers: { Accept: 'application/json' } });
+    const resp = await fetch(ML_API, { headers: { Accept: 'application/json' }, signal: controller.signal });
     const body = await resp.json();
     if (!resp.ok || !body.success) throw new Error(body.message || `HTTP ${resp.status}`);
     if (!body.data?.summary || !Array.isArray(body.data.models)) {
@@ -160,11 +165,18 @@ async function loadCatalog() {
     if (request !== catalogRequest) return;
     catalogError.value = `模型库加载失败：${e instanceof Error ? e.message : String(e)}`;
   } finally {
-    if (request === catalogRequest) loadingCatalog.value = false;
+    if (request === catalogRequest) {
+      loadingCatalog.value = false;
+      if (catalogAbort === controller) catalogAbort = undefined;
+    }
   }
 }
 
 function reload() {
+  catalogAbort?.abort();
+  catalogAbort = undefined;
+  specAbort?.abort();
+  specAbort = undefined;
   catalog.value = null;
   activeSpec.value = '';
   specRequest++;
@@ -196,6 +208,9 @@ async function selectModel(key: string) {
 
 async function openSpec(id: string) {
   if (!id) return;
+  specAbort?.abort();
+  const controller = new AbortController();
+  specAbort = controller;
   activeSpec.value = id;
   const request = ++specRequest;
   const modelKey = id.split('/')[0];
@@ -210,6 +225,7 @@ async function openSpec(id: string) {
   try {
     const resp = await fetch(`${ML_API}/spec?id=${encodeURIComponent(id)}`, {
       headers: { Accept: 'application/json' },
+      signal: controller.signal,
     });
     const body = await resp.json();
     if (!resp.ok || !body.success) throw new Error(body.message || `HTTP ${resp.status}`);
@@ -222,7 +238,10 @@ async function openSpec(id: string) {
       specError.value = e instanceof Error ? e.message : String(e);
     }
   } finally {
-    if (request === specRequest) specLoading.value = false;
+    if (request === specRequest) {
+      specLoading.value = false;
+      if (specAbort === controller) specAbort = undefined;
+    }
   }
 }
 
@@ -244,20 +263,20 @@ function activate() {
   if (!catalog.value && !loadingCatalog.value) void loadCatalog();
 }
 
-function deactivate() {
-  // 旧实现离开页面不销毁目录缓存；保留缓存以便再次进入时直接展示。
-}
-
 onMounted(() => {
   window.addEventListener('model-library-activate', activate);
-  window.addEventListener('model-library-deactivate', deactivate);
   const page = document.getElementById('page-model-library');
   if (!page || !page.closest('#page-cache')) activate();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('model-library-activate', activate);
-  window.removeEventListener('model-library-deactivate', deactivate);
+  catalogAbort?.abort();
+  catalogAbort = undefined;
+  specAbort?.abort();
+  specAbort = undefined;
+  catalogRequest++;
+  specRequest++;
 });
 </script>
 

@@ -113,7 +113,7 @@ beforeEach(() => {
   specMessage = null;
   catalogDelay = null;
   for (const k of Object.keys(specDelays)) delete specDelays[k];
-  fetchMock = vi.fn(async (url: string) => {
+  fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
     if (url === '/api/testclaw/model-library') {
       if (catalogDelay) await catalogDelay();
       return jsonResponse({ success: true, data: catalogResponse });
@@ -366,7 +366,7 @@ describe('ModelLibraryPage · 交互与生命周期', () => {
     w.unmount();
   });
 
-  it('旧详情请求晚到时不会覆盖当前选中的类型', async () => {
+  it('旧详情请求晚到时不会覆盖当前选中的类型，并取消前一个类型请求', async () => {
     const w = await mountPage();
     let releaseDisk: () => void = () => {};
     specDelays['fault/DiskFull'] = () => new Promise<void>((resolve) => { releaseDisk = resolve; });
@@ -376,12 +376,79 @@ describe('ModelLibraryPage · 交互与生命周期', () => {
     await flushPromises();
     expect(w.find('#ml-spec-title').text()).toBe('DiskFull');
     expect(w.find('#ml-spec-view .loading')).toBeTruthy();
+    const diskCall = fetchMock.mock.calls.find((c) => String(c[0]).includes('fault%2FDiskFull'))!;
+    const diskSignal = (diskCall[1] as RequestInit | undefined)?.signal as AbortSignal;
+    expect(diskSignal.aborted).toBe(false);
 
     const pingItem = w.find('.ml-spec-item[data-ml-key="fault/CpuBurn"]');
     await pingItem.trigger('click');
     await flushPromises();
+    expect(diskSignal.aborted).toBe(true);
     expect(w.find('#ml-spec-title').text()).toBe('CpuBurn');
     expect(w.find('#ml-spec-view').text()).toContain('CPU 文档');
+
+    releaseDisk();
+    await flushPromises();
+    expect(w.find('#ml-spec-title').text()).toBe('CpuBurn');
+    expect(w.find('#ml-spec-view').text()).toContain('CPU 文档');
+    expect(w.find('#ml-spec-view').text()).not.toContain('DiskFull');
+    w.unmount();
+  });
+
+  it('卸载时取消进行中的目录请求，并移除 activate 监听', async () => {
+    let release: () => void = () => {};
+    catalogDelay = () => new Promise<void>((resolve) => { release = resolve; });
+    const w = mount(ModelLibraryPage);
+    await flushPromises();
+    const call = fetchMock.mock.calls.find((c) => c[0] === '/api/testclaw/model-library')!;
+    const signal = (call[1] as RequestInit | undefined)?.signal as AbortSignal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal.aborted).toBe(false);
+
+    const callsBeforeUnmount = fetchMock.mock.calls.length;
+    w.unmount();
+    expect(signal.aborted).toBe(true);
+    release();
+    await flushPromises();
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeUnmount);
+
+    // 卸载后事件监听已移除，不再触发新的目录请求
+    window.dispatchEvent(new Event('model-library-activate'));
+    await flushPromises();
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeUnmount);
+  });
+
+  it('卸载时取消进行中的类型请求', async () => {
+    const w = await mountPage();
+    let releaseDisk: () => void = () => {};
+    specDelays['fault/DiskFull'] = () => new Promise<void>((resolve) => { releaseDisk = resolve; });
+    await w.find('.ml-spec-item[data-ml-key="fault/DiskFull"]').trigger('click');
+    await flushPromises();
+    const diskCall = fetchMock.mock.calls.find((c) => String(c[0]).includes('fault%2FDiskFull'))!;
+    const diskSignal = (diskCall[1] as RequestInit | undefined)?.signal as AbortSignal;
+    expect(diskSignal.aborted).toBe(false);
+    w.unmount();
+    expect(diskSignal.aborted).toBe(true);
+    releaseDisk();
+    await flushPromises();
+  });
+
+  it('刷新时取消进行中的类型请求，晚到响应不覆盖刷新结果', async () => {
+    const w = await mountPage();
+    let releaseDisk: () => void = () => {};
+    specDelays['fault/DiskFull'] = () => new Promise<void>((resolve) => { releaseDisk = resolve; });
+
+    await w.find('.ml-spec-item[data-ml-key="fault/DiskFull"]').trigger('click');
+    await flushPromises();
+    const diskCall = fetchMock.mock.calls.find((c) => String(c[0]).includes('fault%2FDiskFull'))!;
+    const diskSignal = (diskCall[1] as RequestInit | undefined)?.signal as AbortSignal;
+    expect(diskSignal.aborted).toBe(false);
+
+    await buttonByText(w, '刷新').trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect(diskSignal.aborted).toBe(true);
+    expect(w.find('#ml-spec-title').text()).toBe('CpuBurn');
 
     releaseDisk();
     await flushPromises();

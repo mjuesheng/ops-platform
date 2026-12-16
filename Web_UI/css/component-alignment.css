@@ -19,7 +19,7 @@ summary.btn {
 :is(button, a, summary, input):is(
   .btn, .action-btn, .tab-btn, .tf-btn, .user-popup-btn,
   .btn-confirm, .btn-clear, .ai-quick-action, .tc-na-batch-btn, .hw-reload-btn,
-  .settings-tab-btn, .env-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .tp-tab, .leak-type-btn,
+  .settings-tab-btn, .env-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .leak-type-btn,
   .rt-new-btn, .rt-batch-exec, .tc-draft-edit-cancel, .tc-draft-edit-save
 ),
 :is(.modal-footer, .mf, .dialog-footer) > button {
@@ -343,10 +343,6 @@ dialog.monitor-onboarding .controls,
   animation: none !important;
 }
 
-#page-test-plan .tp-container .plan-card::before {
-  box-shadow: none;
-}
-
 /* 导航、操作和内容使用相同的视觉层级。 */
 .console-sidebar {
   --sidebar-gutter: 12px;
@@ -571,79 +567,22 @@ dialog.monitor-onboarding .controls,
 }
 
 .business-page :is(.env-tabs, .ops-tabs, .monitor-tabs, .tab-bar, .pipeline-workspaces) > .tab-btn,
-.business-page :is(.settings-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .tp-tab) {
+.business-page :is(.settings-tab-btn, .log-detail-tab, .ai-tab, .kb-tab) {
     background: transparent;
     color: var(--t2);
     box-shadow: none;
 }
 
 .business-page :is(.env-tabs, .ops-tabs, .monitor-tabs, .tab-bar, .pipeline-workspaces) > .tab-btn.active,
-.business-page :is(.settings-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .tp-tab, .leak-type-btn).active,
+.business-page :is(.settings-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .leak-type-btn).active,
 .business-page .pipeline-view-switch [aria-pressed="true"] {
     background: var(--active);
     color: var(--text);
     box-shadow: none;
 }
 
-#page-test-plan .tp-toolbar,
-#page-test-plan .tp-toolbar-left,
-#page-test-plan .tp-toolbar-right {
-    display: flex;
-    align-items: center;
-    gap: var(--console-action-gap);
-}
-
-#page-test-plan .tp-toolbar {
-    flex-wrap: wrap;
-    padding: 8px 12px;
-    margin-block-end: 12px;
-    border: 1px solid var(--row-border);
-    border-radius: var(--platform-radius);
-    background: var(--surface-solid);
-}
-
-#page-test-plan .tp-toolbar-left {
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    min-inline-size: 0;
-}
-
-#page-test-plan .tp-toolbar-right {
-    margin-inline-start: auto;
-}
-
-@media (max-width: 700px) {
-    #page-test-plan .tp-scroll-wrap :is(th, td).fixed-col {
-        left: auto !important;
-    }
-
-    #page-test-plan .tp-scroll-wrap {
-        max-inline-size: 100%;
-        overscroll-behavior-inline: contain;
-    }
-}
-
-#page-test-plan .tp-tab {
-    border-color: transparent;
-    background: transparent;
-    color: var(--t2);
-    white-space: nowrap;
-}
-
-#page-test-plan .tp-tab:not([aria-pressed="true"]):hover {
-    background: var(--hover-bg);
-    color: var(--t1);
-}
-
-#page-test-plan .tp-tab[aria-pressed="true"] {
-    background: var(--active);
-    border-color: var(--row-border);
-    color: var(--t1);
-    font-weight: 600;
-}
-
 .business-page :is(.env-tabs, .ops-tabs, .monitor-tabs, .tab-bar, .pipeline-workspaces) > .tab-btn:not(.active):hover,
-.business-page :is(.settings-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .tp-tab):not(.active):hover {
+.business-page :is(.settings-tab-btn, .log-detail-tab, .ai-tab, .kb-tab):not(.active):hover {
     background: var(--hover-bg);
     color: var(--t1);
 }

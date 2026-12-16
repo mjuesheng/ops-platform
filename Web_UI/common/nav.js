@@ -29,7 +29,8 @@ const pageModules = {
     'model-library': { init: initModelLibrary },
     'special-check': { init: initSpecialCheck, destroy: destroySpecialCheck },
     'pipeline-detail': { init: initPipelineDetail, destroy: destroyPipelineDetail },
-    'test-plan': { init: initTestPlan, destroy: destroyTestPlan },
+    // DFX计划已迁移为 Vue（<dfx-test-plan-page>），无需 legacy init/destroy；保留页面名供路由使用
+    'test-plan': {},
     'ai-assistant': { init: initAIAssistant, destroy: destroyAIAssistant },
     'settings': { init: initSettings, destroy: destroySettings }
 };
@@ -354,13 +355,6 @@ function initTestclawDetail() {
 }
 function destroyTestclawDetail() {
     if (typeof destroyTestclawDetailPage === 'function') destroyTestclawDetailPage();
-}
-
-function initTestPlan() {
-    if (typeof initTestPlanPage === 'function') initTestPlanPage();
-}
-function destroyTestPlan() {
-    if (typeof destroyTestPlanPage === 'function') destroyTestPlanPage();
 }
 
 // ==================== 通用模态框函数 ====================

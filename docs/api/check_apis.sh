@@ -99,7 +99,7 @@ check_module_coverage() {
   fi
 }
 
-for module in ops dashboard pipeline pipeline_config ai report detail experience test_scene test_plan personal_plan weekly_plan monitor resource-pool; do
+for module in ops dashboard pipeline pipeline_config ai report detail experience test_scene test_plan_grid monitor resource-pool; do
   check_module_coverage "$module"
 done
 

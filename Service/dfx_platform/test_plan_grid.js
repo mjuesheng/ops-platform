@@ -1,12 +1,12 @@
 /**
- * 测试计划「整体表格」接口（只存整体 grid 文档，不改动既有 test_plan_row/cell/card 三表）。
+ * DFX计划（整体表格）接口。
  *
  * 接口：
  *  - GET /api/test-plan/grid?year=2026        读取某年份当前产品的整体表格（未保存过返回 grid=null）
  *  - PUT /api/test-plan/grid                  { year, grid } 保存/覆盖整体表格
  *
  * 数据结构：{ version, columns:[{label,width}], rowCount, cells:{"r:c":text}, merges:[{r1,c1,r2,c2}] }
- * 产品维度沿用 req.productCode（platformProducts.scope 注入），与旧测试计划一致。
+ * 产品维度沿用 req.productCode（platformProducts.scope 注入）。
  */
 const express = require('express');
 const router = express.Router();

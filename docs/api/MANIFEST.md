@@ -245,18 +245,12 @@ for line in sys.stdin:
 | GET | /api/test-scenes | test_scene.js |
 | POST | /api/test-scenes | test_scene.js |
 | PUT | /api/test-scenes/:id | test_scene.js |
-## dfx_platform/test_plan.js（8 个）
+## dfx_platform/test_plan_grid.js（2 个）
 
 | 方法 | 路径 | 文件 |
 |------|------|------|
-| GET | /api/test-plan/list | test_plan.js |
-| GET | /api/test-plan/row/:id | test_plan.js |
-| POST | /api/test-plan/row | test_plan.js |
-| PUT | /api/test-plan/row/:id | test_plan.js |
-| DELETE | /api/test-plan/row/:id | test_plan.js |
-| PUT | /api/test-plan/cell | test_plan.js |
-| GET | /api/test-plan/options | test_plan.js |
-| POST | /api/test-plan/seed | test_plan.js |
+| GET | /api/test-plan/grid | test_plan_grid.js |
+| PUT | /api/test-plan/grid | test_plan_grid.js |
 ## dfx_platform/batch_ops.js（2 个）
 
 | 方法 | 路径 | 文件 |

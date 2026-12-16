@@ -9,9 +9,7 @@
 | 清单 | [MANIFEST.md](./MANIFEST.md) | **接口清单（自动生成，修改代码后必须自检对比）** |
 | 运维 | [ops.md](./ops.md) | 巡检、环境、统计、任务调度 |
 | 测试场景 | [test-scenes.md](./test-scenes.md) | 场景管理、流水线关联 |
-| 测试计划 | [test-plan.md](./test-plan.md) | 测试计划行/单元格/卡片 CRUD、批量保存、种子数据 |
-| 个人月度计划 | [personal-plan.md](./personal-plan.md) | 个人月度计划（16人×月份）CRUD、导入导出、人员配置 |
-| 周计划 | [weekly-plan.md](./weekly-plan.md) | 周计划 sheet（年月周切换、缺陷单录入、日计划/进展、月度计划只读注入） |
+| DFX计划 | [test-plan.md](./test-plan.md) | 整体表格（grid）读写与规范化校验 |
 | 采集 | [collect.md](./collect.md) | 日志采集配置和触发 |
 | 经验库 | [experience.md](./experience.md) | 问题诊断脚本管理 |
 | 监控 | [monitor.md](./monitor.md) | Prometheus 监控、进程管理 |

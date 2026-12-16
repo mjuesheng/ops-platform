@@ -28,12 +28,11 @@ test('TD aliases, pagination, and exact versions isolate shared upstream IDs', a
     assert.equal(tdProductScope(null, session), null);
 });
 
-test('archives, raw downloads, templates, daily data and plan routes isolate two products', async t => {
+test('archives, raw downloads, templates and daily data isolate two products', async t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-report-plan-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     config.loadReportConfig = () => ({ report_dir: dir, max_file_size_mb: 5 });
     config.loadWeeklyReportConfig = () => ({ template_dir: dir });
-    config.loadPersonalPlanConfig = () => ({ personnel: [] });
     config.loadLogConfig = () => ({ log_dir: dir, debug_log_dir: dir, logs: {} });
     const db = new DatabaseSync(':memory:');
     t.after(() => db.close());
@@ -53,20 +52,6 @@ test('archives, raw downloads, templates, daily data and plan routes isolate two
         CREATE TABLE inspection_result (id,env_ip,start_time,end_time,total_ulog,success_ulog,fail_ulog,timeout_ulog,total_alert,status,inspector,create_time,platform_product_code);
         INSERT INTO inspection_result (id,env_ip,create_time,platform_product_code) VALUES (1,'192.0.2.1','2026-11-23','hci'),(2,'192.0.2.1','2026-11-23','scp'),(3,'192.0.2.1','2026-11-23',NULL);
         CREATE TABLE report_template (id INTEGER PRIMARY KEY, name,type,start_date,envs,td_keyword,td_version,td_creators,td_product_name,email_enabled,email_time,email_subject,email_to,email_cc,non_timer_envs,html_template,created_by,create_time,update_time,product_code);
-        CREATE TABLE test_plan_row (id INTEGER PRIMARY KEY,product_code,year,version,type,feature,strategy,sort,version_lock,created_by,updated_by,create_time,update_time);
-        INSERT INTO test_plan_row (id,product_code,year,version,type,feature,sort,version_lock) VALUES (1,'hci',2026,'HCI7','test','f',1,0),(2,'scp',2026,'SCP7','test','f',1,0),(3,'',2026,'unknown','test','f',1,0);
-        CREATE TABLE test_plan_year_config (product_code,year,months,update_time, UNIQUE(year,product_code));
-        CREATE TABLE personal_plan_row (id INTEGER PRIMARY KEY,product_code,year,person_code,person_name,sort,version_lock,created_by,updated_by,create_time,update_time);
-        INSERT INTO personal_plan_row (id,product_code,year,person_code,person_name) VALUES (1,'hci',2026,'P','Name'), (2,'scp',2026,'P','Name'), (3,'',2026,'P','Name');
-        CREATE TABLE personal_plan_cell (id,row_id,month,okr_content,updated_by,create_time,update_time);
-        INSERT INTO personal_plan_cell (id,row_id,month,okr_content) VALUES (1,1,11,'H plan'),(2,2,11,'S plan');
-        CREATE TABLE weekly_plan_row (id INTEGER PRIMARY KEY,product_code,year,week_start_date,person_code,person_name,month,sort,version_lock,week_plan_content,created_by,updated_by,create_time,update_time);
-        INSERT INTO weekly_plan_row (id,product_code,year,week_start_date,person_code,person_name) VALUES (1,'hci',2026,'2026-11-23','P','Name'),(2,'scp',2026,'2026-11-23','P','Name');
-        CREATE TABLE weekly_plan_cell (id,row_id,day_of_week,day_plan,cards,updated_by,create_time,update_time);
-        CREATE TABLE weekly_plan_issue (id,row_id,day_of_week,issue_no,version,severity,department,sort,created_by,create_time,update_time);
-        INSERT INTO weekly_plan_issue (id,row_id,day_of_week,issue_no) VALUES (11,1,1,'H'),(12,2,1,'S');
-        CREATE TABLE test_plan_cell (id,row_id,month,week_seq,placeholder,create_time,update_time);
-        CREATE TABLE test_plan_card (id,cell_id,seq,status,status_text,name,owner,workload,wrap,remark);
     `);
     const pool = {
         async getConnection() { return this; },
@@ -85,7 +70,7 @@ test('archives, raw downloads, templates, daily data and plan routes isolate two
     const archive = require('../Service/dfx_platform/report');
     app.use(archive.init(pool));
     app.use('/reports', archive.guardStaticProduct, express.static(dir));
-    for (const name of ['daily_report', 'report/weekly', 'test_plan', 'personal_plan', 'weekly_plan']) {
+    for (const name of ['daily_report', 'report/weekly']) {
         app.use(require('../Service/dfx_platform/' + name).init(pool));
     }
     const call = (method, url, product) => {
@@ -119,24 +104,4 @@ test('archives, raw downloads, templates, daily data and plan routes isolate two
     const generated = (await call('post', '/api/daily-report/generate', 'hci').send({envs:['192.0.2.1'],startDate:'2026-11-01'}).expect(200)).body;
     assert.ok(generated.html);
     await call('post', '/api/daily-report/generate', 'scp').send({envs:['192.0.2.1'],startDate:'2026-11-01'}).expect(400);
-    assert.deepEqual((await call('get', '/api/test-plan/options?year=2026', 'scp').expect(200)).body.versions, ['SCP7']);
-    assert.equal((await call('get', '/api/test-plan/options?year=2026').expect(200)).body.versions.length, 3);
-    await call('delete', '/api/test-plan/row/1', 'scp').expect(404);
-    const replaced = (await call('post','/api/test-plan/import-pivot','scp').send({
-        year:2026,mode:'replace',rows:[{version:'R3',type:'test',feature:'new',cells:{}}]
-    }).expect(200)).body;
-    assert.equal(replaced.summary.newRows, 1);
-    assert.deepEqual((await call('get','/api/test-plan/options?year=2026','hci').expect(200)).body.versions, ['HCI7']);
-    assert.deepEqual((await call('get','/api/test-plan/options?year=2026','scp').expect(200)).body.versions, ['R3']);
-    const plan = (await call('get', '/api/personal-plan/list?year=2026&months=11', 'hci').expect(200)).body.data;
-    assert.equal(plan.length, 1);
-    assert.equal(plan[0].cells['11'].okr_content, 'H plan');
-    assert.equal((await call('get', '/api/personal-plan/list?year=2026&months=11').expect(200)).body.data.length, 3);
-    const week = (await call('get', '/api/weekly-plan/list?weekStart=2026-11-23', 'scp').expect(200)).body.data;
-    assert.equal(week.length, 1);
-    assert.equal(week[0].issues['1'][0].issue_no, 'S');
-    await call('delete','/api/weekly-plan/issue/11','scp').expect(404);
-    const exported = await call('get','/api/personal-plan/export?year=2026&months=11','hci').expect(200);
-    assert.match(exported.text, /H plan/);
-    assert.doesNotMatch(exported.text, /S plan/);
 });

@@ -1,7 +1,6 @@
 # 团队成员唯一来源
 # 所有需要"本团队人员"的功能统一引用此配置（顺序即展示顺序）
 #   - loadTeamConfig():         原始 {code,name} 列表
-#   - loadPersonalPlanConfig(): 个人月度计划人员（派生自 team）+ content_template
 #   - loadTeamMembersConfig():  问题页面团队过滤（派生自 team，同时含工号 + 姓名+工号）
 # 新增成员只需在此追加，业务方按需取用。
 team:
@@ -21,8 +20,3 @@ team:
   - { code: "50624",  name: "严由欣" }
   - { code: "94211",  name: "员佳毅" }
   - { code: "88043",  name: "朱国方" }
-
-# 个人月度计划模板（原 personal_plan.yaml，点击"插入模板"时填充）
-# OKR 事项为单行文本，事项间用空格分隔
-content_template: |
-  1、OKR事项：事项1： 事项2：

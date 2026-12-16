@@ -42,7 +42,7 @@ test('原控制台导航、产品切换和深链接保持一致', async ({page,c
     await page.waitForFunction(() => window.PlatformProduct?.current() === 'scp');
     expect(await productFetch()).toBe('scp');
     await expect(second.getByRole('button',{name:'产品库'})).toHaveText('HCI');
-    const file=await page.evaluate(()=>PlatformProduct.url('/api/test-plan/export'));
+    const file=await page.evaluate(()=>PlatformProduct.url('/api/test-plan/grid'));
     expect(new URL(file).searchParams.get('platform_product')).toBe('scp');
     await page.evaluate(()=>location.hash='inspection-detail?id=1');
     await select('ACG');

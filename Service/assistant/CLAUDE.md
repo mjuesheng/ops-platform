@@ -37,13 +37,12 @@
 | 监控、告警、阈值、资源占用、CPU/内存/磁盘 | 监控 | `GET /api/monitor/*` | `resource_leak_result`、`resource_leak_running` |
 | 流水线、构建、CI、构建记录 | 流水线 | `GET /api/pipeline/list` | `pipeline_info`、`pipeline_build` |
 | 测试场景、用例、case | 测试场景 | `GET /api/test-scenes/list` | `test_scene`、`test_scene_pipeline` |
-| 测试计划、计划卡 | 测试计划 | `GET /api/test-plan/cards` | `test_plan_card`、`test_plan_row`、`test_plan_cell` |
+| 测试计划、整体表格、DFX计划 | DFX计划 | `GET /api/test-plan/grid` | `test_plan_grid` |
 | 报告、日报、周报、巡检报告 | 报告 | `GET /api/report/list` | `report_info`、`report_template` |
 | 经验库、案例、踩坑、故障经验 | 经验库 | `GET /api/experience/list` | `experience_library` |
 | 采集、日志采集、收集 | 日志采集 | `GET /api/collect/*` | `env_collect_log` |
 | 问题、issue、缺陷跟踪 | 问题管理 | `GET /api/issues` | `issue_info` |
 | 升级记录、版本升级 | 升级 | `GET /api/upgrade/records` | `upgrade_record` |
-| 用户配置、个人计划、个人看板 | 个人中心 | `GET /api/personal-plan/*` | `user_config`、`personal_plan_row`、`personal_plan_cell` |
 | AI 对话、助手 | AI 助手 | `POST /api/ai/chat` | — |
 | 仪表板、概览、统计 | 仪表板 | `GET /api/dashboard/*` | 多表聚合 |
 | testclaw、E2E 测试、自动化测试结果 | 测试执行 | `GET /api/testclaw/results` | `testclaw_results_new`、`testclaw_anomalies`、`case_failure` |

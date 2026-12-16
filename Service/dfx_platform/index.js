@@ -14,10 +14,7 @@ const ai_session = require('./ai_session');
 const report = require('./report');
 const pipeline_config = require('./pipeline_config');
 const test_scene = require('./test_scene');
-const test_plan = require('./test_plan');
 const test_plan_grid = require('./test_plan_grid');
-const personal_plan = require('./personal_plan');
-const weekly_plan = require('./weekly_plan');
 const batch_ops = require('./batch_ops');
 const vm_clean = require('./vm_clean');
 const mysql_monitor = require('./mysql_monitor');
@@ -59,10 +56,7 @@ module.exports = {
   report,
   pipeline_config,
   test_scene,
-  test_plan,
   test_plan_grid,
-  personal_plan,
-  weekly_plan,
   batch_ops,
   vm_clean,
   mysql_monitor,

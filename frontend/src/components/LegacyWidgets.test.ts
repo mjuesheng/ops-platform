@@ -101,6 +101,10 @@ vi.mock('../modules/product-library/ProductLibraryPanel.vue', async () => {
   const { defineComponent, h } = await import('vue');
   return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-product-library' }, '产品知识库') }) };
 });
+vi.mock('../modules/test-plan/TestPlanGridSheet.vue', async () => {
+  const { defineComponent, h } = await import('vue');
+  return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-test-plan-grid' }, '整体表格') }) };
+});
 
 import LegacyWidgets from './LegacyWidgets.vue';
 
@@ -128,12 +132,13 @@ afterEach(async () => {
 });
 
 describe('LegacyWidgets · 自定义元素注册', () => {
-  it('13 个 dfx-* 宿主元素全部注册', () => {
+  it('14 个 dfx-* 宿主元素全部注册', () => {
     for (const tag of [
       'dfx-button', 'dfx-metric', 'dfx-state', 'dfx-pagination',
       'dfx-monitor-center', 'dfx-monitor-inventory',
       'dfx-ops-time-range', 'dfx-smart-table', 'dfx-personnel-page', 'dfx-dashboard-page',
       'dfx-special-check-page', 'dfx-model-library-page', 'dfx-product-library-page',
+      'dfx-test-plan-grid',
     ]) {
       expect(customElements.get(tag), tag).toBeTruthy();
     }
@@ -182,6 +187,7 @@ describe('LegacyWidgets · 元素分发', () => {
     const specialCheck = makeHost('dfx-special-check-page');
     const modelLibrary = makeHost('dfx-model-library-page');
     const productLibrary = makeHost('dfx-product-library-page');
+    const testPlanGrid = makeHost('dfx-test-plan-grid');
     const smt = makeHost('dfx-smart-table');
     const timeRange = makeHost('dfx-ops-time-range', { start: 'a', end: 'b', preset: 'last24h' });
 
@@ -197,6 +203,7 @@ describe('LegacyWidgets · 元素分发', () => {
     expect(specialCheck.querySelector('.mock-special-check')).toBeTruthy();
     expect(modelLibrary.querySelector('.mock-model-library')).toBeTruthy();
     expect(productLibrary.querySelector('.mock-product-library')).toBeTruthy();
+    expect(testPlanGrid.querySelector('.mock-test-plan-grid')).toBeTruthy();
     expect(smt.querySelector('.mock-smart-table')).toBeTruthy();
     expect(timeRange.querySelector('.mock-time-range')?.getAttribute('data-preset')).toBe('last24h');
     w.unmount();

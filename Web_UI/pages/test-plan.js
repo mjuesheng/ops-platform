@@ -75,10 +75,20 @@ async function initTestPlanPage() {
         tpCurrentSheet = 'personal';
     } else if (sheetParam === 'weekly') {
         tpCurrentSheet = 'weekly';
+    } else if (sheetParam === 'grid') {
+        tpCurrentSheet = 'grid';
     } else {
         tpCurrentSheet = 'dfx';
     }
     tpUpdateSheetTabUI();
+
+    if (tpCurrentSheet === 'grid') {
+        // 整体表格由 Vue 组件 dfx-test-plan-grid 负责加载与保存，不走旧三表的接口
+        container.innerHTML = renderTestPlanHTML();
+        // 提前返回时仍保留「点击空白关闭下拉」监听，避免从 grid 切到 DFX 后下拉不关闭
+        document.addEventListener('click', handleTPOutsideClick);
+        return;
+    }
 
     container.innerHTML = `<div class="tp-loading" style="padding:40px;text-align:center;color:var(--t2)">加载中...</div>`;
 
@@ -180,6 +190,10 @@ function destroyTestPlanPage() {
 /** 切换 sheet，重新渲染当前页 */
 async function tpSwitchSheet(sheet) {
     if (sheet === tpCurrentSheet) return;
+    // 整体表格有未保存修改时，切页签会销毁组件，先确认
+    if (tpCurrentSheet === 'grid' && window.__tpGridDirty) {
+        if (!window.confirm('整体表格有未保存的修改，切换页签后将丢失，是否继续？')) return;
+    }
     tpCurrentSheet = sheet;
     tpUpdateSheetTabUI();
 
@@ -190,6 +204,10 @@ async function tpSwitchSheet(sheet) {
 
     const container = document.getElementById('test-plan-content');
     if (!container) return;
+    if (sheet === 'grid') {
+        container.innerHTML = renderTestPlanHTML();
+        return;
+    }
     container.innerHTML = `<div class="tp-loading" style="padding:40px;text-align:center;color:var(--t2)">加载中...</div>`;
 
     try {
@@ -247,6 +265,11 @@ function tpUpdateSheetTabUI() {
 async function tpRefreshCurrentSheet() {
     const container = document.getElementById('test-plan-content');
     if (!container) return;
+    if (tpCurrentSheet === 'grid') {
+        // 整体表格组件自己监听事件并重新加载，避免把 Vue 挂载点整块替换掉
+        window.dispatchEvent(new CustomEvent('test-plan-grid-refresh'));
+        return;
+    }
     container.innerHTML = `<div class="tp-loading" style="padding:40px;text-align:center;color:var(--t2)">刷新中...</div>`;
     try {
         if (tpCurrentSheet === 'weekly') {
@@ -310,6 +333,12 @@ async function tpLoadYearConfig(year) {
 
 // ===== HTML 模板 =====
 function renderTestPlanHTML() {
+    if (tpCurrentSheet === 'grid') {
+        return `
+<div class="tp-container">
+  <dfx-test-plan-grid style="display:flex;flex-direction:column;min-width:0"></dfx-test-plan-grid>
+</div>`;
+    }
     if (tpCurrentSheet === 'personal') {
         return `
 <div class="tp-container">

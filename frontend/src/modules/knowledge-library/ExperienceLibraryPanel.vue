@@ -920,10 +920,36 @@ defineExpose({ activate, refresh, openFile, openExperienceId, openAiSession, ope
 <style scoped>
 /* 仅布局：样式基线与组件视觉由 naive-ui 主题与全局 CSS 提供。 */
 .experience-library-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   min-width: 0;
 }
-.kb-file-panel {
+/* 阅读区（左文件树 + 右正文）撑满选项卡到统计/提交历史之间的可用高度；
+   全局 pages.css 的 59vh 固定高度不再使用，避免上下留白、内容受限。
+   父容器定高后 flex-basis:0 让高度由可用空间分配；显式 min-height 同时覆盖
+   flex 项默认的 min-height:auto（否则长正文/长文件树会把阅读区撑高，正文应只在
+   #el-view 内滚动）并给出与视口对应的下限（展开统计/提交历史时阅读区不被压矮）。 */
+.kb-reading {
+  flex: 1 0 0;
+  min-height: max(clamp(420px, 59vh, 740px), calc(100vh - 314px));
+  margin-bottom: 14px;
+  grid-template-rows: minmax(0, 1fr);
+}
+.kb-file-panel,
+.kb-document {
+  height: auto;
+  min-height: 0;
   min-width: 0;
+}
+@media (max-width: 760px) {
+  .kb-reading {
+    flex: none;
+    min-height: 0;
+    grid-template-rows: auto auto;
+  }
+  .kb-file-panel { height: 250px; }
+  .kb-document { height: 510px; }
 }
 .kb-search-bar :deep(.n-input) {
   flex: 1;

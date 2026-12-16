@@ -43,7 +43,11 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
         } else if (url.pathname.endsWith('/commits')) {
             data = { commits: [{ shortSha: 'abc123', subject: '维护节点经验', author: 'QA', files: ['HCI/经验.md'] }] };
         } else {
-            data = { content: url.pathname.includes('%E4%B8%8B') ? '# 下一篇标题' : '# 正文标题\n\n[继续阅读](下一篇.md)' };
+            data = {
+                content: url.pathname.includes('%E4%B8%8B')
+                    ? '# 下一篇标题\n\n' + Array.from({ length: 60 }, (_, i) => `## 第 ${i + 1} 节\n\n长正文内容第 ${i + 1} 行，用于验证正文变长时阅读区高度不变。`).join('\n\n')
+                    : '# 正文标题\n\n[继续阅读](下一篇.md)',
+            };
         }
         return route.fulfill({ json: { success: true, ...data } });
     });
@@ -62,9 +66,35 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
         }
         return route.fulfill({ json: { success: true, card } });
     });
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(origin + '/#/experience-library');
     const kb = page.locator('#page-experience-library');
     await expect(kb.getByRole('heading', { name: '知识库', exact: true })).toBeVisible();
+    // 阅读区（左文件树 + 右正文）撑满选项卡到统计/提交历史之间的可用高度
+    await expect(kb.locator('.el-file-item').first()).toBeVisible();
+    const reading = await page.evaluate(() => {
+        const panel = document.querySelector('#kb-panel-experience');
+        const file = document.querySelector('.kb-file-panel');
+        const doc = document.querySelector('.kb-document');
+        const readingEl = document.querySelector('.kb-reading');
+        const fold = document.querySelector('.kb-fold-panel');
+        return {
+            viewport: window.innerHeight,
+            fileHeight: file.getBoundingClientRect().height,
+            docHeight: doc.getBoundingClientRect().height,
+            readingBottom: readingEl.getBoundingClientRect().bottom,
+            foldTop: fold.getBoundingClientRect().top,
+            panelScrollHeight: panel.scrollHeight,
+            panelClientHeight: panel.clientHeight,
+        };
+    });
+    // 旧实现固定 59vh（900 高时只有 531px），现在至少占满视口可用空间（约 588px）
+    expect(reading.fileHeight).toBeGreaterThanOrEqual(reading.viewport - 320);
+    expect(Math.abs(reading.fileHeight - reading.docHeight)).toBeLessThanOrEqual(1);
+    // 阅读区底部紧邻统计/提交历史折叠面板（14px margin）
+    expect(reading.foldTop - reading.readingBottom).toBeLessThanOrEqual(16);
+    // 默认折叠状态下列表区不产生滚动
+    expect(reading.panelScrollHeight).toBeLessThanOrEqual(reading.panelClientHeight + 1);
     // 标题与下方选项卡保留页面级间距，不贴在一起
     const headerGap = await page.evaluate(() => {
         const header = document.querySelector('#page-experience-library .header');
@@ -106,12 +136,36 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
     await kb.getByRole('link', { name: '继续阅读' }).click();
     await expect(kb.locator('#el-editor-title')).toHaveText('HCI/下一篇.md');
     await expect(kb.locator('#el-view')).toContainText('下一篇标题');
+    // 长正文只在正文容器内滚动，不把阅读区/文件树撑高
+    const longContent = await page.evaluate(() => {
+        const view = document.querySelector('#el-view');
+        return {
+            fileHeight: document.querySelector('.kb-file-panel').getBoundingClientRect().height,
+            viewScrollHeight: view.scrollHeight,
+            viewClientHeight: view.clientHeight,
+        };
+    });
+    expect(longContent.viewScrollHeight).toBeGreaterThan(longContent.viewClientHeight);
+    expect(Math.abs(longContent.fileHeight - reading.fileHeight)).toBeLessThanOrEqual(2);
     await expect(kb.getByRole('button', { name: 'AI修改经验' })).toBeVisible();
     await kb.getByRole('button', { name: '清空', exact: true }).click();
     await expect(search).toHaveValue('');
     await expect(kb.locator('.el-file-item[aria-current="true"]')).toContainText('下一篇.md');
     await kb.getByText('经验统计', { exact: true }).click();
     await expect(kb.getByText('经验总数', { exact: true })).toBeVisible();
+    // 展开统计后阅读区高度保持（不被折叠项压矮），内容超出时面板内部滚动
+    // 折叠高度有过渡动画，等面板真正出现滚动后再量高度
+    await expect.poll(() => page.evaluate(() => {
+        const panel = document.querySelector('#kb-panel-experience');
+        return panel.scrollHeight - panel.clientHeight;
+    })).toBeGreaterThan(0);
+    const afterStats = await page.evaluate(() => ({
+        fileHeight: document.querySelector('.kb-file-panel').getBoundingClientRect().height,
+        panelScrollHeight: document.querySelector('#kb-panel-experience').scrollHeight,
+        panelClientHeight: document.querySelector('#kb-panel-experience').clientHeight,
+    }));
+    expect(Math.abs(afterStats.fileHeight - reading.fileHeight)).toBeLessThanOrEqual(4);
+    expect(afterStats.panelScrollHeight).toBeGreaterThan(afterStats.panelClientHeight);
     await kb.getByText('提交历史', { exact: true }).click();
     await kb.getByRole('button', { name: '维护节点经验' }).press('Enter');
     await expect(kb.getByText('· HCI/经验.md', { exact: true })).toBeVisible();
@@ -131,6 +185,25 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
     await expect(page.locator('#pl-drawer')).toBeHidden();
     await expect(cardTitle).toBeFocused();
 
+    // 大屏同样撑满可用高度（1920×1080 下阅读区约 768px，而非旧 59vh 的 637px）
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await kb.getByRole('button', { name: '运维经验库', exact: true }).click();
+    await expect(kb.locator('.kb-file-panel')).toBeVisible();
+    const largeReading = await page.evaluate(() => ({
+        viewport: window.innerHeight,
+        fileHeight: document.querySelector('.kb-file-panel').getBoundingClientRect().height,
+        docHeight: document.querySelector('.kb-document').getBoundingClientRect().height,
+    }));
+    expect(largeReading.fileHeight).toBeGreaterThanOrEqual(largeReading.viewport - 320);
+    expect(Math.abs(largeReading.fileHeight - largeReading.docHeight)).toBeLessThanOrEqual(1);
+
+    // 收起统计/提交历史后，800×900 下阅读区按可用高度撑到约 610px（若容器未定高只剩 min-height 的 ~586px）
+    await kb.getByText('经验统计', { exact: true }).click();
+    await kb.getByText('提交历史', { exact: true }).click();
+    await page.setViewportSize({ width: 800, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.querySelector('.kb-file-panel').getBoundingClientRect().height))
+        .toBeGreaterThanOrEqual(600);
+
     await page.setViewportSize({ width: 650, height: 800 });
     await kb.getByRole('button', { name: '运维经验库', exact: true }).click();
     const reader = kb.locator('.kb-reading');
@@ -139,4 +212,7 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
     const contentBox = await reader.locator('.kb-document').boundingBox();
     expect(contentBox.y).toBeGreaterThan(fileBox.y);
     expect(contentBox.x + contentBox.width).toBeLessThanOrEqual(650);
+    // 窄屏恢复固定高度（250 / 510），不采用桌面端的撑满高度
+    expect(Math.round(fileBox.height)).toBe(250);
+    expect(Math.round(contentBox.height)).toBe(510);
 });

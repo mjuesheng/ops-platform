@@ -97,6 +97,14 @@ test('选中浮层点击/页内锚点改写/单次解码的回归锚点', () => 
     expect(PANEL).toContain('--n-box-shadow-focus: 0 0 0 3px rgba(0, 212, 255, 0.15) !important;');
     expect(PANEL).toContain('--n-border-focus: 1px solid var(--c) !important;');
     expect(PANEL).toContain('outline: none !important;');
+    // 阅读区撑满可用高度：定高容器 + flex-basis 0 + 显式 min-height（覆盖 min-height:auto，长正文不撑高、展开折叠项不压矮）+ 网格行约束
+    expect(PANEL).toContain('height: 100%;');
+    expect(PANEL).toContain('flex: 1 0 0;');
+    expect(PANEL).toContain('grid-template-rows: minmax(0, 1fr);');
+    expect(PANEL).toContain('min-height: max(clamp(420px, 59vh, 740px), calc(100vh - 314px));');
+    // 窄屏恢复固定高度
+    expect(PANEL).toContain('height: 250px;');
+    expect(PANEL).toContain('height: 510px;');
     // 标题与下方选项卡保留页面级间距
     expect(PAGE).toContain('margin: 0 0 var(--section-gap, 16px);');
     // 相对链接归一函数不再自己 decode，避免组件解码后又解一次

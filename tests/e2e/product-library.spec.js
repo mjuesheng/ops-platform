@@ -128,8 +128,52 @@ test('产品知识库：列表、搜索、筛选、排序、列设置、翻页�
   await expect(page.locator('#kb-panel-product .n-data-table__pagination')).toContainText('第 1–50 条，共 60 条');
   expect(cardRequests[0]).toContain('page=1&limit=50');
 
-  // 搜索：回车立即提交，带 search 参数并回到第 1 页
+  // 表格内容居中：表头、单元格居中；标题按钮盒中心与单元格内容中心对齐
+  const productTh0 = page.locator('#kb-panel-product .n-data-table th', { hasText: '产品' });
+  await expect(productTh0).toHaveCSS('text-align', 'center');
+  const firstRow = page.locator('#kb-panel-product .n-data-table tbody tr').first();
+  await expect(firstRow.locator('td').first()).toHaveCSS('text-align', 'center');
+  const titleCentering = await page.evaluate(() => {
+    return [...document.querySelectorAll('#kb-panel-product .kb-card-title')].map((btn) => {
+      const td = btn.closest('td');
+      const tdRect = td.getBoundingClientRect();
+      const cs = getComputedStyle(td);
+      const contentLeft = tdRect.left + parseFloat(cs.paddingLeft);
+      const contentRight = tdRect.right - parseFloat(cs.paddingRight);
+      const r = btn.getBoundingClientRect();
+      return {
+        display: getComputedStyle(btn).display,
+        offset: Math.round(((r.left + r.width / 2) - (contentLeft + contentRight) / 2) * 10) / 10,
+      };
+    });
+  });
+  expect(titleCentering.length).toBeGreaterThan(0);
+  for (const item of titleCentering) {
+    expect(item.display).toBe('inline-block');
+    expect(Math.abs(item.offset)).toBeLessThanOrEqual(1);
+  }
+
+  // 搜索框聚焦效果与输入框一致：青色边框 + 3px 柔光，不叠加内层 outline
   const search = page.locator('#kb-panel-product .pl-search-wrap input');
+  await search.focus();
+  await expect.poll(() => page.evaluate(() => {
+    const nativeInput = document.querySelector('#kb-panel-product .pl-search-wrap input');
+    const wrap = nativeInput?.closest('.n-input');
+    const state = wrap?.querySelector('.n-input__state-border');
+    return {
+      borderColor: state ? getComputedStyle(state).borderColor : '',
+      boxShadow: state ? getComputedStyle(state).boxShadow : '',
+      nativeOutlineStyle: nativeInput ? getComputedStyle(nativeInput).outlineStyle : '',
+      height: wrap ? getComputedStyle(wrap).height : '',
+    };
+  })).toEqual({
+    borderColor: 'rgb(112, 180, 239)',
+    boxShadow: 'rgba(0, 212, 255, 0.15) 0px 0px 0px 3px',
+    nativeOutlineStyle: 'none',
+    height: '34px',
+  });
+
+  // 搜索：回车立即提交，带 search 参数并回到第 1 页
   await search.fill('存储');
   await search.press('Enter');
   await expect.poll(() => cardRequests[cardRequests.length - 1]).toContain('search=' + encodeURIComponent('存储'));

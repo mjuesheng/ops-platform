@@ -65,6 +65,15 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
     await page.goto(origin + '/#/experience-library');
     const kb = page.locator('#page-experience-library');
     await expect(kb.getByRole('heading', { name: '知识库', exact: true })).toBeVisible();
+    // 标题与下方选项卡保留页面级间距，不贴在一起
+    const headerGap = await page.evaluate(() => {
+        const header = document.querySelector('#page-experience-library .header');
+        const tabs = document.querySelector('#page-experience-library .kb-tabs');
+        if (!header || !tabs) return -1;
+        return tabs.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+    });
+    expect(headerGap).toBeGreaterThanOrEqual(12);
+    expect(headerGap).toBeLessThanOrEqual(24);
     await expect(kb.locator('#el-head')).toHaveText('main @ abcdef98');
     const dir = kb.locator('.el-dir-head');
     await dir.press('Enter');
@@ -73,6 +82,24 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
     await dir.press('Enter');
     await expect(kb.locator('.el-file-item')).toHaveCount(2);
     const search = kb.getByRole('searchbox', { name: '搜索经验内容' });
+    // 搜索框聚焦效果与输入框一致：青色边框 + 3px 柔光，不叠加内层 outline
+    await search.focus();
+    await expect.poll(() => page.evaluate(() => {
+        const nativeInput = document.getElementById('el-search-input');
+        const wrap = nativeInput?.closest('.n-input');
+        const state = wrap?.querySelector('.n-input__state-border');
+        return {
+            borderColor: state ? getComputedStyle(state).borderColor : '',
+            boxShadow: state ? getComputedStyle(state).boxShadow : '',
+            nativeOutlineStyle: nativeInput ? getComputedStyle(nativeInput).outlineStyle : '',
+            height: wrap ? getComputedStyle(wrap).height : '',
+        };
+    })).toEqual({
+        borderColor: 'rgb(112, 180, 239)',
+        boxShadow: 'rgba(0, 212, 255, 0.15) 0px 0px 0px 3px',
+        nativeOutlineStyle: 'none',
+        height: '34px',
+    });
     await search.fill('节点');
     await kb.locator('.kb-search-hit').press('Enter');
     await expect(kb.locator('#el-view')).toContainText('正文标题');

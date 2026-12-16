@@ -93,6 +93,12 @@ test('选中浮层点击/页内锚点改写/单次解码的回归锚点', () => 
     expect(PANEL).toContain('anchor.pathname === window.location.pathname && anchor.hash');
     // 展开箭头自带 toggle，行点击不能再切一次
     expect(PANEL).toContain(".n-data-table-expand-trigger");
+    // 搜索框聚焦样式与普通输入框一致（filter-input / 模型库搜索框同款）
+    expect(PANEL).toContain('--n-box-shadow-focus: 0 0 0 3px rgba(0, 212, 255, 0.15) !important;');
+    expect(PANEL).toContain('--n-border-focus: 1px solid var(--c) !important;');
+    expect(PANEL).toContain('outline: none !important;');
+    // 标题与下方选项卡保留页面级间距
+    expect(PAGE).toContain('margin: 0 0 var(--section-gap, 16px);');
     // 相对链接归一函数不再自己 decode，避免组件解码后又解一次
     const resolve = MODEL.slice(MODEL.indexOf('export function elResolveRelativeFile('));
     const block = resolve.slice(0, resolve.indexOf('\n}'));

@@ -194,7 +194,7 @@ defineExpose({ switchKbTab, kbRefresh, activate, deactivate });
   flex: none;
   align-items: center;
   gap: 10px 18px;
-  margin: 0;
+  margin: 0 0 var(--section-gap, 16px);
   padding: 0;
   border-bottom: 0;
 }

@@ -262,13 +262,13 @@ const columns = computed<DataTableColumns<ProductLibraryCard>>(() => {
   const list: DataTableColumns<ProductLibraryCard> = [];
   if (visible.has('product')) {
     list.push({
-      key: 'product', title: '产品', width: '9%',
+      key: 'product', title: '产品', width: '9%', align: 'center',
       render: (row) => h('span', { class: ['pl-pill', `pl-pill-${row.product_id || ''}`] }, (row.product_id || '').toUpperCase()),
     });
   }
   if (visible.has('module')) {
     list.push({
-      key: 'module', title: '模块', width: '23%',
+      key: 'module', title: '模块', width: '23%', align: 'center',
       className: 'pl-mod',
       filter: true, filterMultiple: true, filterOptions: filterOptions('module'),
       filterOptionValues: filters.value.module || [],
@@ -278,7 +278,7 @@ const columns = computed<DataTableColumns<ProductLibraryCard>>(() => {
   }
   if (visible.has('title')) {
     list.push({
-      key: 'title', title: '标题', width: '26%', sorter: true, sortOrder: setSortOrder('title'),
+      key: 'title', title: '标题', width: '26%', align: 'center', sorter: true, sortOrder: setSortOrder('title'),
       className: 'pl-title',
       render: (row) => renderTitle(row),
       cellProps: (row) => ({ title: row.title || '' }),
@@ -286,7 +286,7 @@ const columns = computed<DataTableColumns<ProductLibraryCard>>(() => {
   }
   if (visible.has('kind')) {
     list.push({
-      key: 'kind', title: '种类', width: '11%',
+      key: 'kind', title: '种类', width: '11%', align: 'center',
       filter: true, filterMultiple: true, filterOptions: filterOptions('kind'),
       filterOptionValues: filters.value.kind || [],
       render: (row) => renderKind(row),
@@ -294,7 +294,7 @@ const columns = computed<DataTableColumns<ProductLibraryCard>>(() => {
   }
   if (visible.has('source')) {
     list.push({
-      key: 'source', title: '来源', width: '20%',
+      key: 'source', title: '来源', width: '20%', align: 'center',
       className: 'pl-src',
       render: (row) => renderSource(row),
       cellProps: (row) => {
@@ -306,7 +306,7 @@ const columns = computed<DataTableColumns<ProductLibraryCard>>(() => {
   }
   if (visible.has('approved_at')) {
     list.push({
-      key: 'approved_at', title: '批准时间', width: '11%', sorter: true, sortOrder: setSortOrder('approved_at'),
+      key: 'approved_at', title: '批准时间', width: '11%', align: 'center', sorter: true, sortOrder: setSortOrder('approved_at'),
       className: 'pl-date',
       render: (row) => plFmtDate(row.approved_at),
     });
@@ -857,6 +857,35 @@ onBeforeUnmount(() => {
 .pl-search-wrap {
   width: 220px;
   max-width: 100%;
+}
+/* 与输入框（filter-input / 模型库搜索框）统一：34px 高、13px 字、聚焦青色边 + 3px 柔光 */
+.pl-search-wrap :deep(.n-input) {
+  --n-height: 34px !important;
+  --n-font-size: 13px !important;
+  --n-padding-left: 12px !important;
+  --n-padding-right: 12px !important;
+  --n-border: 1px solid var(--input-border) !important;
+  --n-border-hover: 1px solid var(--input-border-hover) !important;
+  --n-border-focus: 1px solid var(--c) !important;
+  --n-border-radius: 6px !important;
+  --n-color: var(--surface-3) !important;
+  --n-color-hover: var(--surface-2) !important;
+  --n-color-focus: var(--surface-3) !important;
+  --n-text-color: var(--t) !important;
+  --n-placeholder-color: var(--t2) !important;
+  --n-box-shadow-focus: 0 0 0 3px rgba(0, 212, 255, 0.15) !important;
+  --n-caret-color: var(--c) !important;
+}
+.pl-search-wrap :deep(.n-input input:focus-visible) {
+  outline: none !important;
+}
+/* 标题按钮放在 td 内容盒中居中：inline-block 由 td 的 text-align:center 居中，
+   内部文字保持左对齐以便超长标题正常省略号截断 */
+.product-library-panel :deep(.pl-title .kb-card-title) {
+  display: inline-block;
+  max-width: 100%;
+  text-align: left;
+  vertical-align: bottom;
 }
 .pl-toolbar-actions {
   margin-inline-start: auto;

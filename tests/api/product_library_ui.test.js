@@ -54,3 +54,14 @@ test('抽屉与详情字段沿用旧结构', () => {
     }
     expect(VUE).toContain('kb-card-title');
 });
+
+test('产品知识库表格内容居中，搜索框聚焦样式与输入框一致', () => {
+    for (const key of ['product', 'module', 'title', 'kind', 'source', 'approved_at']) {
+        expect(VUE).toMatch(new RegExp(`key: '${key}'[^\\n]*align: 'center'`));
+    }
+    expect(VUE).toContain('.product-library-panel :deep(.pl-title .kb-card-title)');
+    expect(VUE).toContain('display: inline-block;');
+    expect(VUE).toContain('--n-box-shadow-focus: 0 0 0 3px rgba(0, 212, 255, 0.15) !important;');
+    expect(VUE).toContain('--n-border-focus: 1px solid var(--c) !important;');
+    expect(VUE).toContain('outline: none !important;');
+});

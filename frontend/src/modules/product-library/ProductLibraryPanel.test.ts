@@ -195,6 +195,18 @@ describe('ProductLibraryPanel · 激活与列表加载', () => {
     w.unmount();
   });
 
+  it('表格列内容居中（表头与单元格）', async () => {
+    const w = await mountPanel();
+    await activateProduct(w);
+    const ths = [...document.querySelectorAll('.n-data-table th')] as HTMLElement[];
+    expect(ths.length).toBeGreaterThan(0);
+    for (const th of ths) expect(th.style.textAlign).toBe('center');
+    const tds = [...document.querySelectorAll('.n-data-table td')] as HTMLElement[];
+    expect(tds.length).toBeGreaterThan(0);
+    for (const td of tds) expect(td.style.textAlign).toBe('center');
+    w.unmount();
+  });
+
   it('再次 activate 时刷新（不重复走初始化）；closeDetail 关闭已打开的抽屉', async () => {
     const w = await mountPanel();
     await activateProduct(w);

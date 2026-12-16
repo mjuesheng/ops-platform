@@ -928,6 +928,24 @@ defineExpose({ activate, refresh, openFile, openExperienceId, openAiSession, ope
 .kb-search-bar :deep(.n-input) {
   flex: 1;
   min-width: 0;
+  --n-height: 34px !important;
+  --n-font-size: 13px !important;
+  --n-padding-left: 12px !important;
+  --n-padding-right: 12px !important;
+  --n-border: 1px solid var(--input-border) !important;
+  --n-border-hover: 1px solid var(--input-border-hover) !important;
+  --n-border-focus: 1px solid var(--c) !important;
+  --n-border-radius: 6px !important;
+  --n-color: var(--surface-3) !important;
+  --n-color-hover: var(--surface-2) !important;
+  --n-color-focus: var(--surface-3) !important;
+  --n-text-color: var(--t) !important;
+  --n-placeholder-color: var(--t2) !important;
+  --n-box-shadow-focus: 0 0 0 3px rgba(0, 212, 255, 0.15) !important;
+  --n-caret-color: var(--c) !important;
+}
+.kb-search-bar :deep(.n-input input:focus-visible) {
+  outline: none !important;
 }
 .el-search-state,
 .el-tree-state,

@@ -275,12 +275,6 @@ let envStorageData = [];
 let upgradingEnvironments = {};
 let upgradingPollInterval = null;
 
-// 生成分组维度选择 HTML（分组视图下替换 SmartTable 筛选栏）
-// 当前勾选的分组维度（独立于 DOM 状态，避免重绘丢失）
-// 分组维度筛选值：{ dimensionKey: [selectedValues] }
-// 分组维度 MultiSelectFilter 实例：{ dimensionKey: MultiSelectFilter }
-
-
 // ==================== 初始化 ====================
 function initEnvironmentsPage() {
     envOpsInit();
@@ -1758,36 +1752,14 @@ async function loadEnvData() {
                         queueMicrotask(updateEnvBatchBar);
                     }
                 },
-                groupView: {
-                    dimensions: [
-                        { key: 'product',    label: '产品',  getValue: env => { const d = normalizeProductName(env.product); return { key: d, display: d }; } },
-                        { key: 'version',    label: '版本',  getValue: env => { const v = extractShortVersion(env.version) || '未知版本'; return { key: v, display: v }; } },
-                        { key: 'group_info', label: '类型',  getValue: env => {
-                            const v = (isAcgEnv(env) || isAcgProduct())
-                                ? (env.category || '未分类')
-                                : (env.group_info || '未分组');
-                            return { key: v, display: v };
-                        } },
-                        { key: 'user_info',  label: '使用人', getValue: env => { const v = env.user_info || '无'; return { key: v, display: v }; } },
-                        { key: 'status',     label: '状态',  getValue: env => { if (upgradingEnvironments[env.cluster_ip]) return { key: '__upgrading__', display: '升级中' }; const v = env.status || '未知'; return { key: v, display: v }; } },
-                        { key: 'arch',       label: '架构',  getValue: env => { const v = env.arch || '未知'; return { key: v, display: v }; } },
-                    ],
-                    defaultDimensions: ['product', 'version'],
-                    rowRender: renderEnvGroupRow,
-                    groupHeaderRender: renderGroupHeader,
-                    groupStatusRender: renderGroupStatus,
-                    storageKey: 'env_group_dimensions',
-                },
                 defaultMode: 'list',
-                // 视图固定为列表：不再持久化/恢复分组视图
                 storageKey: null,
                 onSwitch: (mode) => renderEnvSummary(),
             });
         } else {
             envDataView.setData(envDataCache);
         }
-        // 视图固定列表 + 每次渲染后同步右上角下拉（SmartTable 每次 render 会重建工具栏 DOM）
-        if (envDataView.getMode() !== 'list') envDataView.switchMode('list');
+        // 同步右上角下拉（SmartTable 每次 render 会重建工具栏 DOM）
         const envListTable = envDataView.getListView();
         if (envListTable && !envListTable.__envQuickWrapped) {
             const originalRender = envListTable.render.bind(envListTable);
@@ -1857,14 +1829,7 @@ async function loadUpgradingEnvironments() {
     }
 }
 
-// ==================== 视图切换 ====================
-function switchEnvViewMode(mode) {
-    // 根据当前数据源切对应的 DataView（本地环境 / 资源池）
-    const dv = envDataSource === 'pool' ? resourcePoolDataView : envDataView;
-    if (dv?.getMode() !== mode) dv?.switchMode(mode);
-    renderEnvSummary();
-}
-
+// ==================== 视图渲染 ====================
 function renderCurrentEnvView() {
     if (envDataSource === 'pool') {
         if (resourcePoolDataView) resourcePoolDataView.render();
@@ -1947,18 +1912,6 @@ async function loadResourcePoolData() {
                         resourcePoolFilteredData = filtered;
                         renderEnvSummary();
                     }
-                },
-                groupView: {
-                    dimensions: [
-                        { key: 'is_registered',  label: '注册状态',  getValue: r => { const v = r.is_registered ? '已注册' : '未注册'; return { key: v, display: v }; } },
-                        { key: 'local_user',     label: '本地使用人', getValue: r => { const v = r.local_user || '未分配'; return { key: v, display: v }; } },
-                        { key: 'local_status',   label: '本地状态',  getValue: r => { const v = r.local_status || '-'; return { key: v, display: v }; } },
-                        { key: 'remote_version', label: '资源池版本', getValue: r => { const v = r.remote_version || '未注册'; return { key: v, display: v }; } },
-                        { key: 'remote_status',  label: '资源池状态', getValue: r => { const v = (r.remote_status || '未注册').toLowerCase(); return { key: v, display: v }; } }
-                    ],
-                    defaultDimensions: ['is_registered'],
-                    rowRender: renderResourcePoolGroupRow,
-                    storageKey: 'env_pool_group_dimensions'
                 },
                 defaultMode: 'list',
                 storageKey: null,
@@ -2218,66 +2171,6 @@ async function copyResourceJsonToClipboard() {
     }
 }
 
-function renderResourcePoolGroupRow(resource) {
-    const host = resource.cluster_ip || '-';
-
-    // 本地状态（busy=本地有人占用，非资源池状态）
-    let localStatusDisplay = resource.local_status || '-';
-    if (resource.local_status === 'busy') {
-        localStatusDisplay = `<span class="st error">本地占用</span>`;
-    } else if (resource.local_status === 'idle') {
-        localStatusDisplay = `<span class="st idle">空闲</span>`;
-    } else if (resource.local_status) {
-        localStatusDisplay = `<span class="st">${resource.local_status}</span>`;
-    }
-
-    const localVersion = resource.local_version || '-';
-    const localUser = resource.local_user || '-';
-
-    // 注册状态
-    const isRegistered = !!resource.is_registered;
-    const registerDisplay = isRegistered
-        ? `<span class="st idle">已注册</span>`
-        : `<span class="st" style="background:rgba(79, 143, 207, 0.1);color:#8b949e">未注册</span>`;
-
-    // 资源池版本 + 状态
-    const remoteVersion = resource.remote_version || '-';
-    const remoteStatusDisplay = isRegistered
-        ? resourcePoolStatusDisplay(resource.remote_status)
-        : '-';
-    // category 字段
-    const categoryDisplay = resource.category
-        ? `<span style="display:inline-block;padding:2px 7px;border-radius:8px;background:var(--bg2);color:var(--c);font-size:11px;font-weight:600" title="${escapeHtml(resource.category)}">${escapeHtml(resource.category)}</span>`
-        : '-';
-
-    // 操作
-    let actions;
-    const detailBtn = `<button class="action-btn" onclick='showResourceDetailModal(${JSON.stringify(JSON.stringify(resource)).replace(/'/g, "&#39;")})' style="font-size:12px;padding:5px 11px" title="查看完整 JSON 数据">详情</button>`;
-    if (!isRegistered) {
-        actions = `<button class="action-btn primary" onclick="showRegisterResourcePoolModal('${host}')" style="font-size:12px;padding:5px 11px">注册到资源池</button>`;
-    } else {
-        const id = resource.remote_id || '';
-        actions = `
-            <button class="action-btn" onclick="showResourceRelationsModal('${id}')" style="font-size:12px;padding:5px 11px">关联</button>
-            <button class="action-btn" onclick="updateResourcePool('${host}')" style="font-size:12px;padding:5px 11px">更新</button>
-            <button class="action-btn" onclick="unlockResourcePool('${id}')" style="font-size:12px;padding:5px 11px">释放</button>
-            <button class="action-btn danger" onclick="deleteResourcePool('${id}')" style="font-size:12px;padding:5px 11px">删除</button>
-        `;
-    }
-
-    // 9 列对齐资源池列表视图（集群IP / 本地状态 / 本地版本 / 本地负责人 / 注册状态 / Category / 资源池版本 / 资源池状态 / 操作）
-    return `<div class="env-pool-group-row">
-        <span>${host}</span>
-        <span>${localStatusDisplay}</span>
-        <span>${escapeHtml(localVersion)}</span>
-        <span>${escapeHtml(localUser)}</span>
-        <span>${registerDisplay}</span>
-        <span>${categoryDisplay}</span>
-        <span>${escapeHtml(remoteVersion)}</span>
-        <span>${remoteStatusDisplay}</span>
-        <span style="display:flex;gap:6px;justify-content:flex-end">${detailBtn}${actions}</span>
-    </div>`;
-}
 
 // ==================== 资源池操作 ====================
 
@@ -3024,110 +2917,8 @@ function renderEnvActionMenuItems(env, product) {
         <div class="dropdown-item" onclick="deleteEnvironment('${key}')" style="color:var(--r,#e74c3c)">删除环境</div>`;
 }
 
-function renderEnvGroupRow(env) {
-    const product = normalizeProductName(env.product);
-
-    // 升级状态
-    const upgradeInfo = upgradingEnvironments[env.cluster_ip];
-    const isUpgrading = !!upgradeInfo && upgradeInfo.status === 'running';
-
-    let statusDisplay = env.status || '-';
-    let statusClass = env.status === '使用中' ? 'running' : env.status === '空闲' ? 'idle' : 'error';
-    if (isUpgrading) {
-        statusDisplay = `<span style="background:rgba(234,179,8,0.15);color:var(--y);cursor:pointer" onclick="showUpgradeModal('${env.cluster_ip}')" title="点击查看升级日志">● 升级中</span>`;
-        statusClass = '';
-    } else if (env.status) {
-        statusDisplay = `<span class="st ${statusClass}">${env.status}</span>`;
-    }
-
-    // 节点健康
-    let nodeHealth = '-';
-    if (env.node_health && env.node_health !== '-') {
-        const [normal, total] = env.node_health.split('/').map(Number);
-        const allHealthy = normal === total;
-        const healthColor = allHealthy ? 'var(--g)' : (normal > 0 ? 'var(--o)' : 'var(--r)');
-        nodeHealth = `<span style="color:${healthColor};font-weight:600">${env.node_health}</span>`;
-    }
-
-    // 监控采集：与看板同一判据（有采集节点即为已采集）
-    const monitorEnabled = Number(env.monitor_node_count) > 0;
-    // 节点数直接用后端同一判据，避免 ACG（节点登记在 node_ips）显示不出节点数
-    const monitorNodeCount = Number(env.monitor_node_count) || 0;
-    const nodeCountBadge = monitorNodeCount > 0
-        ? ` <span style="color:var(--c);font-size:11px">(${monitorNodeCount}节点)</span>` : '';
-    const monitorBadge = monitorEnabled
-        ? `<span class="st" style="background:rgba(16,185,129,0.15);color:var(--g)">已采集${nodeCountBadge}</span>`
-        : `<span class="st" style="background:rgba(79, 143, 207, 0.1);color:#8b949e">未采集</span>`;
-
-    // 告警
-    const isHci = (env.product || '').toLowerCase().includes('hci');
-    const alerts = env.alerts || {};
-    const offlineCount = (alerts.offlineNodes || []).length;
-    const storageCount = (alerts.storageAlerts || []).length;
-    const hasAlert = isHci && (offlineCount > 0 || storageCount > 0);
-    const alertLines = [];
-    if (offlineCount > 0) alertLines.push(`【节点离线】${alerts.offlineNodes.join(', ')}`);
-    if (storageCount > 0) alertLines.push(`【存储告警】\n${alerts.storageAlerts.join('\n')}`);
-    const alertTitle = hasAlert ? alertLines.join('\n') : '';
-    const alertBadge = hasAlert
-        ? `<span class="env-alert-badge" title="${alertTitle}" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;background:var(--r);border-radius:50%;margin-left:6px;cursor:pointer;font-size:12px;font-weight:bold;color:#fff;line-height:1;animation:alertPulse 2s infinite;flex-shrink:0">!</span>`
-        : '';
 
 
-    return `<div class="env-group-row">
-        <button type="button" class="env-group-ip env-group-open" aria-haspopup="dialog" data-env-detail-key="${escapeEnvDrawerAttr(env.env_key || env.cluster_ip || env.manage_ip)}" onclick="openEnvDrawerFromGroup(this)">${escapeHtml(env.cluster_ip || (env.env_type === 'SINGLE' ? (env.display_name || env.manage_ip || env.env_name || `单节点 #${env.env_id || '-'}`) : '-'))}</button>
-        <span class="env-group-status">${statusDisplay}${alertBadge}</span>
-        <span class="env-group-user">${env.user_info || '-'}</span>
-        <span class="env-group-purpose">${env.purpose || '-'}</span>
-        <span class="env-group-arch">${env.arch || '-'}</span>
-        <span class="env-group-node">${nodeHealth}</span>
-        <span class="env-group-monitor">${monitorBadge}</span>
-        <span class="env-group-actions">
-            <div class="dropdown-wrap" style="display:inline-block;position:relative">
-                <button class="action-btn" onclick="toggleDropdown(this)" style="font-size:12px;padding:5px 11px">更多 ▾</button>
-                <div class="dropdown-menu" style="display:none">
-                    ${renderEnvActionMenuItems(env, product)}
-                </div>
-            </div>
-        </span>
-    </div>`;
-}
-
-function renderGroupHeader(groupInfo) {
-    const { displayParts, dimensions } = groupInfo;
-    return dimensions.map((dim, di) => {
-        const val = displayParts[di];
-        if (dim === 'product') {
-            const color = val === 'SCP' ? '#4f8fcf' : val === 'SKE' ? '#f59e0b' : 'var(--g)';
-            return `<span class="env-group-product" style="color:${color}">${val}</span>`;
-        } else if (dim === 'version') {
-            return `<span class="env-group-version">${val}</span>`;
-        } else if (dim === 'group_info') {
-            const color = val === '稳定性' ? '#3b82f6' : val === '性能' ? 'var(--y)' : val === '可靠性' ? '#4f8fcf' : 'var(--t2)';
-            return `<span style="background:${color}20;color:${color};padding:2px 8px;border-radius:8px;font-size:12px">${val}</span>`;
-        } else {
-            const dimDef = envDataView?.getGroupView()?.dimensions?.find(d => d.key === dim);
-            const label = dimDef ? dimDef.label : dim;
-            return `<span>${label}: ${val}</span>`;
-        }
-    }).join('<span style="color:var(--t3);margin:0 2px">·</span>');
-}
-
-function renderGroupStatus(envs) {
-    const statusCounts = { running: 0, idle: 0, error: 0, upgrading: 0 };
-    envs.forEach(env => {
-        if (upgradingEnvironments[env.cluster_ip]) statusCounts.upgrading++;
-        else if (env.status === '使用中') statusCounts.running++;
-        else if (env.status === '空闲') statusCounts.idle++;
-        else statusCounts.error++;
-    });
-    return [
-        statusCounts.running > 0 ? `<span style="color:#3b82f6">${statusCounts.running}使用中</span>` : '',
-        statusCounts.idle > 0 ? `<span style="color:var(--g)">${statusCounts.idle}空闲</span>` : '',
-        statusCounts.error > 0 ? `<span style="color:var(--r)">${statusCounts.error}异常</span>` : '',
-        statusCounts.upgrading > 0 ? `<span style="color:var(--y)">${statusCounts.upgrading}升级中</span>` : ''
-    ].filter(Boolean).join(' ');
-}
 
 // 从完整版本字符串中提取纯数字版本（如 6.12.0_B build 2026-05-11 01:16:47 → 6.12.0）
 // 也支持前缀字母的版本（如 SCP6.12.0_B → 6.12.0, SKE2.3.0_Business_P → 2.3.0）
@@ -3398,10 +3189,6 @@ function escapeEnvDrawerAttr(value) {
     return escapeHtml(String(value ?? '')).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-function openEnvDrawerFromGroup(button) {
-    const env = envDataCache.find(row => String(row.env_key || row.cluster_ip || row.manage_ip) === button.dataset.envDetailKey);
-    if (env) openEnvDrawer(env, button);
-}
 
 function closeEnvDrawer(restoreFocus = true) {
     const dialog = document.getElementById('env-detail-drawer');

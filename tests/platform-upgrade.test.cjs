@@ -85,7 +85,7 @@ test('scoped upgrade API, execution receipts, cancellation and real ranged local
   const {EventEmitter}=require('node:events');
   const originalHttpsRequest=https.request;
   https.request=function(options,callback){
-    if(options && options.host==='192.0.2.1'){
+    if(options && typeof options.host==='string' && /^192\.0\.2\.\d+$/.test(options.host)){
       const req=new EventEmitter();
       req.destroy=()=>{};
       req.end=()=>{setImmediate(()=>{const res=new EventEmitter();res.statusCode=200;res.resume=()=>{};callback(res);});};

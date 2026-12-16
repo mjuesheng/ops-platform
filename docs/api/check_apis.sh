@@ -94,8 +94,8 @@ check_module_coverage() {
 
   if [ -f "$test_file" ]; then
     # 统计该模块测试用例数
-    cases=$(grep -cE "^\s+(it|test)\('" "$test_file" 2>/dev/null || echo 0)
-    echo "  ✅ ${test_file#tests/api/}  ($cases 个测试)"
+    cases=$(grep -cE "^\s+(it|test)\('" "$test_file" 2>/dev/null || true)
+    echo "  ✅ ${test_file#tests/api/}  (${cases:-0} 个测试)"
   else
     echo "  ❌ ${module}.test.js 不存在"
   fi

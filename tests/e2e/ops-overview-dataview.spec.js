@@ -1,106 +1,97 @@
+'use strict';
 const { test, expect } = require('@playwright/test');
+const express = require('express');
+const path = require('node:path');
 
-// 验证运维总览 DataView 改造
-// 需求：
-// 1. 进入 /#ops 默认显示"运维总览"tab
-// 2. 看到分组视图，按"使用人"分组
-// 3. 切换到列表视图，看到原 SmartTable
-// 4. 切换分组维度（比如改成"版本"），看到按版本分组
+let server;
+let base;
+const envs = [
+    {
+        env_key: 'cluster-192.0.2.41', cluster_ip: '192.0.2.41', env_type: 'CLUSTER', env_name: '运维环境甲',
+        product: 'HCI', version: '7.0.1_B build 2026-01-01', arch: 'x86_64', group_info: '稳定性',
+        user_info: '使用人甲', status: '空闲', monitor_enabled: 0,
+    },
+    {
+        env_key: 'cluster-192.0.2.42', cluster_ip: '192.0.2.42', env_type: 'CLUSTER', env_name: '运维环境乙',
+        product: 'HCI', version: '7.0.2_B build 2026-02-01', arch: 'x86_64', group_info: '性能',
+        user_info: '使用人乙', status: '使用中', monitor_enabled: 0,
+    },
+];
 
-test.describe('运维总览 DataView 改造', () => {
-    test.beforeEach(async ({ page }) => {
-        await page.goto('/');
-        await page.click('.nav-item:has-text("运维")');
-        await page.waitForTimeout(500);
+test.beforeAll(async () => {
+    const app = express();
+    const ui = path.resolve(__dirname, '../../Web_UI');
+    app.get('/api/auth/userinfo', (_req, res) => res.json({ success: true, data: { name: 'qa' } }));
+    app.get('/api/platform-products', (_req, res) => res.json({ items: [
+        { code: 'hci', name: 'HCI' }, { code: 'scp', name: 'SCP' }, { code: 'acg', name: 'ACG' },
+    ] }));
+    app.get('/api/ops/environments', (_req, res) => res.json({ data: [] }));
+    app.get('/api/ops/overview-stats', (_req, res) => res.json({
+        ranges: [{ key: 'today', label: '今日', runs: 0, pass: 0, fail: 0, rate: 0 }],
+        summary: { runs: 0, pass: 0, fail: 0, rate: 0, aiRuns: 0, envCount: 0, expectedEnvs: 0,
+            inspectedEnvs: 0, uninspectedCount: 0, problemCount: 0, unconfirmedCount: 0 },
+        failTops: [], aiRecent: [], recentEvents: [], maintainerCoverage: [],
+        uninspectedEnvs: [], problemEnvs: [], unconfirmedEnvs: [],
+    }));
+    app.get('/api/environments', (_req, res) => res.json(envs));
+    app.get('/api/testclaw/env-crons', (_req, res) => res.json({ success: true, defaultCron: '0 3 * * *', data: [] }));
+    app.get('/api/testclaw/env-stats', (_req, res) => res.json({ success: true, data: [] }));
+    app.use('/api', (_req, res) => res.json({ success: true, data: [], items: [] }));
+    app.use(express.static(ui));
+    app.get('/', (_req, res) => res.sendFile(path.join(ui, 'app.html')));
+    server = await new Promise((resolve) => {
+        const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });
+    base = 'http://127.0.0.1:' + server.address().port;
+});
+test.afterAll(async () => {
+    if (server) await new Promise((resolve) => server.close(resolve));
+});
 
-    test('1. 默认显示运维总览 tab + DataView 容器存在', async ({ page }) => {
-        const opsPage = page.locator('#page-ops');
-        await expect(opsPage).toBeVisible();
-        // 默认 tab 是 "运维总览"（env），按钮处于 active
-        const envTabBtn = page.locator('.ops-tabs .tab-btn', { hasText: '运维总览' });
-        await expect(envTabBtn).toBeVisible();
-        await expect(envTabBtn).toHaveClass(/active/);
-        // DataView 容器存在
-        const dvContainer = page.locator('#ops-overview-data-view-container');
-        await expect(dvContainer).toBeVisible({ timeout: 10000 });
-        // 顶部工具栏存在
-        const toolbar = page.locator('#ops-overview-toolbar');
-        await expect(toolbar).toBeVisible();
-    });
+test('运维配置 DataView 默认列表视图，支持切换分组视图与分组维度', async ({ page }) => {
+    await page.goto(base + '/app.html?platform_product=hci#/ops');
+    const ops = page.locator('#page-ops');
+    await expect(ops).toBeVisible();
 
-    test('2. 默认分组视图 + 按使用人分组', async ({ page }) => {
-        await page.waitForTimeout(2000);
-        // 分组视图容器可见
-        const groupContainer = page.locator('#ops-overview-data-view-container .data-view-group');
-        const groupCount = await groupContainer.count();
-        if (groupCount > 0) {
-            await expect(groupContainer).toBeVisible({ timeout: 5000 });
-            // 至少有一个分组
-            const groups = page.locator('#ops-overview-data-view-container .dg-group');
-            const gCount = await groups.count();
-            if (gCount > 0) {
-                expect(gCount).toBeGreaterThan(0);
-            }
-            // 分组维度选择栏存在
-            const dimBar = page.locator('#ops-overview-data-view-container .dg-dim-bar');
-            await expect(dimBar).toBeVisible();
-            // "使用人" 维度按钮处于 active（默认勾选）
-            const userDimBtn = page.locator('#ops-overview-data-view-container .dg-dim-btn.active', { hasText: '使用人' });
-            await expect(userDimBtn).toBeVisible();
-        } else {
-            // 没数据时分组容器可能不存在，但工具栏统计 "环境总数 0"
-            console.log('  [info] 当前无分组数据，可能环境数据为空');
-        }
-    });
+    // 默认 tab 是「运维总览」（统计概览），不是 DataView 列表
+    const tabs = ops.locator('.ops-tabs .tab-btn');
+    await expect(tabs.filter({ hasText: '运维总览' })).toHaveClass(/active/);
+    await expect(page.locator('#ops-overview-root')).toBeVisible();
 
-    test('3. 切换到列表视图，看到 SmartTable', async ({ page }) => {
-        await page.waitForTimeout(2000);
-        // 点击 "📋 列表" 切换按钮（当前处于分组模式，按钮文案是 "📋 列表"）
-        const listBtn = page.locator('#ops-overview-toolbar button', { hasText: '列表' });
-        const btnCount = await listBtn.count();
-        if (btnCount > 0) {
-            await listBtn.first().click();
-            await page.waitForTimeout(1500);
-            // 列表视图容器可见
-            const listContainer = page.locator('#ops-overview-data-view-container .data-view-list');
-            await expect(listContainer).toBeVisible();
-            // SmartTable 的 table 元素存在
-            const table = page.locator('#ops-overview-data-view-container table');
-            const tCount = await table.count();
-            if (tCount > 0) {
-                await expect(table).toBeVisible();
-            } else {
-                console.log('  [info] 列表模式下无数据，table 未渲染');
-            }
-        } else {
-            console.log('  [info] 未找到列表切换按钮（可能无数据）');
-        }
-    });
+    // 切到「运维配置」：DataView 默认列表视图
+    await tabs.filter({ hasText: '运维配置' }).click();
+    const container = page.locator('#ops-overview-data-view-container');
+    await expect(container).toBeVisible({ timeout: 10000 });
+    const toolbar = page.locator('#ops-overview-toolbar');
+    await expect(toolbar).toBeVisible();
+    await expect(toolbar).toContainText('环境总数');
+    await expect(container.locator('.data-view-list')).toBeVisible();
+    await expect(container.locator('.data-view-group')).toBeHidden();
+    await expect(container.getByRole('row').filter({ hasText: '192.0.2.41' })).toBeVisible();
 
-    test('4. 切换分组维度到"版本"，看到按版本分组', async ({ page }) => {
-        await page.waitForTimeout(2000);
-        // 确保处于分组模式：如果当前是列表模式，先切回分组
-        const groupBtn = page.locator('#ops-overview-toolbar button', { hasText: '分组' });
-        if (await groupBtn.count() > 0) {
-            await groupBtn.first().click();
-            await page.waitForTimeout(1000);
-        }
-        // 点击 "版本" 维度按钮（切换勾选状态）
-        const versionDimBtn = page.locator('#ops-overview-data-view-container .dg-dim-btn', { hasText: '版本' });
-        const dimCount = await versionDimBtn.count();
-        if (dimCount > 0) {
-            await versionDimBtn.first().click();
-            await page.waitForTimeout(1500);
-            // "版本" 维度按钮处于 active
-            const versionActive = page.locator('#ops-overview-data-view-container .dg-dim-btn.active', { hasText: '版本' });
-            await expect(versionActive).toBeVisible();
-            // 分组仍然存在
-            const groups = page.locator('#ops-overview-data-view-container .dg-group');
-            const gCount = await groups.count();
-            expect(gCount).toBeGreaterThan(0);
-        } else {
-            console.log('  [info] 未找到版本维度按钮');
-        }
-    });
+    // 列表 → 分组：显示分组容器、维度栏与默认「使用人」维度
+    const modeBtn = toolbar.getByRole('button', { name: /分组/ });
+    await expect(modeBtn).toBeVisible();
+    await modeBtn.click();
+    await expect(container.locator('.data-view-group')).toBeVisible();
+    await expect(container.locator('.data-view-list')).toBeHidden();
+    const dimBar = container.locator('.dg-dim-bar');
+    await expect(dimBar).toBeVisible();
+    await expect(dimBar.getByText('分组依据：')).toBeVisible();
+    await expect(dimBar.locator('.dg-dim-btn.active', { hasText: '使用人' })).toBeVisible();
+    await expect(container.locator('.dg-group').first()).toBeVisible();
+
+    // 切换分组维度：加选「版本」后维度按钮 active 且仍有分组
+    const versionDim = dimBar.locator('.dg-dim-btn', { hasText: '版本' });
+    await versionDim.click();
+    await expect(dimBar.locator('.dg-dim-btn.active', { hasText: '版本' })).toBeVisible();
+    await expect(container.locator('.dg-group').first()).toBeVisible();
+
+    // 分组 → 列表：恢复表格视图
+    const listBtn = toolbar.getByRole('button', { name: /列表/ });
+    await expect(listBtn).toBeVisible();
+    await listBtn.click();
+    await expect(container.locator('.data-view-list')).toBeVisible();
+    await expect(container.locator('.data-view-group')).toBeHidden();
+    await expect(container.locator('table')).toBeVisible();
 });

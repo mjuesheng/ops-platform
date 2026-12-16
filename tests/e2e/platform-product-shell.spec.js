@@ -12,7 +12,7 @@ test.beforeAll(async () => {
     app.get('/api/auth/userinfo', (_req,res)=>res.json({success:true,data:{name:'qa'}}));
     app.get('/api/qa-product', (req,res)=>res.json({code:req.productCode}));
     // ACG 环境升级页读取真实返回结构（code:0 + data）
-    app.get('/api/platform-upgrade/overview', (_req,res)=>res.json({code:0,data:{environments:[],downloads:[],role:'viewer'}}));
+    app.get('/api/platform-upgrade/overview', (_req,res)=>res.json({code:0,data:{environments:[],downloads:[],catalog:[],history:[],batches:[],product:'acg',role:'viewer'}}));
     app.get('/api/platform-upgrade/acg-upgrade/batches', (_req,res)=>res.json({code:0,data:{items:[],total:0}}));
     app.get('/api/platform-upgrade/acg-upgrade/records', (_req,res)=>res.json({code:0,data:{items:[],total:0}}));
     app.use('/api', (_req,res)=>res.json({success:true,data:[],items:[]}));

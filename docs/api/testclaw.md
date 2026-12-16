@@ -295,7 +295,7 @@ Body: { mode: "new" | "overwrite" }     // 默认 new
 | mode | 行为 |
 |---|---|
 | `new`（默认） | 新建一条记录（`trigger_type='rerun'`），`retry_of_run_id` 指向原记录；原记录不动，便于对比 |
-| `overwrite` | 复用原 `result_id`，**整单作废本轮结果与审核链路**：异常、问题项、审核、纠正单、批次、动作/回执、产物、经验草稿、反馈事件、AI 任务、执行机快照全部硬删除，结果字段清空退回 `pending`，新一轮报告从零重建。外部问题单（`issue_info` / `gitlab_issues`）与审计事件（`ops_run_event` / `weekly_plan_issue`）保留 |
+| `overwrite` | 复用原 `result_id`，**整单作废本轮结果与审核链路**：异常、问题项、审核、纠正单、批次、动作/回执、产物、经验草稿、反馈事件、AI 任务、执行机快照全部硬删除，结果字段清空退回 `pending`，新一轮报告从零重建。外部问题单（`issue_info` / `gitlab_issues`）与审计事件（`ops_run_event`）保留 |
 
 **响应**：`{ success, task_id, mode, types[] }`
 

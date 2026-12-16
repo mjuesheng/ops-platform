@@ -13,7 +13,7 @@
  *
  * 保留：
  *   testclaw_results_new（重置后复用）、issue_info、gitlab_issues、
- *   ops_run_event、weekly_plan_issue
+ *   ops_run_event
  */
 
 const DELETE_STEPS = [

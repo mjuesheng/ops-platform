@@ -58,7 +58,7 @@ describe('clearResultWorkflow：按子表到主表顺序硬删除', () => {
         await overwrite.clearResultWorkflow(conn, 'task_x');
         const all = conn.calls.map(c => c.sql).join('\n');
         for (const keep of ['testclaw_results_new', 'issue_info', 'gitlab_issues',
-            'ops_run_event', 'weekly_plan_issue']) {
+            'ops_run_event']) {
             expect(all).not.toMatch(new RegExp(`DELETE FROM ${keep}\\b`, 'i'));
         }
     });

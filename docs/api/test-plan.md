@@ -1,6 +1,6 @@
 # DFX计划（整体表格）接口
 
-> 页面说明（2026-12-16）：测试计划页面只保留「整体表格」，页面名称改为 **DFX计划**（侧栏/标题/路由展示名同步更新；路由仍为 `#/test-plan` 以兼容旧链接）。旧「版本DFX测试计划 / 个人月度计划 / 周计划」页签及后端旧模块（`test_plan.js`、`personal_plan.js`、`weekly_plan.js`）与对应接口已删除；历史数据库表（`test_plan_row/cell/card`、`personal_plan_*`、`weekly_plan_*`）暂保留数据，不在页面/接口中暴露。
+> 页面说明（2026-12-16）：测试计划页面只保留「整体表格」，页面名称改为 **DFX计划**（侧栏/标题/路由展示名同步更新；路由仍为 `#/test-plan` 以兼容旧链接）。旧「版本DFX测试计划 / 个人月度计划 / 周计划」页签及后端旧模块（`test_plan.js`、`personal_plan.js`、`weekly_plan.js`）与对应接口已删除；旧数据库表（`test_plan_row/cell/card`、`test_plan_year_config`、`personal_plan_*`、`weekly_plan_*`）已由迁移 `20261216_125500_drop_old_test_plan_tables.sql` 清理（清理前数据已 mysqldump 备份）。旧迁移文件保留作为历史记录。
 
 本文档记录 DFX计划整体表格接口（`Service/dfx_platform/test_plan_grid.js`）。
 

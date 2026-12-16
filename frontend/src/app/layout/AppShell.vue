@@ -1,3 +1,6 @@
+/**
+ * 应用外壳：侧栏/顶栏/路由出口与全局弹窗；加载产品目录、当前用户和系统信息（/api/system-info，用于调试环境标题）。
+ */
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -35,6 +38,7 @@ import { MotionConfig } from 'motion-v';
 import { useConsole } from '../../stores/console';
 import OnboardingDialog from '../../modules/monitoring/OnboardingDialog.vue';
 import LegacyWidgets from '../../components/LegacyWidgets.vue';
+import { getSystemInfo } from '../../api/system';
 
 const ops = useConsole(),
   route = useRoute();
@@ -239,13 +243,14 @@ onMounted(() => {
   window.addEventListener('dfx-user', onUser);
   void ops.load();
   void window.legacyConsole.checkUser();
-  void fetch('/api/system-info')
-    .then((r) => r.json())
+  void getSystemInfo()
     .then((info) => {
       debug.value = info.isProduction === false;
       if (debug.value) document.title = 'DFX运维平台（调试环境）';
     })
-    .catch(() => {});
+    .catch(() => {
+      /* 系统信息仅用于调试环境标记，失败保持默认标题 */
+    });
 });
 watch(desktopCompact, (value) => {
   try {

@@ -1,3 +1,7 @@
+/**
+ * 环境升级页面（HCI/SCP/ACG）：统一页头 + 按栏目路由（批次/创建/升级包/升级记录/详情/日志）；
+ * ACG 主体由 AcgUpgradePage 渲染，接口见 api/upgrades.ts。
+ */
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, reactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -21,6 +25,8 @@ import {
   type Job,
 } from './types';
 import AcgUpgradePage from './AcgUpgradePage.vue';
+import { uploadUpgradePackage, upgradeApi } from '../../api/upgrades';
+import type { ApiMethod } from '../../api/client';
 const route = useRoute();
 const router = useRouter();
 const product = window.PlatformProduct.current() || '';
@@ -116,20 +122,7 @@ async function uploadPackage() {
     const version = uploadVersion.value.trim();
     if (!file) throw Error('请选择升级包文件');
     if (!version) throw Error('请填写升级包版本');
-    const body = new FormData();
-    body.append('file', file);
-    body.append('version', version);
-    const r = await fetch('/api/platform-upgrade/packages/upload', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'x-platform-product': product },
-      body,
-    });
-    const json = await r.json().catch(() => ({}));
-    if (!r.ok || json.code !== 0)
-      throw Object.assign(new Error(json.msg || json.error || '上传失败'), {
-        status: r.status,
-      });
+    await uploadUpgradePackage(product, file, version);
     uploadFile.value = null;
     uploadVersion.value = '';
     if (uploadInput.value) uploadInput.value.value = '';
@@ -185,23 +178,6 @@ let generation = 0;
 let timer: number | undefined;
 let key = '';
 let fingerprint = '';
-async function api<T>(path: string, method = 'GET', body?: object): Promise<T> {
-  const r = await fetch('/api/platform-upgrade' + path, {
-    method,
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-platform-product': product,
-    },
-    body: body && JSON.stringify(body),
-  });
-  const json = await r.json();
-  if (!r.ok || json.code !== 0)
-    throw Object.assign(new Error(json.msg || json.error || '升级请求失败'), {
-      status: r.status,
-    });
-  return json.data as T;
-}
 function problem(e: unknown) {
   message.value = e instanceof Error ? e.message : String(e);
 }
@@ -225,14 +201,14 @@ async function refresh() {
   message.value = '';
   try {
     if (view.value === '批次详情') {
-      const result = await api<Detail>(
+      const result = await upgradeApi<Detail>(product, 
         '/batches/' + encodeURIComponent(activeId.value),
       );
       if (epoch !== generation) return;
       detail.value = result;
     } else if (view.value === '执行日志' || view.value === '历史日志') {
       const path = view.value === '执行日志' ? '/targets/' : '/history/';
-      const result = await api<{ log: string; status?: string }>(
+      const result = await upgradeApi<{ log: string; status?: string }>(product, 
         path + encodeURIComponent(activeId.value) + '/log',
       );
       if (epoch !== generation) return;
@@ -243,7 +219,7 @@ async function refresh() {
       )
         timer = window.setTimeout(refresh, 5000);
     } else {
-      const result = await api<Overview>('/overview');
+      const result = await upgradeApi<Overview>(product, '/overview');
       if (epoch !== generation) return;
       overview.value = result;
       if (
@@ -256,7 +232,7 @@ async function refresh() {
           form.envs = [selectedEnvironment.value.id];
       }
       if (view.value === '升级记录') {
-        const jobs = await api<Job[]>('/records?page=' + page.value);
+        const jobs = await upgradeApi<Job[]>(product, '/records?page=' + page.value);
         if (epoch !== generation) return;
         records.value = jobs;
       }
@@ -341,11 +317,11 @@ async function perform(fn: () => Promise<void>) {
     if (epoch === generation) busy.value = false;
   }
 }
-function command(path: string, method: string, body?: object, prompt?: string) {
+function command(path: string, method: ApiMethod, body?: object, prompt?: string) {
   if (prompt && !confirm(prompt)) return;
   void perform(async () => {
     const epoch = generation;
-    await api(path, method, body);
+    await upgradeApi(product, path, method, body);
     if (epoch === generation) await refresh();
   });
 }
@@ -379,7 +355,7 @@ function submit() {
       fingerprint = value;
     }
     const epoch = generation;
-    const result = await api<{ id: string }>('/batches', 'POST', {
+    const result = await upgradeApi<{ id: string }>(product, '/batches', 'POST', {
       ...data,
       password: form.password,
       request_key: key,
@@ -400,7 +376,7 @@ function precheck() {
     for (const id of form.envs.slice()) {
       if (epoch !== generation) return;
       try {
-        const r = await api<{ cluster_ip: string; host_arch: string }>(
+        const r = await upgradeApi<{ cluster_ip: string; host_arch: string }>(product, 
           '/precheck',
           'POST',
           { env_id: id, package_id: pkg },

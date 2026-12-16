@@ -1,3 +1,7 @@
+/**
+ * 监控中心看板与告警：按产品读取监控概览、主机看板与告警列表；
+ * 由 LegacyWidgets 的 dfx-monitor-center 挂载，接口见 api/monitoring.ts。
+ */
 <script setup lang="ts">
 import {
   computed,
@@ -20,6 +24,11 @@ import Panel from '../../components/Panel.vue';
 // 静态引入 echarts 图表：懒加载拆出的 chunk 会再执行一次入口模块并二次挂载应用，
 // 把当前 legacy 页容器清空；随主包加载可避开该问题。
 import RangeChart from '../../components/RangeChart.vue';
+import {
+  getMonitorAlerts,
+  getMonitorHostDashboard,
+  getMonitorOverview,
+} from '../../api/monitoring';
 import type { HostDashboard, MonitorAlert, Overview } from './types';
 
 const props = defineProps<{ mode: 'dashboard' | 'alerts' }>();
@@ -76,12 +85,6 @@ const range = ref<[number, number]>(rangeOf(60));
 const time = (date: string | number) =>
   new Date(date).toLocaleString('zh-CN', { hour12: false });
 let controller: AbortController | undefined;
-async function get<T>(path: string, signal: AbortSignal): Promise<T> {
-  const res = await fetch('/api/platform-monitor' + path, { signal });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error || '监控查询失败');
-  return body;
-}
 
 async function refresh(loadInventory = false) {
   if (!product) return;
@@ -91,12 +94,12 @@ async function refresh(loadInventory = false) {
   error.value = '';
   try {
     if (props.mode === 'alerts') {
-      const result = await get<MonitorAlert[]>('/alerts', request.signal);
+      const result = await getMonitorAlerts(request.signal);
       if (!request.signal.aborted) alerts.value = result;
       return;
     }
     if (loadInventory || !inventory.value) {
-      const result = await get<Overview>('', request.signal);
+      const result = await getMonitorOverview(request.signal);
       if (request.signal.aborted) return;
       inventory.value = result;
       if (
@@ -117,9 +120,10 @@ async function refresh(loadInventory = false) {
     const [start, end] = range.value.map((value) =>
       String(Math.floor(value / 1000)),
     );
-    const query = new URLSearchParams({ start, end });
-    const result = await get<HostDashboard>(
-      '/host-dashboard/' + selected.value + '?' + query,
+    const result = await getMonitorHostDashboard(
+      selected.value,
+      start,
+      end,
       request.signal,
     );
     if (!request.signal.aborted) board.value = result;

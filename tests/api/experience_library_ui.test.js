@@ -17,9 +17,10 @@ const DIR = path.join(ROOT, 'frontend/src/modules/knowledge-library');
 const PANEL = fs.readFileSync(path.join(DIR, 'ExperienceLibraryPanel.vue'), 'utf8');
 const PAGE = fs.readFileSync(path.join(DIR, 'KnowledgeLibraryPage.vue'), 'utf8');
 const MODEL = fs.readFileSync(path.join(DIR, 'knowledgeLibraryModel.ts'), 'utf8');
+const API = fs.readFileSync(path.join(ROOT, 'frontend/src/api/knowledgeLibrary.ts'), 'utf8');
 const HTML = fs.readFileSync(path.join(ROOT, 'Web_UI/app.html'), 'utf8');
 const NAV = fs.readFileSync(path.join(ROOT, 'Web_UI/common/nav.js'), 'utf8');
-const ALL = PANEL + PAGE + MODEL;
+const ALL = PANEL + PAGE + MODEL + API;
 
 test('知识库在 app.html 中以 Vue 组件挂载，旧 experience-library.js 已退役', () => {
     expect(HTML).toContain('id="page-experience-library"');

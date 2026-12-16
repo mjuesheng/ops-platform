@@ -1,6 +1,11 @@
+/**
+ * 监控平台接入清单面板：读取 /api/platform-monitor，展示每个环境的采集/绑定状态；
+ * 由 LegacyWidgets 的 dfx-monitor-inventory 挂载，接口见 api/monitoring.ts。
+ */
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { NAlert, NButton, NEmpty, NSpin, NTable, NTag } from 'naive-ui';
+import { getMonitorInventory } from '../../api/monitoring';
 import type { Overview } from './types';
 const data = ref<Overview>();
 const error = ref('');
@@ -16,12 +21,7 @@ async function refresh() {
   loading.value = true;
   error.value = '';
   try {
-    const res = await fetch('/api/platform-monitor', {
-      headers: { 'x-platform-product': product },
-      signal: controller.signal,
-    });
-    const body = await res.json();
-    if (!res.ok) throw new Error(body.error || '读取接入清单失败');
+    const body = await getMonitorInventory(product, controller.signal);
     if (!controller.signal.aborted) {
       data.value = body;
       if (data.value?.attempts.some((a) => a.state === 'running'))

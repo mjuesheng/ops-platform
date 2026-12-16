@@ -15,6 +15,7 @@ const ROOT = path.join(__dirname, '../..');
 const detail = fs.readFileSync(path.join(ROOT, 'Web_UI/pages/testclaw-detail.js'), 'utf8');
 const page = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/knowledge-library/KnowledgeLibraryPage.vue'), 'utf8');
 const panel = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/knowledge-library/ExperienceLibraryPanel.vue'), 'utf8');
+const api = fs.readFileSync(path.join(ROOT, 'frontend/src/api/knowledgeLibrary.ts'), 'utf8');
 const model = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/knowledge-library/knowledgeLibraryModel.ts'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'Web_UI/css/pages.css'), 'utf8');
 
@@ -51,8 +52,11 @@ describe('经验库页：expId 深链定位并高亮', () => {
 
     test('先查 /ids 索引，查不到再退回全文搜索', () => {
         expect(panel).toContain('function loadIdIndex()');
-        expect(panel).toContain('`${KL_API}/ids`');
-        expect(panel).toContain('`${KL_API}/search?q=${encodeURIComponent(expId)}&limit=1`');
+        expect(panel).toContain('getExperienceIds()');
+        expect(panel).toContain('searchExperience(expId, 1)');
+        expect(api).toContain('`${KL_API}/ids`');
+        expect(api).toContain('`${KL_API}/search?q=${encodeURIComponent(q)}${suffix}`');
+        expect(api).toContain('limit=${encodeURIComponent(String(limit))}');
         expect(panel).toContain('await openFile(filePath);');
         expect(panel).toContain('highlightExperienceId(viewerInner.value, expId);');
     });

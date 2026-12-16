@@ -50,8 +50,6 @@ export interface MlCatalog {
   usage_scenarios?: { note?: string };
 }
 
-export const ML_API = '/api/testclaw/model-library';
-
 export function mlNum(n: unknown): string {
   return Number(n || 0).toLocaleString('zh-CN');
 }

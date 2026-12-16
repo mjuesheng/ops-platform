@@ -1,3 +1,7 @@
+/**
+ * 监控平台接入弹窗：读取接入概览与候选环境，提交接入/同步模板看板/解除绑定；
+ * 由 AppShell 挂载并监听 dfx-monitor-open，接口见 api/monitoring.ts。
+ */
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -13,6 +17,7 @@ import {
 } from 'naive-ui';
 import Panel from '../../components/Panel.vue';
 import StatusBadge from '../../components/StatusBadge.vue';
+import { getMonitorOnboardingOverview, submitMonitorOnboarding } from '../../api/monitoring';
 import type { Overview } from './types';
 const dialog = ref<HTMLDialogElement>(),
   overview = ref<Overview>(),
@@ -66,23 +71,6 @@ function open(event: Event) {
   }
   void refresh();
 }
-async function call(path: string, body?: object) {
-  const r = await fetch('/api/platform-monitor' + path, {
-    method: body ? 'POST' : 'GET',
-    credentials: 'same-origin',
-    headers: {
-      'x-platform-product': product.value || '',
-      'Content-Type': 'application/json',
-    },
-    body: body && JSON.stringify(body),
-  });
-  const data = await r.json();
-  if (!r.ok)
-    throw Object.assign(new Error(data.error || '监控平台请求失败'), {
-      status: r.status,
-    });
-  return data;
-}
 function failure(e: unknown) {
   message.value = e instanceof Error ? e.message : String(e);
 }
@@ -92,7 +80,7 @@ async function refresh() {
   if (!product.value) return;
   message.value = '正在读取监控清单…';
   try {
-    const data: Overview = await call('');
+    const data: Overview = await getMonitorOnboardingOverview(product.value || '');
     if (version !== generation) return;
     overview.value = data;
     if (
@@ -138,7 +126,7 @@ async function submit(action: string) {
   working.value = true;
   message.value = '正在提交…';
   try {
-    const result = await call('/' + action, {
+    const result = await submitMonitorOnboarding(product.value || '', action, {
       env_id: env.id,
       components: components.value,
       remote_id: remote.value || undefined,

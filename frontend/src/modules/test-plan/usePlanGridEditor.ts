@@ -1,4 +1,5 @@
 import { computed, ref, shallowRef } from 'vue';
+import { getPlanGrid, savePlanGrid } from '../../api/testPlan';
 import {
   MAX_COLUMN_COUNT,
   MAX_ROW_COUNT,
@@ -23,7 +24,6 @@ import {
   type GridSelection,
 } from './planGridModel';
 
-export const PLAN_GRID_API = '/api/test-plan/grid';
 export const PLAN_GRID_YEAR_KEY = 'tp-grid-year';
 const HISTORY_LIMIT = 50;
 
@@ -40,16 +40,6 @@ function rememberYear(value: number) {
   try {
     localStorage.setItem(PLAN_GRID_YEAR_KEY, String(value));
   } catch (_) { /* 浏览器禁用 localStorage 时忽略 */ }
-}
-
-interface PlanGridPayload {
-  success?: boolean;
-  grid?: unknown;
-  year?: number;
-  updated_at?: string | null;
-  updated_by?: string | null;
-  error?: string;
-  detail?: string;
 }
 
 function formatTime(value: string | null | undefined): string {
@@ -135,14 +125,6 @@ export function usePlanGridEditor(initialYear = new Date().getFullYear()) {
     clampSelectionToDoc();
   }
 
-  async function readJson(resp: Response): Promise<PlanGridPayload> {
-    return (await resp.json().catch(() => ({}))) as PlanGridPayload;
-  }
-
-  function describeError(data: PlanGridPayload, status: number): string {
-    return data.detail || data.error || `HTTP ${status}`;
-  }
-
   async function load(targetYear = year.value, options?: { force?: boolean }): Promise<boolean> {
     if (dirty.value && !options?.force) {
       const confirmed = typeof window !== 'undefined' && typeof window.confirm === 'function'
@@ -153,12 +135,7 @@ export function usePlanGridEditor(initialYear = new Date().getFullYear()) {
     loading.value = true;
     error.value = '';
     try {
-      const resp = await fetch(`${PLAN_GRID_API}?year=${encodeURIComponent(String(targetYear))}`, {
-        headers: { Accept: 'application/json' },
-        credentials: 'same-origin',
-      });
-      const data = await readJson(resp);
-      if (!resp.ok || data.success === false) throw new Error(describeError(data, resp.status));
+      const data = await getPlanGrid(targetYear);
       const next = data.grid != null ? normalizeGridDoc(data.grid) : createDefaultGridDoc();
       doc.value = next;
       savedSnapshot.value = JSON.stringify(next);
@@ -186,14 +163,7 @@ export function usePlanGridEditor(initialYear = new Date().getFullYear()) {
     error.value = '';
     try {
       const payload = normalizeGridDoc(doc.value);
-      const resp = await fetch(PLAN_GRID_API, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ year: year.value, grid: payload }),
-      });
-      const data = await readJson(resp);
-      if (!resp.ok || data.success === false) throw new Error(describeError(data, resp.status));
+      const data = await savePlanGrid(year.value, payload);
       // 保存后以服务端规范化后的文档为准
       doc.value = payload;
       savedSnapshot.value = JSON.stringify(payload);

@@ -224,7 +224,10 @@ describe('MonitoringCenter · 告警中心', () => {
     const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
     await flushPromises();
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/platform-monitor/alerts', { signal: expect.anything() });
+    expect(fetchMock).toHaveBeenCalledWith('/api/platform-monitor/alerts', {
+      credentials: 'same-origin',
+      signal: expect.anything(),
+    });
     expect(w.text()).toContain('A告警');
     expect(w.text()).toContain('告警中');
     expect(w.text()).toContain('待触发');

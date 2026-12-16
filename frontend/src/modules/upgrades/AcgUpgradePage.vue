@@ -1,8 +1,13 @@
+/**
+ * ACG 环境升级页主体：升级批次、升级包（下载任务）、升级记录与详情抽屉；
+ * 接口见 api/upgrades.ts（带 x-platform-product: acg）。
+ */
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { NButton, NDrawer, NDrawerContent, NInput, NModal, NPagination, NSelect, NSwitch, useDialog, useMessage } from 'naive-ui';
 import { Copy, Link2, Plus, RefreshCw, Trash2 } from 'lucide-vue-next';
 import StatusBadge from '../../components/StatusBadge.vue';
+import { acgUpgradeApi } from '../../api/upgrades';
 
 type ArchFamily = 'x86' | 'arm';
 type Tab = 'batches' | 'packages' | 'records';
@@ -52,22 +57,6 @@ function apiMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function api<T>(path: string, method = 'GET', body?: object): Promise<T> {
-  const response = await fetch('/api/platform-upgrade' + path, {
-    method,
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'x-platform-product': product },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await response.json().catch(() => ({} as { code?: number | string; msg?: string; error?: string; data?: T }));
-  if (!response.ok || json.code !== 0)
-    throw Object.assign(
-      new Error(json.error || json.msg || `请求失败（HTTP ${response.status}）`),
-      { status: response.status },
-    );
-  return json.data as T;
-}
-
 function newRequestId(): string {
   const cryptoApi = globalThis.crypto;
   if (cryptoApi && typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID();
@@ -112,7 +101,7 @@ function formatSize(bytes: number | null | undefined): string {
 function shortId(value: string): string { return value ? value.slice(0, 8) : '—'; }
 
 async function loadOverview() {
-  overview.value = await api<Overview>('/overview');
+  overview.value = await acgUpgradeApi<Overview>(product, '/overview');
   role.value = overview.value.role || '';
 }
 
@@ -142,7 +131,7 @@ async function loadBatches() {
       page_size: String(batchPageSize.value),
       ...(batchStatus.value ? { status: batchStatus.value } : {}),
     });
-    const result = await api<{ items: BatchRow[]; total: number }>(`/acg-upgrade/batches?${query}`);
+    const result = await acgUpgradeApi<{ items: BatchRow[]; total: number }>(product, `/acg-upgrade/batches?${query}`);
     batches.value = result.items;
     batchTotal.value = result.total;
   } catch (error) {
@@ -217,7 +206,7 @@ async function submitCreate() {
       // 仅正式升级需要登录设备控制台；演练也要登录，故两种情况都带上
       password: form.password.trim(),
     };
-    const created = await api<BatchDetail>('/acg-upgrade/batches', 'POST', body);
+    const created = await acgUpgradeApi<BatchDetail>(product, '/acg-upgrade/batches', 'POST', body);
     message.success(`任务已创建，共 ${created.total} 台`);
     createOpen.value = false;
     batchPage.value = 1;
@@ -240,13 +229,13 @@ async function openDetail(batch: BatchRow) {
   detailOpen.value = true;
   detailLoading.value = true;
   detail.value = null;
-  try { detail.value = await api<BatchDetail>(`/acg-upgrade/batches/${encodeURIComponent(batch.id)}`); }
+  try { detail.value = await acgUpgradeApi<BatchDetail>(product, `/acg-upgrade/batches/${encodeURIComponent(batch.id)}`); }
   catch (error) { errorText.value = apiMessage(error); }
   finally { detailLoading.value = false; }
 }
 async function refreshDetail() {
   if (!detail.value) return;
-  detail.value = await api<BatchDetail>(`/acg-upgrade/batches/${encodeURIComponent(detail.value.id)}`);
+  detail.value = await acgUpgradeApi<BatchDetail>(product, `/acg-upgrade/batches/${encodeURIComponent(detail.value.id)}`);
 }
 function cancelBatch(batch: BatchRow) {
   dialog.warning({
@@ -256,7 +245,7 @@ function cancelBatch(batch: BatchRow) {
     negativeText: '返回',
     onPositiveClick: async () => {
       try {
-        const updated = await api<BatchDetail>(`/acg-upgrade/batches/${encodeURIComponent(batch.id)}/cancel`, 'POST', {});
+        const updated = await acgUpgradeApi<BatchDetail>(product, `/acg-upgrade/batches/${encodeURIComponent(batch.id)}/cancel`, 'POST', {});
         if (detail.value?.id === updated.id) detail.value = updated;
         message.success('批次已取消');
         await loadBatches();
@@ -278,12 +267,12 @@ async function toggleJob(id: string) {
   expandedJobId.value = id;
   job.value = null;
   jobError.value = '';
-  try { job.value = await api<JobRow>(`/acg-upgrade/jobs/${encodeURIComponent(id)}`); }
+  try { job.value = await acgUpgradeApi<JobRow>(product, `/acg-upgrade/jobs/${encodeURIComponent(id)}`); }
   catch (error) { jobError.value = apiMessage(error); }
 }
 async function refreshJob() {
   if (!job.value) return;
-  job.value = await api<JobRow>(`/acg-upgrade/jobs/${encodeURIComponent(job.value.id)}`);
+  job.value = await acgUpgradeApi<JobRow>(product, `/acg-upgrade/jobs/${encodeURIComponent(job.value.id)}`);
   await nextTick();
   const pane = document.querySelector<HTMLElement>(`.acg-log[data-job-id="${job.value.id}"]`);
   if (pane) pane.scrollTop = pane.scrollHeight;
@@ -305,7 +294,7 @@ function cancelJob() {
     negativeText: '返回',
     onPositiveClick: async () => {
       try {
-        job.value = await api<JobRow>(`/acg-upgrade/jobs/${encodeURIComponent(current.id)}/cancel`, 'POST', {});
+        job.value = await acgUpgradeApi<JobRow>(product, `/acg-upgrade/jobs/${encodeURIComponent(current.id)}/cancel`, 'POST', {});
         message.success('已请求取消');
         await refreshDetail().catch(() => undefined);
         await loadBatches().catch(() => undefined);
@@ -345,7 +334,7 @@ async function submitLink() {
   linkSubmitting.value = true;
   linkError.value = '';
   try {
-    await api('/downloads', 'POST', { url, file_name: fileName, segments });
+    await acgUpgradeApi(product, '/downloads', 'POST', { url, file_name: fileName, segments });
     linkOpen.value = false;
     message.success('已开始下载，进度见下方列表');
     await loadOverview();
@@ -367,7 +356,7 @@ async function refreshPackages() {
 }
 async function cancelDownload(job: DownloadRow) {
   try {
-    await api(`/downloads/${encodeURIComponent(job.id)}/cancel`, 'POST', {});
+    await acgUpgradeApi(product, `/downloads/${encodeURIComponent(job.id)}/cancel`, 'POST', {});
     message.success('已请求取消');
     await loadOverview();
   } catch (error) { errorText.value = apiMessage(error); }
@@ -386,7 +375,7 @@ function removeDownload(job: DownloadRow) {
       removingIds.value.add(job.id);
       removingIds.value = new Set(removingIds.value);
       try {
-        await api(`/downloads/${encodeURIComponent(job.id)}`, 'DELETE');
+        await acgUpgradeApi(product, `/downloads/${encodeURIComponent(job.id)}`, 'DELETE');
         message.success('已删除');
         await loadOverview();
       } catch (error) {
@@ -425,7 +414,7 @@ async function loadRecords() {
       page_size: String(recordPageSize.value),
       ...(envFilter.value.trim() ? { env_key: envFilter.value.trim() } : {}),
     });
-    const result = await api<{ items: RecordRow[]; total: number }>(`/acg-upgrade/records?${query}`);
+    const result = await acgUpgradeApi<{ items: RecordRow[]; total: number }>(product, `/acg-upgrade/records?${query}`);
     records.value = result.items;
     recordTotal.value = result.total;
   } catch (error) {

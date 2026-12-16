@@ -100,7 +100,6 @@ function keyFor(url: string): string {
 
 beforeEach(() => {
   currentData = JSON.parse(JSON.stringify(INITIAL));
-  window.API_BASE = '';
   router = createTestRouter();
   fetchMock = vi.fn((url: string) => {
     const key = keyFor(url);

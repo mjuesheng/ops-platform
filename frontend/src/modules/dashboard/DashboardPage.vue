@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { NAlert, NButton, NCard, NEmpty, NSpin, NStatistic, NTag } from 'naive-ui';
 import { Activity, RefreshCw } from 'lucide-vue-next';
+import { DASHBOARD_SOURCES as SOURCES, getDashboardSource } from '../../api/dashboard';
 
 /**
  * 运维看板（原 Web_UI/pages/dashboard.js 的 Vue 迁移）。
@@ -93,17 +94,6 @@ interface StatItem {
   tone: string;
 }
 
-type SourceKey = keyof DashboardData;
-const SOURCES = [
-  ['monitor', '监控覆盖', '/api/dashboard/monitor-summary'],
-  ['health', '环境状态', '/api/dashboard/health-summary'],
-  ['ops', '运维配置', '/api/dashboard/ops-summary'],
-  ['pipelineStats', '测试套', '/api/dashboard/summary'],
-  ['testclaw', '巡检记录', '/api/testclaw/stats'],
-  ['anomalies', '近期异常', '/api/dashboard/anomalies?limit=6'],
-  ['envStats', '巡检结果', '/api/testclaw/env-stats'],
-] as const satisfies ReadonlyArray<readonly [SourceKey, string, string]>;
-
 const router = useRouter();
 const data = shallowRef<DashboardData>({});
 const loaded = ref(false);
@@ -116,10 +106,6 @@ const anomaliesFresh = ref(false);
 
 let controller: AbortController | undefined;
 let requestSeq = 0;
-
-function apiBase(): string {
-  return window.API_BASE ?? '';
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -273,16 +259,10 @@ async function refresh() {
   const seq = ++requestSeq;
   loading.value = true;
   setStatus('正在刷新数据…');
-  const timeout = window.setTimeout(() => current.abort(), 10000);
 
   const results = await Promise.allSettled(
     SOURCES.map(async ([key, , path]) => {
-      const response = await fetch(apiBase() + path, { signal: current.signal });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const json: unknown = await response.json();
-      if (!isRecord(json) || json.error || json.success === false) {
-        throw new Error('读取统计失败');
-      }
+      const json = await getDashboardSource<Record<string, unknown>>(path, current.signal);
       if (key === 'pipelineStats') return isRecord(json.suite) ? json.suite : {};
       if (key === 'anomalies') {
         if (!Array.isArray(json.data)) throw new Error('Invalid anomaly data');
@@ -292,7 +272,6 @@ async function refresh() {
       return json;
     }),
   );
-  window.clearTimeout(timeout);
   if (seq !== requestSeq) return;
 
   controller = undefined;

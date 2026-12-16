@@ -1,4 +1,3 @@
-export const SC_API = '/api/testclaw/special-checks';
 export const SC_STORAGE_KEY = 'ops_special_check_columns';
 
 export interface CheckItem {

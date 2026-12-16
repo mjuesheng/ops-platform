@@ -1,3 +1,7 @@
+/**
+ * 运维经验库面板（只读）：文件树、搜索、正文、经验统计、提交历史、AI 跳转与 expId 深链；
+ * 接口见 api/knowledgeLibrary.ts，正文复用 formatMessageContent 渲染。
+ */
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
@@ -15,10 +19,16 @@ import {
 import type { DataTableColumns } from 'naive-ui';
 import { Pencil } from 'lucide-vue-next';
 import {
+  getExperienceCommits,
+  getExperienceFile,
+  getExperienceFiles,
+  getExperienceIds,
+  getExperienceStats,
+  searchExperience,
+} from '../../api/knowledgeLibrary';
+import {
   EL_TREE_COLLAPSED_KEY,
-  KL_API,
   buildStatsView,
-  describeElError,
   elAnchorId,
   elBuildPrompt,
   elCommitViews,
@@ -211,10 +221,8 @@ async function loadFileTree(): Promise<void> {
   treeLoading.value = true;
   treeError.value = '';
   try {
-    const resp = await fetch(`${KL_API}/files`);
-    const data = await resp.json();
+    const data = await getExperienceFiles();
     if (disposed) return;
-    if (!data.success) throw new Error(describeElError(data.error));
     files.value = Array.isArray(data.files) ? data.files : [];
     branch.value = data.branch || '';
     head.value = data.head || '';
@@ -267,10 +275,8 @@ async function openFile(path: string): Promise<void> {
   viewerError.value = '';
   viewerHtml.value = '';
   try {
-    const resp = await fetch(`${KL_API}/files/${encodeURIComponent(rawPath).replace(/%2F/g, '/')}`);
-    const data = await resp.json();
+    const data = await getExperienceFile(rawPath);
     if (request !== fileRequest || disposed) return;
-    if (!data.success) throw new Error(data.error || '读取失败');
     viewerHtml.value = elRenderMarkdown(data.content || '');
     viewerState.value = 'content';
     await nextTick();
@@ -326,10 +332,7 @@ function onViewClick(ev: MouseEvent) {
 
 function loadIdIndex(): Promise<Record<string, string>> {
   if (!idIndexPromise) {
-    idIndexPromise = fetch(`${KL_API}/ids`)
-      .then((resp) => resp.json())
-      .then((data) => (data && data.success && data.ids) || {})
-      .catch(() => ({}));
+    idIndexPromise = getExperienceIds().catch(() => ({}));
   }
   return idIndexPromise;
 }
@@ -346,8 +349,7 @@ async function openExperienceId(id: string): Promise<void> {
   }
   if (!filePath) {
     try {
-      const resp = await fetch(`${KL_API}/search?q=${encodeURIComponent(expId)}&limit=1`);
-      const data = await resp.json();
+      const data = await searchExperience(expId, 1);
       const hit = data && data.success && data.hits && data.hits[0];
       if (hit && hit.path) filePath = hit.path;
     } catch {
@@ -386,10 +388,8 @@ async function runSearch(q: string) {
   searchLoading.value = true;
   searchError.value = '';
   try {
-    const resp = await fetch(`${KL_API}/search?q=${encodeURIComponent(q)}`);
-    const data = await resp.json();
+    const data = await searchExperience(q);
     if (seq !== searchSeq || disposed) return;
-    if (!data.success) throw new Error(describeElError(data.error));
     searchData.value = data;
   } catch (e) {
     if (seq === searchSeq && !disposed) {
@@ -420,11 +420,9 @@ async function loadStats(): Promise<void> {
   statsLoading.value = true;
   statsError.value = '';
   try {
-    const resp = await fetch(`${KL_API}/stats`);
-    const data = await resp.json();
+    const data = await getExperienceStats();
     if (disposed) return;
-    if (!data.success) throw new Error(describeElError(data.error));
-    stats.value = data as ExperienceStats;
+    stats.value = data;
     syncWarning.value = elSyncWarningOf(data);
   } catch (e) {
     if (!disposed) statsError.value = errorMessage(e);
@@ -440,10 +438,8 @@ async function loadCommits(): Promise<void> {
   commitsError.value = '';
   try {
     // 只取最近 20 条做概览，完整历史去仓库看
-    const resp = await fetch(`${KL_API}/commits?limit=20`);
-    const data = await resp.json();
+    const data = await getExperienceCommits();
     if (disposed) return;
-    if (!data.success) throw new Error(describeElError(data.error));
     commits.value = Array.isArray(data.commits) ? data.commits : [];
     commitLimit.value = Number(data.limit || 20);
     commitRepoUrl.value = String(data.repo_url || '').trim();

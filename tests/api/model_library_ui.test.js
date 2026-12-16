@@ -14,10 +14,11 @@ const path = require('path');
 const ROOT = path.join(__dirname, '../..');
 const VUE = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/model-library/ModelLibraryPage.vue'), 'utf8');
 const MODEL = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/model-library/modelLibraryModel.ts'), 'utf8');
+const API = fs.readFileSync(path.join(ROOT, 'frontend/src/api/modelLibrary.ts'), 'utf8');
 const HTML = fs.readFileSync(path.join(ROOT, 'Web_UI/app.html'), 'utf8');
 
 test('页面使用 spec 接口，不再读取 Markdown 文档', () => {
-    expect(VUE + MODEL).toContain('/spec?id=');
+    expect(VUE + MODEL + API).toContain('/spec?id=');
     expect(VUE).toContain('ml-field-table');
     expect(VUE + MODEL).toContain('mlCapabilityRows');
     expect(MODEL).not.toContain('formatMessageContent');
@@ -47,6 +48,6 @@ test('模型库组件保留旧的目录/接口行为口径', () => {
     expect(VUE).toContain('该类型没有声明接口。');
     expect(VUE).toContain('没有匹配的类型。');
     expect(VUE).toContain('使用场景说明整理中，后续补充。');
-    expect(MODEL).toContain("'/api/testclaw/model-library'");
+    expect(API).toContain("'/api/testclaw/model-library'");
     expect(MODEL).toContain('/^sample|demo/i');
 });

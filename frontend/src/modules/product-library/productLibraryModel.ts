@@ -66,7 +66,6 @@ export interface ProductLibraryCard {
   [key: string]: unknown;
 }
 
-export const PL_API = '/api/testclaw/product-library';
 export const PL_PAGE_SIZES = [20, 50, 100, 200];
 export const PL_DEFAULT_PAGE_SIZE = 50;
 export const PL_VISIBLE_STORAGE_KEY = 'product_library_columns';

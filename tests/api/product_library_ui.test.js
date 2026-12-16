@@ -15,6 +15,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '../..');
 const VUE = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/product-library/ProductLibraryPanel.vue'), 'utf8');
 const MODEL = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/product-library/productLibraryModel.ts'), 'utf8');
+const API = fs.readFileSync(path.join(ROOT, 'frontend/src/api/productLibrary.ts'), 'utf8');
 const PAGE = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/knowledge-library/KnowledgeLibraryPage.vue'), 'utf8');
 const HTML = fs.readFileSync(path.join(ROOT, 'Web_UI/app.html'), 'utf8');
 
@@ -39,10 +40,10 @@ test('知识库全局桥 switchKbTab / kbRefresh 移到 KnowledgeLibraryPage，�
 });
 
 test('只读接口与旧的持久化键保持一致', () => {
-    expect(MODEL).toContain("'/api/testclaw/product-library'");
+    expect(API).toContain("'/api/testclaw/product-library'");
     expect(MODEL).toContain('product_library_columns');
     expect(MODEL).toContain('product_library_columns_state');
-    expect(VUE + MODEL).not.toMatch(/method:\s*['"](POST|PUT|DELETE|PATCH)['"]/);
+    expect(VUE + MODEL + API).not.toMatch(/method:\s*['"](POST|PUT|DELETE|PATCH)['"]/);
 });
 
 test('抽屉与详情字段沿用旧结构', () => {

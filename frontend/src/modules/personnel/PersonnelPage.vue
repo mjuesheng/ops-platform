@@ -10,6 +10,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 import OwnerDetailDialog from './OwnerDetailDialog.vue';
+import { PERSONNEL_ENDPOINTS, fetchPersonnelResource } from '../../api/personnel';
 import {
   OWNER_COLUMNS,
   OWNER_COLUMNS_DEFAULT,
@@ -50,19 +51,6 @@ const detailOwner = ref<OwnerStats>({ ...EMPTY_OWNER });
 const detailSuites = ref<Suite[]>([]);
 
 const tableEl = ref<HTMLElement | null>(null);
-
-/** 默认取数：与 detail.js 的 detailFetchAPI 同语义（失败不抛，返回 null） */
-async function defaultFetcher(endpoint: string): Promise<unknown> {
-  const base = (window as unknown as { API_BASE?: string }).API_BASE ?? '';
-  try {
-    const res = await fetch(`${base}${endpoint}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
-  } catch (e) {
-    console.error('[personnel] API Error:', e);
-    return null;
-  }
-}
 
 /** 与原实现同口径的转义（原来用全局 escapeHtml） */
 function escapeCell(v: unknown): string {
@@ -107,13 +95,13 @@ function syncTable(rows: OwnerStats[]) {
 async function load() {
   loading.value = true;
   error.value = '';
-  const fetchApi = props.fetcher || defaultFetcher;
+  const fetchApi = props.fetcher || fetchPersonnelResource;
   try {
     // 与原实现一致：三个接口并行（只有 suites 参与聚合，其余保持调用）
     const [suitesRes] = await Promise.all([
-      fetchApi('/api/pipelines?limit=1000'),
-      fetchApi('/api/envs'),
-      fetchApi('/api/gitlab/repos'),
+      fetchApi(PERSONNEL_ENDPOINTS.pipelines),
+      fetchApi(PERSONNEL_ENDPOINTS.envs),
+      fetchApi(PERSONNEL_ENDPOINTS.repos),
     ]);
     const list = ((suitesRes as { data?: Suite[] } | null)?.data) || [];
     suites.value = list;

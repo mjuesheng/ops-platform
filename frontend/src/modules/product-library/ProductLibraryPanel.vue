@@ -1,3 +1,7 @@
+/**
+ * 产品知识库面板（只读）：overview/cards/card 服务端分页列表与详情抽屉；
+ * 挂在知识库页「产品知识库」标签下由 KnowledgeLibraryPage 驱动，接口见 api/productLibrary.ts。
+ */
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
@@ -12,7 +16,11 @@ import {
 } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
-  PL_API,
+  getProductLibraryCard,
+  getProductLibraryCards,
+  getProductLibraryOverview,
+} from '../../api/productLibrary';
+import {
   PL_COLUMNS,
   PL_COLUMN_LABELS,
   PL_DEFAULT_PAGE_SIZE,
@@ -46,16 +54,6 @@ import {
  *  - 旧的 SmartTable 状态持久化键：product_library_columns / product_library_columns_state
  *  - 点击标题或行打开右侧抽屉，Esc/遮罩/关闭按钮关闭并归还焦点
  */
-
-interface ProductLibraryResponse extends ProductLibraryMeta {
-  success?: boolean;
-  data?: ProductLibraryCard[];
-  total?: number;
-  card?: ProductLibraryCard;
-  error?: string;
-  detail?: string;
-  message?: string;
-}
 
 interface UnifiedTableState {
   columnFilters: Record<string, string[]>;
@@ -170,15 +168,6 @@ function persistVisibleColumns() {
 
 function toast(message: string) {
   if (typeof win.showToast === 'function') win.showToast(message, 'error');
-}
-
-async function fetchJson(url: string): Promise<ProductLibraryResponse> {
-  const resp = await fetch(url, { credentials: 'same-origin' });
-  const body = (await resp.json().catch(() => ({}))) as ProductLibraryResponse;
-  if (!resp.ok || body.success === false) {
-    throw new Error(body.detail || body.error || ('HTTP ' + resp.status));
-  }
-  return body;
 }
 
 function setSyncWarning(resp: { stale?: boolean; sync_warning?: string } | null | undefined) {
@@ -509,7 +498,7 @@ async function loadCards() {
     filters: filters.value,
   });
   try {
-    const body = await fetchJson(`${PL_API}/cards?${qs.toString()}`);
+    const body = await getProductLibraryCards(qs);
     if (version !== listVersion) return;
     setSyncWarning(body);
     rows.value = Array.isArray(body.data) ? body.data : [];
@@ -530,7 +519,7 @@ async function loadPage() {
   loading.value = true;
   const request = ++metaRequest;
   try {
-    const body = await fetchJson(`${PL_API}/overview`);
+    const body = await getProductLibraryOverview();
     if (request !== metaRequest) return;
     meta.value = body as ProductLibraryMeta;
     setSyncWarning(body);
@@ -551,7 +540,7 @@ async function refresh() {
     return;
   }
   try {
-    const body = await fetchJson(`${PL_API}/overview`);
+    const body = await getProductLibraryOverview();
     meta.value = body as ProductLibraryMeta;
     setSyncWarning(body);
     await loadCards();
@@ -582,7 +571,7 @@ async function openDetail(kid: string, trigger: HTMLElement | null) {
   const closeBtn = document.querySelector('#pl-drawer .pl-drawer-head button') as HTMLElement | null;
   closeBtn?.focus();
   try {
-    const body = await fetchJson(`${PL_API}/cards/${encodeURIComponent(kid)}`);
+    const body = await getProductLibraryCard(kid);
     if (detailKey !== kid) return;
     const card = body.card;
     if (!card) throw new Error('响应缺少 card');

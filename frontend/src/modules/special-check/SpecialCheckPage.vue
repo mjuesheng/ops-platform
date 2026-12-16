@@ -1,3 +1,7 @@
+/**
+ * 专项检查页面：检查项列表、多选筛选/排序/分页、列设置、同步配置与详情抽屉；
+ * 接口见 api/specialCheck.ts，数据只读，修改跳 AI 助手。
+ */
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { DataTableColumns, DataTableInst } from 'naive-ui';
@@ -16,7 +20,11 @@ import {
 import { ArrowLeft, Pencil, RefreshCw } from 'lucide-vue-next';
 import SpecialCheckDetail from './SpecialCheckDetail.vue';
 import {
-  SC_API,
+  getSpecialCheckItem,
+  getSpecialChecks,
+  syncSpecialChecks,
+} from '../../api/specialCheck';
+import {
   SC_COLUMN_DEFS,
   SC_PAGE_SIZES,
   scAiSessionUrl,
@@ -91,15 +99,6 @@ const pagination = computed(() => ({
     page.value = 1;
   },
 }));
-
-async function scFetch(url: string, opts?: RequestInit) {
-  const resp = await fetch(url, { credentials: 'same-origin', ...(opts || {}) });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data.success) {
-    throw new Error(data.message || data.error || `HTTP ${resp.status}`);
-  }
-  return data;
-}
 
 const searchedItems = computed(() => scFilterItems(items.value, searchText.value));
 
@@ -256,9 +255,9 @@ async function load(force = false) {
   metaText.value = force ? '正在同步配置…' : '正在加载检查项…';
   loading.value = true;
   try {
-    const sync = force ? await scFetch(`${SC_API}/sync`, { method: 'POST' }) : null;
+    const sync = force ? await syncSpecialChecks() : null;
     if (request !== listRequest) return;
-    const data = await scFetch(SC_API);
+    const data = await getSpecialChecks();
     if (request !== listRequest) return;
     items.value = data.items || [];
     meta.value = sync?.stale ? { ...data, stale: true, message: sync.message } : data;
@@ -295,8 +294,8 @@ async function openItem(id: string) {
   detailLoading.value = true;
   detailOpen.value = true;
   try {
-    const data = await scFetch(`${SC_API}/${encodeURIComponent(id)}`);
-    if (request === detailRequest) detailItem.value = data.item;
+    const data = await getSpecialCheckItem(id);
+    if (request === detailRequest) detailItem.value = data.item ?? null;
   } catch (e) {
     if (request === detailRequest) detailError.value = e instanceof Error ? e.message : String(e);
   } finally {

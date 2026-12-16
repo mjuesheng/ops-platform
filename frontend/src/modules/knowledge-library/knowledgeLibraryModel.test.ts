@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildStatsView,
-  describeElError,
   elBuildPrompt,
   elCommitViews,
   elFmtTime,
@@ -27,13 +26,6 @@ afterEach(() => {
 });
 
 describe('knowledgeLibraryModel · 错误与同步提示', () => {
-  it('错误码翻译成人话，未知码原样返回', () => {
-    expect(describeElError('REPO_UNAVAILABLE')).toBe('经验仓库暂不可用');
-    expect(describeElError('REVIEW_AUTH_BYPASS_MOCK')).toContain('内网免登录白名单');
-    expect(describeElError('CUSTOM_CODE')).toBe('CUSTOM_CODE');
-    expect(describeElError(undefined)).toBe('未知错误');
-  });
-
   it('stale=true 才提示同步失败，默认文案与 head 截断', () => {
     expect(elSyncWarningOf({ stale: false, sync_warning: 'x' })).toBeNull();
     expect(elSyncWarningOf(null)).toBeNull();

@@ -1,12 +1,18 @@
+/**
+ * 环境产品归属弹窗（/api/platform-products）：读取待归属环境、保存归属、从硬件库同步。
+ * 当前全仓无挂载入口（既有状态）；接口由 api/system.ts 统一封装。
+ */
 <script setup lang="ts">
 import { ref } from 'vue';
 import { NButton } from 'naive-ui';
 import { useConsole } from '../stores/console';
-interface Row {
-  id: number;
-  env_key: string;
-  cluster_ip: string | null;
-  platform_product_code: string | null;
+import {
+  getOwnershipAssignments,
+  syncOwnershipAssignments,
+  updateOwnershipAssignment,
+  type OwnershipAssignmentItem,
+} from '../api/system';
+interface Row extends OwnershipAssignmentItem {
   draft: string;
 }
 const store = useConsole(),
@@ -14,18 +20,6 @@ const store = useConsole(),
   rows = ref<Row[]>([]),
   status = ref(''),
   busy = ref(false);
-async function api(path: string, method = 'GET', data?: object) {
-  const r = await fetch('/api/platform-products' + path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: data && JSON.stringify(data),
-  });
-  const body = await r.json();
-  if (!r.ok) {
-    throw Error(body.error || '请求失败');
-  }
-  return body;
-}
 async function action(fn: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
@@ -39,8 +33,8 @@ async function action(fn: () => Promise<void>) {
   }
 }
 async function load() {
-  const { items } = await api('/assignments');
-  rows.value = items.map((r: Row) => ({
+  const { items } = await getOwnershipAssignments();
+  rows.value = items.map((r) => ({
     ...r,
     draft: r.platform_product_code || '',
   }));
@@ -52,17 +46,18 @@ function open() {
 }
 function save(row: Row) {
   return action(async () => {
-    const { code } = await api('/assignments/' + row.id, 'PUT', {
-      code: row.draft || null,
-      previous: row.platform_product_code,
-    });
+    const { code } = await updateOwnershipAssignment(
+      row.id,
+      row.draft || null,
+      row.platform_product_code,
+    );
     row.platform_product_code = code;
     status.value = '已保存 ' + row.env_key + ' 的产品归属';
   });
 }
 function sync() {
   return action(async () => {
-    const result = await api('/sync', 'POST', {});
+    const result = await syncOwnershipAssignments();
     await load();
     status.value =
       '已归属 ' +

@@ -1,9 +1,13 @@
+/**
+ * 模型库页面（只读）：模型目录、类型 spec、字段表与使用场景占位。
+ * 接口见 api/modelLibrary.ts；结构不完整时给出固定提示。
+ */
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
 import { NButton, NInput, NSpin } from 'naive-ui';
 import { ArrowLeft, RefreshCw } from 'lucide-vue-next';
+import { getModelCatalog, getModelSpec } from '../../api/modelLibrary';
 import {
-  ML_API,
   defaultSpecId,
   mlCapabilityRows,
   mlFieldMeta,
@@ -143,14 +147,8 @@ async function loadCatalog() {
   loadingCatalog.value = true;
   catalogError.value = '';
   try {
-    const resp = await fetch(ML_API, { headers: { Accept: 'application/json' }, signal: controller.signal });
-    const body = await resp.json();
-    if (!resp.ok || !body.success) throw new Error(body.message || `HTTP ${resp.status}`);
-    if (!body.data?.summary || !Array.isArray(body.data.models)) {
-      throw new Error('服务返回的模型目录不完整，请刷新重试。');
-    }
+    const data = await getModelCatalog(controller.signal);
     if (request !== catalogRequest) return;
-    const data = body.data as MlCatalog;
     catalog.value = data;
     modelFilter.value = '';
     expandedModels.clear();
@@ -220,15 +218,10 @@ async function openSpec(id: string) {
   specData.value = null;
   specLoading.value = true;
   try {
-    const resp = await fetch(`${ML_API}/spec?id=${encodeURIComponent(id)}`, {
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    const body = await resp.json();
-    if (!resp.ok || !body.success) throw new Error(body.message || `HTTP ${resp.status}`);
+    const data = await getModelSpec(id, controller.signal);
     if (request === specRequest) {
-      specData.value = body.data;
-      specTitle.value = body.data?.name || id;
+      specData.value = data ?? null;
+      specTitle.value = data?.name || id;
     }
   } catch (e) {
     if (request === specRequest) {

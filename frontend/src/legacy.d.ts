@@ -1,7 +1,7 @@
 export {};
 declare global {
   interface Window {
-    API_BASE?: string;
+    __OPS_BASE__?: string;
     PlatformProduct: {
       current(): string | null;
       select(value: string): void;

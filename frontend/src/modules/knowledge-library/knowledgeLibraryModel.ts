@@ -3,7 +3,6 @@
  * 只读展示：文件树、模糊搜索、Markdown 正文、经验统计、提交历史、跳转 AI 会话。
  */
 
-export const KL_API = '/api/testclaw/experience-library';
 export const EL_TREE_COLLAPSED_KEY = 'el:tree:collapsed';
 
 export interface ExperienceFile {
@@ -151,21 +150,6 @@ const STAT_COLORS: Record<string, string> = {
   scp: 'var(--o)',
   acg: 'var(--g)',
 };
-
-/** 把接口错误码翻成使用者能看懂的话。 */
-export function describeElError(code: string | undefined): string {
-  const map: Record<string, string> = {
-    UNAUTHENTICATED: '未登录，请先登录后再操作',
-    REVIEW_AUTH_NOT_READY: '人工审核入口已被关闭，暂时不能在这里改经验',
-    REVIEW_AUTH_BYPASS_MOCK: '当前是内网免登录白名单的临时身份，不能代表真实操作人。请从 IDTrust 正式登录后再操作',
-    EDITOR_NOT_AUTHORIZED: '你没有经验库维护权限，请联系管理员把你的工号加入 config/roles.yaml 的 experience_library_editor',
-    REPO_NOT_CONFIGURED: '平台还没配置经验仓库（config/experience_git.yaml）',
-    CLONE_FAILED: '平台克隆经验仓库失败，请检查仓库地址与凭证',
-    FETCH_FAILED: '平台拉取经验仓库失败，检查网络与凭证',
-    REPO_UNAVAILABLE: '经验仓库暂不可用',
-  };
-  return map[code || ''] || code || '未知错误';
-}
 
 /** 同步失败提示（后端退回本地副本时 stale=true）。 */
 export function elSyncWarningOf(data: { stale?: boolean; sync_warning?: string; head?: string } | null | undefined): {

@@ -8,6 +8,8 @@ let server;
 let origin;
 const saved = { grid: null };
 const puts = [];
+let holdPut = false;
+let releasePut = null;
 
 const DEFAULT_GRID = {
   version: 1,
@@ -25,6 +27,8 @@ const DEFAULT_GRID = {
 test.beforeAll(async () => {
   saved.grid = null;
   puts.length = 0;
+  holdPut = false;
+  releasePut = null;
   const app = express();
   app.use(express.json());
   const ui = path.resolve(__dirname, '../../Web_UI');
@@ -35,7 +39,8 @@ test.beforeAll(async () => {
     success: true, year: 2026, grid: saved.grid, corrupt: false,
     updated_at: saved.grid ? '2026-12-16T10:00:00.000Z' : null,
   }));
-  app.put('/api/test-plan/grid', (req, res) => {
+  app.put('/api/test-plan/grid', async (req, res) => {
+    if (holdPut) await new Promise((resolve) => { releasePut = resolve; });
     puts.push(req.body);
     saved.grid = req.body.grid;
     res.json({ success: true, year: req.body.year, updated_at: '2026-12-16T11:00:00.000Z', grid: saved.grid });
@@ -56,12 +61,15 @@ function cell(page, r, c) {
   return page.locator(`td[data-r="${r}"][data-c="${c}"]`);
 }
 
-test('测试计划整体表格：加载、编辑、合并拆分、行列操作、撤销重做与保存', async ({ page }) => {
+test('DFX计划：只保留整体表格，选中效果与保存反馈、合并拆分、行列操作、撤销重做与刷新', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(origin + '/#/test-plan?sheet=grid');
+  await page.goto(origin + '/#/test-plan');
 
   const sheet = page.locator('#page-test-plan');
-  await expect(sheet.getByRole('button', { name: '整体表格', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(sheet.getByRole('heading', { name: 'DFX计划', exact: true })).toBeVisible();
+  // 旧页签与旧容器已移除
+  await expect(page.locator('#tp-tab-dfx, #tp-tab-personal, #tp-tab-weekly, #tp-tab-grid')).toHaveCount(0);
+  await expect(page.locator('#test-plan-content')).toHaveCount(0);
   const grid = page.locator('[data-testid="test-plan-grid"]');
   await expect(grid).toBeVisible();
   await expect(grid.locator('thead th')).toHaveText([
@@ -69,6 +77,28 @@ test('测试计划整体表格：加载、编辑、合并拆分、行列操作�
   ]);
   await expect(grid.locator('tbody tr')).toHaveCount(6);
   await expect(grid).toContainText('6 行 × 10 列');
+
+  // 选中效果：默认选中 R1C1，选中格与未选中格底色/描边不同，列头同步高亮
+  const initialSelected = await cell(page, 0, 0).evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { cls: el.className, bg: style.backgroundColor, shadow: style.boxShadow };
+  });
+  const initialUnselected = await cell(page, 0, 1).evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { cls: el.className, bg: style.backgroundColor, shadow: style.boxShadow };
+  });
+  expect(initialSelected.cls).toContain('is-selected');
+  expect(initialUnselected.cls).not.toContain('is-selected');
+  expect(initialSelected.bg).not.toBe(initialUnselected.bg);
+  expect(initialSelected.shadow).not.toBe('none');
+  expect(initialUnselected.shadow).toBe('none');
+  const th0 = grid.locator('thead th').nth(0);
+  const th1 = grid.locator('thead th').nth(1);
+  await expect(th0).toHaveClass(/is-col-selected/);
+  await expect(th1).not.toHaveClass(/is-col-selected/);
+  const thSelectedBg = await th0.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const thNormalBg = await th1.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(thSelectedBg).not.toBe(thNormalBg);
 
   // 1) 编辑单元格：双击、输入、回车提交
   await cell(page, 0, 0).dblclick();
@@ -111,6 +141,13 @@ test('测试计划整体表格：加载、编辑、合并拆分、行列操作�
   await expect(merged).toHaveText('性能专项');
   await expect(cell(page, 0, 1)).toHaveCount(0);
   await expect(cell(page, 1, 1)).toHaveCount(0);
+  // 单击合并单元格：选中整个合并区域并高亮对应列头
+  await merged.click();
+  await expect(grid).toContainText('选区 R1C1–R2C2');
+  await expect(merged).toHaveClass(/is-selected/);
+  await expect(grid.locator('thead th').nth(0)).toHaveClass(/is-col-selected/);
+  await expect(grid.locator('thead th').nth(1)).toHaveClass(/is-col-selected/);
+  await expect(grid.locator('thead th').nth(2)).not.toHaveClass(/is-col-selected/);
   // 合并后的单元格再次双击编辑仍可改内容
   await merged.dblclick();
   await grid.locator('textarea.tp-grid-editor').fill('性能专项-改');
@@ -155,8 +192,16 @@ test('测试计划整体表格：加载、编辑、合并拆分、行列操作�
   await grid.locator('[data-action="undo"]').click();
   await expect(grid.locator('tbody tr')).toHaveCount(6);
 
-  // 5) 保存：POST/PUT 载荷包含合并区域与单元格内容，未保存标记消失
+  // 5) 保存：按钮显示保存中→保存成功提示+已保存标记；PUT 载荷包含合并与内容
+  holdPut = true;
   await grid.locator('[data-action="save"]').click();
+  await expect(grid.locator('[data-action="save"]')).toContainText('保存中');
+  await expect.poll(() => Boolean(releasePut)).toBe(true);
+  holdPut = false;
+  releasePut();
+  releasePut = null;
+  await expect(page.getByText('保存成功', { exact: true })).toBeVisible();
+  await expect(grid.locator('[data-action="save"]')).toHaveText('保存');
   await expect(grid.getByTestId('saved-tag')).toBeVisible();
   await expect(grid.getByTestId('dirty-tag')).toHaveCount(0);
   expect(puts.length).toBe(1);
@@ -172,38 +217,36 @@ test('测试计划整体表格：加载、编辑、合并拆分、行列操作�
   await expect(cell(page, 2, 2)).toHaveAttribute('colspan', '2');
   await expect(grid.getByTestId('saved-tag')).toContainText('已保存');
 
-  // 7) 有未保存修改时切页签先确认：取消留在表格，确认后切走；再切回表格恢复内容
+  // 7) 有未保存修改时点页面「刷新」先确认：取消保留，确认后重新加载
   await cell(page, 0, 1).dblclick();
   await grid.locator('textarea.tp-grid-editor').fill('未保存');
   await grid.locator('textarea.tp-grid-editor').press('Enter');
   await expect(grid.getByTestId('dirty-tag')).toBeVisible();
 
+  const refreshButton = page.getByRole('button', { name: '刷新', exact: true });
+  await expect(refreshButton).toBeVisible();
   let dialogType = '';
   page.once('dialog', (dialog) => {
     dialogType = dialog.type();
     dialog.dismiss();
   });
-  await sheet.getByRole('button', { name: '版本DFX测试计划', exact: true }).click();
-  await page.waitForTimeout(200);
+  await refreshButton.click();
+  await page.waitForTimeout(300);
   expect(dialogType).toBe('confirm');
-  await expect(grid).toBeVisible();
-  await expect(sheet.getByRole('button', { name: '整体表格', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(cell(page, 0, 1)).toHaveText('未保存');
+  await expect(grid.getByTestId('dirty-tag')).toBeVisible();
 
   page.once('dialog', (dialog) => dialog.accept());
-  await sheet.getByRole('button', { name: '版本DFX测试计划', exact: true }).click();
-  await expect(sheet.getByRole('button', { name: '版本DFX测试计划', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(grid).toHaveCount(0);
-
-  // 8) 旧页签仍可切换：切回整体表格恢复已保存内容
-  await sheet.getByRole('button', { name: '整体表格', exact: true }).click();
-  await expect(grid).toBeVisible();
+  await refreshButton.click();
+  await expect(cell(page, 0, 1)).toHaveText('');
+  await expect(grid.getByTestId('dirty-tag')).toHaveCount(0);
   await expect(cell(page, 0, 0)).toHaveText('性能专项-改');
 });
 
-test('测试计划整体表格：窄屏下滚动容器不撑破页面，横向滚动可操作', async ({ page }) => {
+test('DFX计划：窄屏下滚动容器不撑破页面，横向滚动可操作', async ({ page }) => {
   saved.grid = null;
   await page.setViewportSize({ width: 650, height: 800 });
-  await page.goto(origin + '/#/test-plan?sheet=grid');
+  await page.goto(origin + '/#/test-plan');
   const grid = page.locator('[data-testid="test-plan-grid"]');
   await expect(grid).toBeVisible();
   const wrap = grid.locator('.tp-grid-scroll');

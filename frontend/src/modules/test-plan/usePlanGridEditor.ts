@@ -221,6 +221,13 @@ export function usePlanGridEditor(initialYear = new Date().getFullYear()) {
       selection.value = normalizeSelection({ r1: anchor.r, c1: anchor.c, r2: r, c2: c });
       return;
     }
+    // 单击合并单元格时选中整个合并区域，与常见表格软件的选中反馈一致
+    const merge = findMergeAt(doc.value, r, c);
+    if (merge) {
+      selectionAnchor.value = { r: merge.r1, c: merge.c1 };
+      selection.value = { r1: merge.r1, c1: merge.c1, r2: merge.r2, c2: merge.c2 };
+      return;
+    }
     selectionAnchor.value = { r, c };
     selection.value = { r1: r, c1: c, r2: r, c2: c };
   }

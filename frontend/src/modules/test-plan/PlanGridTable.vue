@@ -42,6 +42,11 @@ function isEditingCell(cell: GridRenderCell): boolean {
   return !!props.editing && props.editing.r === cell.r && props.editing.c === cell.c;
 }
 
+function isSelectedColumn(index: number): boolean {
+  const s = props.selection;
+  return index >= s.c1 && index <= s.c2;
+}
+
 function onMouseDown(cell: GridRenderCell, event: MouseEvent) {
   if (event.button !== 0) return;
   emit('select', { r: cell.r, c: cell.c, extend: event.shiftKey });
@@ -107,8 +112,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="tp-grid-scroll" role="region" aria-label="测试计划整体表格">
-    <table class="tp-grid-table" aria-label="测试计划整体表格">
+  <div class="tp-grid-scroll" role="region" aria-label="DFX计划整体表格">
+    <table class="tp-grid-table" aria-label="DFX计划整体表格">
       <colgroup>
         <col
           v-for="(column, index) in props.doc.columns"
@@ -123,6 +128,7 @@ onBeforeUnmount(() => {
             :key="index"
             :data-col="index"
             scope="col"
+            :class="{ 'is-col-selected': isSelectedColumn(index) }"
           >{{ column.label }}</th>
         </tr>
       </thead>
@@ -167,8 +173,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .tp-grid-scroll {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  max-height: calc(100dvh - 300px);
   border: 1px solid var(--bd);
   border-radius: var(--platform-radius, var(--radius, 6px));
   background: var(--surface-solid, var(--panel));
@@ -201,6 +208,10 @@ onBeforeUnmount(() => {
 .tp-grid-table thead th:last-child {
   border-right: 0;
 }
+.tp-grid-table thead th.is-col-selected {
+  background: color-mix(in srgb, var(--c, #3d86c6) 32%, var(--th-accent, var(--th-bg)));
+  box-shadow: inset 0 -2px 0 var(--c, #3d86c6);
+}
 .tp-grid-cell {
   min-width: 64px;
   height: 38px;
@@ -220,12 +231,16 @@ onBeforeUnmount(() => {
   background: var(--hover-bg);
 }
 .tp-grid-cell.is-selected {
-  background: color-mix(in srgb, var(--c, #3d86c6) 16%, var(--surface-solid, var(--panel)));
-  box-shadow: inset 0 0 0 1px var(--c, #3d86c6);
+  background: color-mix(in srgb, var(--c, #3d86c6) 22%, var(--surface-solid, var(--panel)));
+  box-shadow: inset 0 0 0 2px var(--c, #3d86c6);
+  position: relative;
+  z-index: 1;
 }
 .tp-grid-cell.is-editing {
   background: var(--surface-3, var(--surface-solid));
   box-shadow: inset 0 0 0 2px var(--c, #3d86c6);
+  position: relative;
+  z-index: 2;
 }
 .tp-grid-cell-text {
   min-height: 38px;

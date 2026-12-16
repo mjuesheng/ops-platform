@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { NAlert, NSpin } from 'naive-ui';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { NAlert, NSpin, useMessage } from 'naive-ui';
 import PlanGridToolbar from './PlanGridToolbar.vue';
 import PlanGridTable from './PlanGridTable.vue';
 import { normalizeSelection } from './planGridModel';
 import { usePlanGridEditor } from './usePlanGridEditor';
 
 /**
- * 测试计划「整体表格」页签（Vue 模块）。
- * 通过 LegacyWidgets 的 <dfx-test-plan-grid> 挂到传统测试计划页面中，
- * 与旧 DFX / 个人月度 / 周计划三个页签并列；数据存 /api/test-plan/grid，不改变旧三表结构。
+ * DFX计划「整体表格」模块。
+ * 通过 LegacyWidgets 的 <dfx-test-plan-page> 挂载到页面容器中，
+ * 数据存 /api/test-plan/grid；旧 DFX/个人月度/周计划页签已下线。
  */
+const message = useMessage();
 const grid = usePlanGridEditor();
 const {
   doc, year, loading, saving, error, savedAt, dirty,
@@ -30,20 +31,18 @@ async function onMountedLoad() {
   initialized.value = true;
 }
 
-function onRefresh() {
-  void grid.load(year.value);
+/** 供页面头部「刷新」调用；有未保存修改时先确认。 */
+async function refresh() {
+  await grid.load(year.value);
 }
+
+defineExpose({ refresh });
 
 function onBeforeUnload(event: BeforeUnloadEvent) {
   if (!dirty.value) return;
   event.preventDefault();
   event.returnValue = '';
 }
-
-// 旧页面切页签时会整块替换容器，用全局标记提醒用户在离开前保存
-watch(dirty, (value) => {
-  (window as unknown as { __tpGridDirty?: boolean }).__tpGridDirty = value;
-});
 
 function onSelect(payload: { r: number; c: number; extend: boolean }) {
   grid.selectCell(payload.r, payload.c, payload.extend);
@@ -57,20 +56,19 @@ function onYearChange(value: number | null) {
   if (typeof value === 'number') void grid.setYear(value);
 }
 
-function onSave() {
-  void grid.save();
+async function onSave() {
+  const saved = await grid.save();
+  if (saved) message.success('保存成功');
+  else message.error(grid.error.value || '保存失败');
 }
 
 onMounted(() => {
-  window.addEventListener('test-plan-grid-refresh', onRefresh);
   window.addEventListener('beforeunload', onBeforeUnload);
   void onMountedLoad();
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('test-plan-grid-refresh', onRefresh);
   window.removeEventListener('beforeunload', onBeforeUnload);
-  (window as unknown as { __tpGridDirty?: boolean }).__tpGridDirty = false;
 });
 </script>
 
@@ -114,7 +112,7 @@ onBeforeUnmount(() => {
 
     <div v-if="!initialized || loading" class="tp-grid-loading" role="status">
       <NSpin size="small" />
-      <span>正在加载整体表格…</span>
+      <span>正在加载 DFX计划…</span>
     </div>
     <PlanGridTable
       v-else
@@ -135,11 +133,14 @@ onBeforeUnmount(() => {
 .tp-grid-sheet {
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: 10px;
   min-width: 0;
+  min-height: 0;
 }
 .tp-grid-error {
   margin: 0;
+  flex: none;
 }
 .tp-grid-loading {
   display: flex;

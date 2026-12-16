@@ -11,7 +11,7 @@ export const titles: Record<string, string> = {
   'ai-assistant': 'AI助手',
   'model-library': '模型库',
   settings: '设置',
-  'test-plan': '测试计划',
+  'test-plan': 'DFX计划',
   personnel: '人员',
   'monitor-detail': '监控详情',
   'monitor-processes': '监控进程',

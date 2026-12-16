@@ -3,6 +3,16 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import TestPlanGridSheet from './TestPlanGridSheet.vue';
 import { createDefaultGridDoc, type GridDoc } from './planGridModel';
 
+const messageMocks = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+}));
+
+vi.mock('naive-ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('naive-ui')>();
+  return { ...actual, useMessage: () => messageMocks };
+});
+
 const CURRENT_YEAR = new Date().getFullYear();
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -16,6 +26,8 @@ function response(data: unknown, ok = true, status = 200) {
 
 beforeEach(() => {
   (HTMLElement.prototype as unknown as { scrollTo?: () => void }).scrollTo = () => undefined;
+  messageMocks.success.mockClear();
+  messageMocks.error.mockClear();
   serverGrid = null;
   failGet = false;
   failPut = false;
@@ -115,6 +127,8 @@ describe('TestPlanGridSheet · 加载与编辑', () => {
     expect(body.grid.cells['0:0']).toBe('性能专项');
     expect(wrapper.find('[data-testid="dirty-tag"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="saved-tag"]').exists()).toBe(true);
+    expect(messageMocks.success).toHaveBeenCalledWith('保存成功');
+    expect(messageMocks.error).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -198,7 +212,7 @@ describe('TestPlanGridSheet · 加载与编辑', () => {
     wrapper.unmount();
   });
 
-  it('有未保存修改时刷新事件先确认：取消则不重新加载，确认才加载', async () => {
+  it('有未保存修改时刷新先确认：取消则不重新加载，确认才加载', async () => {
     const wrapper = await mountSheet();
     await cell(wrapper, 0, 0).trigger('dblclick');
     await flushPromises();
@@ -210,15 +224,16 @@ describe('TestPlanGridSheet · 加载与编辑', () => {
     const originalConfirm = window.confirm;
     const confirmMock = vi.fn(() => false);
     (window as unknown as { confirm: () => boolean }).confirm = confirmMock;
+    const refresh = (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh;
     try {
-      window.dispatchEvent(new CustomEvent('test-plan-grid-refresh'));
+      await refresh();
       await flushPromises();
       expect(confirmMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).not.toHaveBeenCalled();
       expect(cell(wrapper, 0, 0).text()).toBe('未保存');
 
       confirmMock.mockReturnValue(true);
-      window.dispatchEvent(new CustomEvent('test-plan-grid-refresh'));
+      await refresh();
       await flushPromises();
       expect(confirmMock).toHaveBeenCalledTimes(2);
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -229,7 +244,7 @@ describe('TestPlanGridSheet · 加载与编辑', () => {
     wrapper.unmount();
   });
 
-  it('保存失败显示错误并保留未保存状态', async () => {
+  it('保存失败显示错误并保留未保存状态，同时提示失败消息', async () => {
     failPut = true;
     const wrapper = await mountSheet();
     await cell(wrapper, 0, 0).trigger('dblclick');
@@ -242,6 +257,8 @@ describe('TestPlanGridSheet · 加载与编辑', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="grid-error"]').text()).toContain('保存整体表格失败：保存失败');
     expect(wrapper.find('[data-testid="dirty-tag"]').exists()).toBe(true);
+    expect(messageMocks.error).toHaveBeenCalledWith('保存整体表格失败：保存失败');
+    expect(messageMocks.success).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -267,43 +284,47 @@ describe('TestPlanGridSheet · 加载与编辑', () => {
     second.unmount();
   });
 
-  it('未保存标记：编辑后写入 window.__tpGridDirty，保存后清除，卸载时复位', async () => {
+  it('有未保存修改时 beforeunload 会拦截离开，保存后不再拦截', async () => {
     const wrapper = await mountSheet();
-    const w = window as unknown as { __tpGridDirty?: boolean };
-    expect(w.__tpGridDirty).toBeFalsy();
+    const clean = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+
     await cell(wrapper, 0, 0).trigger('dblclick');
     await flushPromises();
     await wrapper.find('textarea').setValue('脏数据');
     await wrapper.find('textarea').trigger('keydown', { key: 'Enter', isComposing: false, shiftKey: false });
     await flushPromises();
-    expect(w.__tpGridDirty).toBe(true);
+    const dirtyEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(dirtyEvent);
+    expect(dirtyEvent.defaultPrevented).toBe(true);
+
     await action(wrapper, 'save').trigger('click');
     await flushPromises();
-    expect(w.__tpGridDirty).toBe(false);
-    await cell(wrapper, 0, 0).trigger('dblclick');
-    await flushPromises();
-    await wrapper.find('textarea').setValue('又改了');
-    await wrapper.find('textarea').trigger('keydown', { key: 'Enter', isComposing: false, shiftKey: false });
-    await flushPromises();
-    expect(w.__tpGridDirty).toBe(true);
+    const cleanAgain = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanAgain);
+    expect(cleanAgain.defaultPrevented).toBe(false);
     wrapper.unmount();
-    expect(w.__tpGridDirty).toBe(false);
   });
 
-  it('刷新事件：window 触发 test-plan-grid-refresh 时重新按当前年份加载', async () => {
+  it('暴露的刷新方法：按当前年份重新加载；卸载后不再响应 beforeunload', async () => {
     const wrapper = await mountSheet();
     fetchMock.mockClear();
-    window.dispatchEvent(new CustomEvent('test-plan-grid-refresh'));
-    await flushPromises();
+    const refresh = (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh;
+    await refresh();
     await flushPromises();
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/test-plan/grid?year=${CURRENT_YEAR}`,
       expect.anything(),
     );
     wrapper.unmount();
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 
-  it('加载已保存数据：恢复内容、合并区域与选中列宽', async () => {    serverGrid = {
+  it('加载已保存数据：恢复内容、合并区域与选中列宽', async () => {
+    serverGrid = {
       ...createDefaultGridDoc(),
       rowCount: 2,
       columns: [
@@ -465,6 +486,36 @@ describe('TestPlanGridSheet · 合并/拆分与行列操作', () => {
     // 释放后移动不再扩展
     expect(wrapper.text()).toContain('选区 R1C1–R1C3');
     expect(wrapper.text()).not.toContain('R3C3');
+    wrapper.unmount();
+  });
+
+  it('合并单元格单击选中整个区域，并高亮对应列头', async () => {
+    serverGrid = {
+      ...createDefaultGridDoc(),
+      rowCount: 3,
+      cells: { '0:0': '专项A' },
+      merges: [{ r1: 0, c1: 0, r2: 1, c2: 1 }],
+    };
+    const wrapper = await mountSheet();
+    const merged = cell(wrapper, 0, 0);
+    expect(merged.attributes('rowspan')).toBe('2');
+    expect(merged.attributes('colspan')).toBe('2');
+    // 初始默认选区 R1C1
+    expect(wrapper.text()).toContain('选区 R1C1');
+    const ths = wrapper.findAll('thead th');
+    expect(ths[0].classes()).toContain('is-col-selected');
+    expect(ths[1].classes()).not.toContain('is-col-selected');
+
+    await merged.trigger('mousedown', { button: 0 });
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    await flushPromises();
+    expect(wrapper.text()).toContain('选区 R1C1–R2C2');
+    const thsAfter = wrapper.findAll('thead th');
+    expect(thsAfter[0].classes()).toContain('is-col-selected');
+    expect(thsAfter[1].classes()).toContain('is-col-selected');
+    expect(thsAfter[2].classes()).not.toContain('is-col-selected');
+    expect(merged.classes()).toContain('is-selected');
+    expect(action(wrapper, 'split').attributes('disabled')).toBeUndefined();
     wrapper.unmount();
   });
 });

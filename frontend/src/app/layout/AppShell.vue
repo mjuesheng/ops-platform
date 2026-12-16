@@ -87,7 +87,7 @@ const groups = [
     id: 'team',
     name: '团队与协作',
     links: [
-      { page: 'test-plan', label: '测试计划', icon: CalendarRange },
+      { page: 'test-plan', label: 'DFX计划', icon: CalendarRange },
       { page: 'personnel', label: '人员管理', icon: Users },
     ],
   },

@@ -113,16 +113,19 @@ const yearOptions = computed(() =>
           @update:value="emit('update:year', $event)"
         />
       </span>
-      <NTag v-if="props.dirty" type="warning" size="small" data-testid="dirty-tag">未保存</NTag>
-      <NTag v-else-if="props.savedAt" size="small" data-testid="saved-tag">已保存 {{ props.savedAt }}</NTag>
+      <span class="tp-grid-save-state" role="status" aria-live="polite">
+        <NTag v-if="props.dirty" type="warning" size="small" data-testid="dirty-tag">未保存</NTag>
+        <NTag v-else-if="props.savedAt" type="success" size="small" data-testid="saved-tag">已保存 {{ props.savedAt }}</NTag>
+      </span>
       <NButton
         type="primary"
         size="small"
         data-action="save"
         :loading="props.saving"
         :disabled="props.loading || props.saving"
+        :title="props.dirty ? '保存当前修改' : '保存当前表格'"
         @click="emit('save')"
-      >保存</NButton>
+      >{{ props.saving ? '保存中…' : '保存' }}</NButton>
     </div>
   </div>
   <div class="tp-grid-meta">
@@ -141,6 +144,7 @@ const yearOptions = computed(() =>
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
+  flex: none;
 }
 .tp-grid-toolbar-left,
 .tp-grid-toolbar-right {
@@ -160,6 +164,11 @@ const yearOptions = computed(() =>
   align-items: center;
   gap: 6px;
 }
+.tp-grid-save-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+}
 .tp-grid-field-label {
   font-size: 12px;
   color: var(--t2);
@@ -176,6 +185,7 @@ const yearOptions = computed(() =>
   font-size: 12px;
   color: var(--t2);
   line-height: 1.6;
+  flex: none;
 }
 .tp-grid-hint {
   color: var(--t2);

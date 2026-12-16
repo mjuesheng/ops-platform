@@ -1,5 +1,7 @@
 # 测试计划接口
 
+> **页面说明（2026-12-16）**：测试计划页面现仅保留「整体表格」，页面名称改为 **DFX计划**（侧栏/标题/路由展示名同步更新；路由仍是 `#/test-plan` 以兼容旧链接）。旧「版本DFX测试计划 / 个人月度计划 / 周计划」三个页签及其前端脚本已下线；下方旧三表接口（`/api/test-plan/list|row|cell|card|...`、`/api/personal-plan/*`、`/api/weekly-plan/*`）与数据表暂保留以兼容历史数据与外部调用。页面数据使用「二、整体表格（Grid）」的 `/api/test-plan/grid`。
+
 本文档记录 test_plan 模块（`Service/dfx_platform/test_plan.js`）的所有 API。
 
 测试计划采用三表结构：

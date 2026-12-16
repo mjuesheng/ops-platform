@@ -31,7 +31,7 @@ test('原控制台导航、产品切换和深链接保持一致', async ({page,c
     await expect(page.getByRole('button',{name:'环境归属',exact:true})).toHaveCount(0);
     await select('HCI');
     await expect(page).toHaveURL(/platform_product=hci/);
-    await page.locator('.nav-link[data-tip="测试计划"]').click();
+    await page.locator('.nav-link[data-tip="DFX计划"]').click();
     await expect(page.locator('#page-test-plan')).toBeVisible();
     const productFetch=()=>page.evaluate(async()=>(await (await fetch('/api/qa-product')).json()).code);
     expect(await productFetch()).toBe('hci');
@@ -82,7 +82,7 @@ test('主菜单、旧书签、浏览器历史和窄屏菜单由 Vue 路由控制
     expect(await page.evaluate(()=>getPageParams('inspection-detail').id)).toBe('117');
     await page.setViewportSize({width:390,height:844});
     await page.getByRole('button',{name:'打开导航'}).click();
-    await page.getByRole('link',{name:'测试计划',exact:true}).click();
+    await page.getByRole('link',{name:'DFX计划',exact:true}).click();
     await expect(page.locator('.business-page > #page-test-plan')).toBeVisible();
     await expect(page.locator('.app-shell')).not.toHaveClass(/mobile-open/);
     await expect(page.getByRole('button',{name:'产品库'})).toBeInViewport();
@@ -97,7 +97,7 @@ test('侧栏分类可独立收起，详情、窄屏和前进后退保持导航�
         ['环境与资源',['环境管理']],
         ['运维与交付',['环境运维','流水线','环境升级']],
         ['知识与工具',['模型库','知识库','专项检查']],
-        ['团队与协作',['测试计划','人员管理']],
+        ['团队与协作',['DFX计划','人员管理']],
         ['系统管理',['AI助手','设置']],
     ];
     for (const [name, entries] of sections) {

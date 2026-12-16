@@ -36,7 +36,6 @@
     <script src="pages/settings.js?v=c7d9763b1d"></script>
     <script src="pages/ai-assistant.js?v=ceaa5c9f17"></script>
     <script src="pages/ai-chat.js?v=859bc3be24"></script>
-    <script src="pages/test-plan.js?v=05af149bd5"></script>
     <link rel="stylesheet" href="css/base.css?v=93a9e3f50c">
     <link rel="stylesheet" href="css/components.css?v=cb9a1a5a9c">
     <link rel="stylesheet" href="css/pages.css?v=f8fdb60b21">
@@ -56,9 +55,9 @@
             animation: tcJumpFade 3s ease-out forwards;
         }
     </style>
-    <link rel="stylesheet" href="console-assets/console.css?v=67b768ca85">
+    <link rel="stylesheet" href="console-assets/console.css?v=607c4a90d1">
     <link rel="stylesheet" href="css/component-alignment.css?v=d61bef582b">
-    <script type="module" src="console-assets/console.js?v=dd80ad9868"></script>
+    <script type="module" src="console-assets/console.js?v=a734f5d7b6"></script>
     <link rel="stylesheet" href="css/platform-8191.css?v=7204e27668">
 </head>
 <body>
@@ -793,21 +792,9 @@
             <!-- 设置页面 -->
             
 
-            <!-- 测试计划页面 -->
+            <!-- DFX计划页面 -->
             <div id="page-test-plan" class="page-container">
-                <div class="header"><h1>测试计划</h1></div>
-                <div class="tp-toolbar">
-                    <nav class="tp-toolbar-left" aria-label="测试计划视图">
-                        <button class="btn btn-primary tp-tab" id="tp-tab-dfx" data-sheet="dfx" aria-pressed="true" onclick="tpSwitchSheet('dfx')">版本DFX测试计划</button>
-                        <button class="btn tp-tab" id="tp-tab-personal" data-sheet="personal" aria-pressed="false" onclick="tpSwitchSheet('personal')">个人月度计划</button>
-                        <button class="btn tp-tab" id="tp-tab-weekly" data-sheet="weekly" aria-pressed="false" onclick="tpSwitchSheet('weekly')">周计划</button>
-                        <button class="btn tp-tab" id="tp-tab-grid" data-sheet="grid" aria-pressed="false" onclick="tpSwitchSheet('grid')">整体表格</button>
-                    </nav>
-                    <div class="tp-toolbar-right">
-                        <dfx-button onclick="tpRefreshCurrentSheet()" data-kind="default" data-label="刷新" data-icon="refresh" title="刷新当前 sheet 数据"></dfx-button>
-                    </div>
-                </div>
-                <div id="test-plan-content"></div>
+                <dfx-test-plan-page style="display:flex;flex-direction:column;height:100%;min-height:0;min-width:0"></dfx-test-plan-page>
             </div>
 
             <div id="page-settings" class="page-container">

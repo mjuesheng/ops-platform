@@ -1,0 +1,2 @@
+template_dir: /var/ops-platform/weekly-templates
+default_template: 周报模版.docx

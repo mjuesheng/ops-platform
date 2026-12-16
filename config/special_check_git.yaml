@@ -1,0 +1,16 @@
+# 专项检查配置的只读 git 副本（页面展示用）
+#
+# 数据源是 wiki-ops-special-checks 仓库的 references/check-items.json。执行机侧由
+# scripts/common/sync_check_items.py 同步；这里只给平台页面读，不写回。
+special_check_git:
+  repo_url: 'https://git-common-shenma.sangfor.com.cn/t-114c2bf3/wiki-ops-special-checks.git'
+  branch: 'release'
+  remote: 'origin'
+  work_dir: '/var/lib/ops-platform/work/wiki-ops-special-checks'
+  items_rel_path: 'references/check-items.json'
+  # 留空表示复用 experience_git 的 token（同一 git 主机）；需要独立凭据时再填
+  auth_token: ''
+  auth_token_env: 'OPS_EXPERIENCE_GIT_TOKEN'
+  timeout_ms: 120000
+  # 页面请求触发同步的最小间隔，避免每次翻页都 fetch
+  sync_ttl_seconds: 120

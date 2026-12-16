@@ -1,0 +1,12 @@
+{
+  "id": "0b397e7e-689d-4621-b39b-490eb469090e",
+  "slug": "qianliu-gitlab",
+  "name": "qianliu-gitlab",
+  "description": "Use when 操作内部GitLab（code/mq/cs/bj/git）——创建MR、查diff、管理评审问题、比分支、克隆仓库",
+  "itemType": "skill",
+  "category": "",
+  "version": "2.0.1+eddcf54",
+  "favoriteCount": 17,
+  "updatedAt": "2026-09-19T15:05:45.32806Z",
+  "repoName": "git-f2656845-6512"
+}

@@ -1,0 +1,13 @@
+inspect:
+  enabled: true
+  cron: 00 03 * * *
+  description: 每天 03:00 执行
+  prompt_template: |-
+    请使用env-ops下的技能根据测试类型进行巡检
+    【环境{{index}}】
+    环境IP：{{env_ip}}
+    产品类型：{{product_type}}
+    测试类型：{{test_type}}
+    前台账户/密码：{{user}}/{{password}}
+    后台账户/密码：{{ssh_user}}/{{full_password}}
+    巡检时间范围：{{time_range}}

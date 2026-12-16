@@ -1,0 +1,20 @@
+# codex 权限自动接收
+#
+# shenma 平台启动 codex 时会覆盖 ~/.codex/config.toml 的审批配置，无人值守的
+# 运维会停在「等待审批」。平台侧通过桥接服务的权限接口轮询并自动回复：
+#   GET  /api/v1/permissions
+#   POST /api/v1/permissions/{id}/reply  {"decision":"always"}
+#
+# enabled:            总开关
+# interval_ms:        轮询间隔（毫秒）
+# device_ttl_ms:      执行机多久没被平台访问后停止轮询（毫秒）
+# decision:           once | always（页面按钮实际下发的是这两个值）
+#                     always = 本会话始终允许，once = 只允许这一次
+enabled: true
+interval_ms: 2000
+device_ttl_ms: 7200000
+decision: always
+# 子会话（子代理）关系缓存时间：权限里的 sessionID 是子会话时，用它回溯父会话
+conversations_cache_ms: 5000
+# 会话归属持久化保留天数：重启后只恢复最近使用过的平台会话
+owned_retention_days: 30

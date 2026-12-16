@@ -1,0 +1,92 @@
+/* ========== 通用组件样式 ========== */
+
+/* 操作按钮 */
+.action-btn{padding:6px 12px;border-radius:6px;border:1px solid var(--bd);cursor:pointer;font-size:12px;background:transparent;color:var(--t2);margin-right:4px}
+.action-btn:hover{border-color:var(--c);color:var(--c)}
+.action-btn.primary{background:var(--c);color:var(--on-primary);border:none}
+.action-btn.danger{border-color:rgba(239,68,68,0.3);color:var(--r)}
+.action-btn.danger:hover{background:rgba(239,68,68,0.1)}
+
+/* 状态标签 */
+.st{padding:4px 10px;border-radius:20px;font-size:11px;font-weight:600;display:inline-block}
+.st.running{background:rgba(59,130,246,0.15);color:#3b82f6}
+.st.success{background:rgba(16,185,129,0.15);color:var(--g)}
+.st.failed{background:rgba(239,68,68,0.15);color:var(--r)}
+.st.idle{background:rgba(107,114,128,0.15);color:#9ca3af}
+.st.pending{background:rgba(245,158,11,0.15);color:var(--y)}
+.st.paused{background:rgba(107,114,128,0.15);color:#9ca3af}
+.st.error{background:rgba(239,68,68,0.15);color:var(--r)}
+.st.maintenance{background:rgba(245,158,11,0.15);color:var(--y)}
+
+/* 严重级别 */
+.severity{padding:3px 8px;border-radius:4px;font-size:11px;font-weight:600}
+.severity-紧急{background:rgba(239,68,68,0.2);color:var(--r)}
+.severity-高{background:rgba(245,158,11,0.2);color:var(--y)}
+.severity-中{background:rgba(59,130,246,0.2);color:#3b82f6}
+.severity-低{background:rgba(107,114,128,0.2);color:#9ca3af}
+
+/* 下拉菜单 */
+.dropdown-item{padding:8px 14px;cursor:pointer;font-size:13px;white-space:nowrap}
+.dropdown-item:hover{background:var(--input-border)}
+
+/* 下拉框复选框 */
+.dropdown-select{position:relative;min-width:200px}
+.dropdown-trigger{padding:10px 14px;background:var(--surface-2);border:1px solid var(--bd);border-radius:8px;color:var(--t);font-size:14px;display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+.dropdown-trigger:hover{border-color:var(--c)}
+.dropdown-arrow{font-size:10px;color:var(--t2)}
+.dropdown-content{position:absolute;top:100%;left:0;right:0;background:var(--surface-2);border:1px solid var(--bd);border-radius:8px;margin-top:4px;z-index:100;display:none;max-height:300px;overflow-y:auto}
+.dropdown-content.show{display:block}
+.dropdown-item input[type="checkbox"]{width:16px;height:16px;accent-color:var(--c)}
+.dropdown-item span{color:var(--t);font-size:13px}
+
+/* 环境表格列筛选 */
+.env-cell-clickable{cursor:pointer;color:var(--t2);transition:color .15s}.env-cell-clickable:hover{color:var(--c)}.env-cell-version{color:var(--c)}
+.env-col-header{position:relative;cursor:pointer;user-select:none;display:flex;align-items:center;gap:3px;flex:1}
+.env-col-header:hover{color:var(--c)}
+.env-col-header .env-sort-icon{font-size:9px;opacity:0.5}
+.env-col-header.active{color:var(--c)}
+.env-col-header.active .env-sort-icon{opacity:1}
+.env-col-dropdown{position:absolute;top:100%;left:0;min-width:120px;max-height:180px;overflow-y:auto;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;box-shadow:0 6px 16px var(--overlay);z-index:30;display:none;padding:3px 0}
+.env-col-dropdown.open{display:block}
+.env-col-opt{padding:5px 10px;font-size:11px;color:var(--t);cursor:pointer;display:flex;align-items:center;gap:6px}
+.env-col-opt:hover{background:rgba(0,212,255,0.1);color:var(--c)}
+.env-col-opt.selected{color:var(--c)}
+.env-col-opt-all{padding:5px 10px;font-size:11px;color:var(--t2);cursor:pointer;border-bottom:1px solid var(--hover-bg-2);margin-bottom:2px}
+.env-col-opt-all:hover{color:var(--c)}
+
+/* 批量操作 */
+.env-tag{display:inline-block;background:rgba(0,212,255,0.2);color:#00d4ff;padding:2px 6px;border-radius:4px;margin:2px;font-size:11px;white-space:nowrap}
+.batch-checkbox{width:16px;height:16px;cursor:pointer;accent-color:var(--c)}
+.batch-cb-td{text-align:center;vertical-align:middle}
+#batch-edit-btn.active{background:linear-gradient(135deg,var(--c),#3b82f6);color:var(--on-primary);border-color:transparent;font-weight:600}
+.batch-control-group{display:flex;flex-direction:row;align-items:center;position:relative}
+.batch-more-btn{transition:filter .25s,transform .15s;filter:brightness(0.85)}
+.batch-more-btn:hover{filter:brightness(1.15);transform:scale(1.05)}
+.batch-dropdown-item{position:relative;display:inline-block;width:100%;box-sizing:border-box;padding:6px 12px;font-size:12px;color:var(--on-primary);font-weight:500;cursor:pointer;text-align:center;border-radius:6px;transition:filter .2s}
+.batch-dropdown-item::before{content:'';position:absolute;inset:0;background:var(--th-bg);border-radius:6px;transition:opacity .2s;pointer-events:none}
+.batch-dropdown-item:hover::before{opacity:0}
+
+/* 监控 Tab 按钮 */
+.monitor-tabs .tab-btn{padding:8px 20px;border-radius:8px;border:1px solid var(--bd);background:transparent;color:var(--t2);cursor:pointer;font-size:13px;font-weight:500;transition:all .2s}
+.monitor-tabs .tab-btn:hover{border-color:var(--c);color:var(--t)}
+.monitor-tabs .tab-btn.active{background:var(--c);color:var(--on-primary);border-color:var(--c)}
+
+/* ========== GroupView 通用分组组件 ========== */
+.dg-container{}
+.dg-dim-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.data-view-list{padding:16px}
+.data-view-group{padding:16px}
+.dg-dim-btn{padding:5px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t2);font-size:12px;cursor:pointer;display:inline-block;position:relative}
+.dg-dim-btn.active{border-color:var(--c);color:var(--c)}
+.dg-dim-btn .dg-dim-arrow{font-size:10px;opacity:0.7;cursor:pointer}
+.dg-group{margin-bottom:16px;border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.dg-header{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--th-bg);cursor:pointer;user-select:none;transition:background .15s}
+.dg-header:hover{background:var(--surface-hover)}
+.dg-toggle{font-size:10px;color:var(--t2);transition:transform .2s;width:16px;text-align:center}
+.dg-toggle.collapsed{transform:rotate(-90deg)}
+.dg-count{margin-left:auto;font-size:12px;color:var(--t2);background:rgba(59,130,246,0.1);padding:2px 10px;border-radius:12px}
+.dg-body{border-top:1px solid var(--bd)}
+.dg-body.collapsed{display:none}
+.dg-row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--row-border);font-size:13px;transition:background .1s}
+.dg-row:hover{background:rgba(0,212,255,0.03)}
+.dg-row:last-child{border-bottom:none}

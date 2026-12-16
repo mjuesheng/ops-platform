@@ -1,0 +1,10 @@
+# 资源池配置
+# 集成 testclaw resource-helper（HTTP API 资源管理）到 ops-platform
+# 详见 docs/api/resource-pool.md
+resource_pool:
+  # 资源管理服务地址（对应 Python 版 RESOURCE_API_URL）
+  api_url: "http://atest.sangfor.com/api/tools/resource"
+  # 请求超时（毫秒）
+  request_timeout: 30000
+  # SSH 收集超时（毫秒），HCI 集群注册时使用
+  ssh_timeout: 30000

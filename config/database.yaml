@@ -1,0 +1,29 @@
+# 数据库配置文件（部署于 125：本机 Docker MySQL ops-platform-mysql）
+platform_db:
+  production:
+    host: 127.0.0.1
+    port: 3306
+    user: support
+    password: Admin@123
+    database: dfx_ops_console
+    charset: utf8mb4
+    connectionLimit: 10
+    timezone: +08:00
+
+  debug:
+    host: 127.0.0.1
+    port: 3306
+    user: support
+    password: Admin@123
+    database: dfx_ops_console
+    charset: utf8mb4
+    connectionLimit: 10
+    timezone: +08:00
+
+hardware_db:
+  host: 10.103.93.146
+  port: 3306
+  user: reader
+  password: 'ReadOnly2024!'
+  database: fastapi_db
+  timezone: +08:00

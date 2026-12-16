@@ -1,0 +1,179 @@
+/* 公共主题。页面、Vue 外壳和组件共用颜色角色。 */
+:root {
+    color-scheme: dark;
+    --bg: #1b1c21;
+    --surface: #202126;
+    --surface-solid: #202126;
+    --surface-2: #27282f;
+    --surface-3: #1b1c21;
+    --surface-inset: #18191e;
+    --surface-hover: #2a2b33;
+    --console-side: #16171c;
+    --bd: #3f4653;
+    --row-border: #383a46;
+    --th-bg: #23252c;
+    --t: #ecedf1;
+    --t1: #ecedf1;
+    --t2: #b1b3c0;
+    --t3: #9699a8;
+    --c: #70b4ef;
+    --primary: #3d86c6;
+    --primary-hover: #4c97d8;
+    --primary-pressed: #3373ab;
+    --b: #70b4ef;
+    --g: #85c5a6;
+    --y: #e7b86e;
+    --r: #f0989d;
+    --p: #4f8fcf;
+    --pl: #8fbde8;
+    --input-border: #666c7e;
+    --input-border-hover: var(--c);
+    --hover-bg: #2a2b33;
+    --hover-bg-2: #313342;
+    --on-primary: #fff;
+    --overlay: rgba(10, 10, 14, 0.64);
+    --shadow: rgba(0, 0, 0, 0.32);
+    --sidebar-width: 224px;
+    --platform-radius: 6px;
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #eceff3;
+    --surface: #fafbfc;
+    --surface-solid: #fafbfc;
+    --surface-2: #eef1f5;
+    --surface-3: #fcfdfd;
+    --surface-inset: #e9edf2;
+    --surface-hover: #e9edf2;
+    --console-side: #f1f4f5;
+    --bd: #d8dfe7;
+    --row-border: #e4e9ef;
+    --th-bg: #f0f3f7;
+    --t: #2b3542;
+    --t1: #2b3542;
+    --t2: #616d7b;
+    --t3: #657180;
+    --c: #2f6da6;
+    --primary: #2f6da6;
+    --primary-hover: #285f91;
+    --primary-pressed: #214f79;
+    --b: #2f6da6;
+    --g: #2f7a5c;
+    --y: #8a611f;
+    --r: #b3454e;
+    --p: #4f7192;
+    --pl: #7f9fbd;
+    --input-border: #cbd4de;
+    --hover-bg: #e9edf2;
+    --hover-bg-2: #e1e8f0;
+    --overlay: rgba(23, 32, 46, 0.42);
+    --shadow: rgba(20, 35, 55, 0.10);
+}
+
+body, button, select, input, textarea { font-family:var(--console-font); }
+body { font-size: 13px; }
+.bg,.gl { display: none; }
+.sidebar { padding: 0; background: var(--console-side); }
+.logo {
+    min-height: 58px; margin: 0; padding: 17px 14px; border-bottom: 1px solid var(--bd);
+    background: none; -webkit-text-fill-color: currentColor; color: var(--t); line-height: 24px; font-size: 15px; letter-spacing: -.4px;
+}
+.sidebar .nav { overflow-y: auto; max-height: calc(100% - 124px); gap: 3px; padding: 13px 9px 18px; }
+.nav-item { border: 0; border-radius: 5px; padding: 9px 12px; font-size: 13px; gap: 11px; color: var(--t2); }
+.nav-item.active { border: 0; background: var(--hover-bg-2); color: var(--c); font-weight: 600; }
+.nav-icon { width: 19px; height: 18px; display: inline-grid; place-items: center; flex: none; }
+body.sidebar-collapsed .sidebar { padding: 0; }
+body.sidebar-collapsed .logo { height: 58px; margin: 0; padding: 16px 0; }
+body.sidebar-collapsed .logo::after { content: "DFX"; font: 700 14px/24px "Segoe UI",sans-serif; background: none; -webkit-text-fill-color: var(--t); }
+.sidebar .sidebar-toggle { right: 1px; border-radius: 4px; width: 16px; height: 28px; box-shadow: none; }
+body.sidebar-collapsed .sidebar-toggle { right: 1px; }
+.main { min-width: 0; display: flex; flex-direction: column; padding: 0; }
+.main > .page-container { flex: 1 1 auto; min-height: 0; height: auto; padding: 21px 26px; }
+.main > #page-ai-assistant { height: auto; }
+.platform-bar {
+    flex: none; min-height: 58px; padding: 10px 26px; display: flex; justify-content: space-between; align-items: center;
+    gap: 12px; background: var(--surface-solid); border-bottom: 1px solid var(--bd);
+}
+.platform-location { color: var(--t2); font-size: 13px; }
+.platform-picker,.platform-dialog-actions,.platform-dialog-head { display: flex; gap: 9px; align-items: center; }
+.platform-picker label { color: var(--t2); font-size: 12px; white-space: nowrap; }
+#platform-product,#platform-ownership select { padding: 5px 10px; border: 1px solid var(--input-border); border-radius: 5px; background: var(--surface-solid); color: var(--t); }
+#platform-product { background: var(--primary); color: var(--on-primary); font-weight: 600; border-color: transparent; min-width: 98px; }
+#platform-product option { background: var(--surface-solid); color: var(--t); }
+.page-container > .header { padding-bottom: 14px; margin-bottom: 16px; border-color: var(--bd); gap: 10px; flex-wrap: wrap; }
+.header h1 { font-size: clamp(20px,2vw,26px); font-weight: 650; letter-spacing: -.5px; color: var(--t); background: none; -webkit-text-fill-color: currentColor; }
+.sub { color: var(--t2); }
+.summary-row,.filter-bar,.table-container,.data-table,.card,.modal,.modal-content,.panel,.tab-btn,.btn {
+    border-radius: var(--platform-radius);
+}
+.summary-row,.filter-bar,.table-container,.card { background: var(--surface-solid); border-color: var(--bd); box-shadow: none; }
+.summary-row { gap: 0; }
+.summary-item { text-align: left; flex: 1 1 auto; }
+.summary-item .value { font-variant-numeric: tabular-nums; }
+.btn { font-weight: 550; padding: 7px 13px; line-height: 1.35; }
+.btn-sm { padding: 4px 9px; }
+.btn-primary,.tab-btn.active { background: var(--primary); color: var(--on-primary); box-shadow: none; }
+.btn-primary:hover,.btn-danger:hover { box-shadow: none; filter: brightness(1.06); }
+.btn-danger { color: white; background: #af4049; }
+.btn-secondary,.tab-btn { color: var(--t); border: 1px solid var(--bd); background: var(--surface-solid); }
+.tab-btn { padding: 7px 12px; }
+.filter-bar { gap: 12px; padding: 12px 15px; }
+.data-table th, th { font-weight: 600; text-transform: none; }
+.data-table tr:hover, tr:hover { background-color: var(--hover-bg); }
+
+:where(.business-page, .modal, dialog) .data-table > tbody > tr:not(.st-expanded-row) > td:not(.st-checkbox-td) {
+    font-size: 13px;
+    line-height: 1.45;
+    word-break: normal;
+    overflow-wrap: break-word;
+}
+
+#ts-suite-table-container .console-list > tbody > tr > td:has(> .action-btn + .action-btn) {
+    white-space: nowrap;
+}
+
+.smart-table-scroll {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    scrollbar-width: thin;
+    scrollbar-color: var(--input-border) transparent;
+    scroll-padding-inline: 8px;
+}
+
+.smart-table-scroll > .console-list > tbody > .st-open-row:focus-visible {
+    outline: 2px solid var(--c);
+    outline-offset: -2px;
+}
+
+.smart-table-scroll > .console-list > tbody > tr:has(> td.empty):hover {
+    background-color: transparent;
+}
+:where(button,a,select,input,textarea):focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+#platform-ownership {
+    margin: auto; padding: 20px; width: min(760px,94vw); max-height: 82vh; overflow: auto;
+    border: 1px solid var(--bd); border-radius: 8px; color: var(--t); background: var(--surface-solid);
+}
+#platform-ownership::backdrop { background: var(--overlay); }
+.platform-dialog-head { justify-content: space-between; margin-bottom: 15px; }
+.platform-dialog-head h2 { font-size: 19px; }
+#platform-ownership-status { margin: 10px 0; color: var(--t2); }
+@media (max-width: 820px) {
+    .main > .page-container { padding: 14px; }
+    .platform-bar { padding: 8px 14px; }
+    .platform-location { display: none; }
+    .platform-picker { margin-left: auto; }
+    .header .btn-group { flex-wrap: wrap; gap: 5px; }
+}
+
+
+@media (max-width: 700px) {
+    .smart-table-scroll > .console-list > thead > tr > th:not(.st-checkbox-th) {
+        padding-inline: 8px;
+    }
+}
+
+@media (max-width: 640px) {
+    .platform-picker { gap: 6px; }
+    .platform-dialog-actions { flex-wrap: wrap; }
+}

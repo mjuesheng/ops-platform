@@ -1,0 +1,76 @@
+# 日志配置文件
+# 配置各模块日志的存储路径、级别和轮转策略
+
+# 正常模式日志存储目录
+log_dir: /var/log/ops-platform-test
+
+# 调试模式日志存储目录（使用--debug参数时使用）
+debug_log_dir: /var/log/ops-platform-test-debug
+
+# 巡检日志子目录名称（在log_dir下创建）
+inspection_log_subdir: inspections
+
+# 各模块日志配置
+logs:
+  # API服务日志（正常模式）
+  api_server:
+    file: api_server.log       # 日志文件名
+    level: info                # 日志级别：debug/info/warn/error
+    description: API服务日志
+
+  # API服务日志（调试模式）
+  api_server_debug:
+    file: api_server.log
+    level: debug               # 调试模式使用debug级别
+    description: API服务日志(Debug模式)
+
+  # 运维页面日志（巡检、采集等操作）
+  ops:
+    file: ops.log
+    level: info
+    description: 运维页面日志（巡检、采集等）
+
+  # 流水线同步日志
+  pipeline:
+    file: pipeline.log
+    level: info
+    description: 流水线同步日志
+
+  # 定时任务日志
+  scheduler:
+    file: scheduler.log
+    level: info
+    description: 定时任务日志
+
+  # 日志采集任务日志
+  collect:
+    file: collect.log
+    level: info
+    description: 日志采集任务日志
+
+  # GitLab操作日志
+  gitlab:
+    file: gitlab.log
+    level: info
+    description: GitLab操作日志
+
+  # AI 运维助手日志（OpenClaw/CSC 聊天、AI 巡检调用）
+  ai:
+    file: ai.log
+    level: info
+    description: AI 运维助手日志
+
+  # AI 失败分析日志（case_failure_ai_analysis 写入）
+  ai_failure_analysis:
+    file: ai_failure_analysis.log
+    level: info
+    description: AI 失败分析日志
+
+# 是否在控制台输出日志（开发调试用）
+console: true
+
+# 单个日志文件最大大小（MB），超过则轮转
+max_size_mb: 100
+
+# 日志文件轮转后保留的最大文件数
+max_files: 5

@@ -1,0 +1,11 @@
+# 升级包路径配置
+# 升级包存放于 Windows 共享目录，通过 mount.cifs 挂载到本地
+
+upgrade_pkg:
+  # Windows 共享 UNC 路径（mount.cifs 使用 // 前缀）
+  unc_path: "//10.131.128.8/vtt/15-个人目录/汪仕鑫勿删/ops-platform/upgrade_pkg"
+  # 挂载到本地路径
+  mount_path: /var/ops-platform-test/upgrade_pkg
+  # 共享访问账号
+  username: vtt
+  password: "123"

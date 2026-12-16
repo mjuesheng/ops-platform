@@ -1,0 +1,55 @@
+# mysql 进程监控配置
+#
+# 背景：部分环境（C86 / ARM，使用 goldenDB）上数据库引擎会自行拉起 mysql 进程，
+# 需要在每个节点上部署一个常驻探针，记录 mysql 进程出现的时刻，供平台每日巡检。
+#
+# 部署与检查都由批量操作页面触发/展示，这里只放「部署方式」和「每日检查」的参数。
+
+# 每日检查时间（5 位 cron：分 时 日 月 周），默认每天凌晨 5 点
+schedule:
+  enabled: false
+  cron: "00 05 * * *"
+
+# 脚本在远端节点上的落地目录（脚本、pid、日志都放在这里）
+remote_dir: "/sf/data/local/ops_mysql"
+
+# 本地脚本：随代码库发布，部署时上传到每个节点 remote_dir
+script_path: "scripts/mysql_monitor/proc_watch.py"
+
+# 探针输出文件（相对 remote_dir，与 proc_watch.py 的 --log-dir 保持一致）
+# jsonl 每行一条命中记录；log 为人类可读文本
+status_log_dir: "/sf/data/local/ops_mysql/report/log"
+hit_log_file: "proc_watch.jsonl"
+
+# 运行探针用的解释器
+python_bin: "python3"
+
+# 部署/检查时并发处理的节点数（避免一次 SSH 打满）
+node_concurrency: 6
+
+# 检查时并发处理的环境数
+env_concurrency: 3
+
+# 单节点 SSH 命令超时（毫秒）
+ssh_timeout_ms: 60000
+
+# 检查时扫描的日志时间窗（小时）：只看最近 N 小时的命中记录。
+# 每日 05:00 执行，窗口 24h 即覆盖上一个自然日至今，避免把很久以前的历史命中
+# 当成当天的结果。探针日志按日追加、不轮转，故必须按时间戳过滤。
+check_window_hours: 24
+
+# 部署后是否立即启动探针（start）。关闭则只落盘不启动，需人工 start。
+start_after_deploy: true
+
+# 探针扫描间隔（秒），传参给 proc_watch.py start --interval
+scan_interval_seconds: 1
+
+# 用 systemd 托管探针（推荐开启）。
+# 开启后部署会写 /etc/systemd/system/<service_name>.service 并 enable，
+# 节点重启后探针自动拉起；关闭则退回「裸进程 + start」方式，重启后需重新部署。
+# 注意：要求节点有 systemd；没有 systemd 的节点部署会明确报错，不会静默降级。
+systemd:
+  enabled: true
+  service_name: "proc-watch-mysql"
+  # 异常退出后的重启间隔（秒）
+  restart_sec: 10

@@ -1,0 +1,20 @@
+﻿# csc-codex 运行时会话过期清理
+#
+# 平台定时遍历已经初始化好的执行机工作区，把超过保留天数、且没有在跑的
+# codex 会话删掉，避免执行机上的会话文件和附件无限增长。
+#
+# 每个人的保留天数在「csc-codex 运行时会话」页按工作区配置，存在
+# ops_workspace_agent_runtime.session_retention_days（0=该工作区不清理）。
+# 这里的 retention_days 只是工作区没配值时的兜底，enabled 是总开关。
+#
+# 过期判断用「最后一次活动时间」：优先 last_active_at，缺失时退到
+# time.updated / time.created；state=active 的会话永不删除。
+session_cleanup:
+  enabled: false              # 测试环境关闭（避免真的删除真实执行机上的 csc-codex 会话）
+  retention_days: 7          # 工作区未配置时的兜底天数（最小 1）
+  interval_ms: 3600000
+  startup_delay_ms: 300000
+  max_delete_per_run: 200
+  # 两次删除之间的间隔，避免执行机限流（429）
+  delete_interval_ms: 300
+  request_timeout_ms: 20000

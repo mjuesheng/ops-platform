@@ -1,0 +1,166 @@
+<script lang="ts">
+import { shallowReactive } from 'vue';
+
+// Legacy renderers replace table bodies and move forms between tabs. Register only
+// the explicit widget hosts, preserving native Vue lifecycle during those moves.
+const hosts = shallowReactive(new Map<HTMLElement, number>());
+let nextKey = 0;
+class WidgetHost extends HTMLElement {
+  readonly widgetKey = ++nextKey;
+  connectedCallback() {
+    hosts.set(this, this.widgetKey);
+  }
+  disconnectedCallback() {
+    hosts.delete(this);
+  }
+}
+if (!customElements.get('dfx-button'))
+  customElements.define('dfx-button', class extends WidgetHost {});
+if (!customElements.get('dfx-metric'))
+  customElements.define('dfx-metric', class extends WidgetHost {});
+if (!customElements.get('dfx-monitor-inventory'))
+  customElements.define('dfx-monitor-inventory', class extends WidgetHost {});
+if (!customElements.get('dfx-pagination')) customElements.define('dfx-pagination', class extends WidgetHost {});
+if (!customElements.get('dfx-monitor-center'))
+  customElements.define('dfx-monitor-center', class extends WidgetHost {});
+if (!customElements.get('dfx-state'))
+  customElements.define('dfx-state', class extends WidgetHost {});
+if (!customElements.get('dfx-ops-time-range'))
+  customElements.define('dfx-ops-time-range', class extends WidgetHost {});
+if (!customElements.get('dfx-smart-table'))
+  customElements.define('dfx-smart-table', class extends WidgetHost {});
+if (!customElements.get('dfx-personnel-page'))
+  customElements.define('dfx-personnel-page', class extends WidgetHost {});
+if (!customElements.get('dfx-dashboard-page'))
+  customElements.define('dfx-dashboard-page', class extends WidgetHost {});
+if (!customElements.get('dfx-special-check-page'))
+  customElements.define('dfx-special-check-page', class extends WidgetHost {});
+if (!customElements.get('dfx-model-library-page'))
+  customElements.define('dfx-model-library-page', class extends WidgetHost {});
+if (!customElements.get('dfx-product-library-page'))
+  customElements.define('dfx-product-library-page', class extends WidgetHost {});
+</script>
+<script setup lang="ts">
+import ListPagination from './ListPagination.vue';
+import InventoryPanel from '../modules/monitoring/InventoryPanel.vue';
+import MonitoringCenter from '../modules/monitoring/MonitoringCenter.vue';
+import OpsTimeRange from '../modules/ops/OpsTimeRange.vue';
+import SmartTable from './SmartTable.vue';
+import PersonnelPage from '../modules/personnel/PersonnelPage.vue';
+import DashboardPage from '../modules/dashboard/DashboardPage.vue';
+import SpecialCheckPage from '../modules/special-check/SpecialCheckPage.vue';
+import ModelLibraryPage from '../modules/model-library/ModelLibraryPage.vue';
+import ProductLibraryPanel from '../modules/product-library/ProductLibraryPanel.vue';
+import { NButton, NCard, NEmpty, NSpin, NStatistic } from 'naive-ui';
+import {
+  Activity,
+  ArrowLeft,
+  BookOpen,
+  Download,
+  ListChecks,
+  Package,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+} from 'lucide-vue-next';
+/** 把时间范围变更转成 legacy 能直接消费的 CustomEvent */
+function onOpsTimeRangeChange(
+  host: HTMLElement,
+  v: { start: string; end: string; preset: string },
+) {
+  host.dispatchEvent(new CustomEvent('ops-ai-time-change', { bubbles: true, detail: v }));
+}
+
+/** 人员页「查看测试套」：复用 legacy 的 showSuitesForOwner（切页 + 填筛选） */
+function onPersonnelOpenSuites(name: string) {
+  const fn = (window as unknown as { showSuitesForOwner?: (n: string) => void }).showSuitesForOwner;
+  if (typeof fn === 'function') fn(name);
+}
+
+const icons = {
+  activity: Activity,
+  back: ArrowLeft,
+  book: BookOpen,
+  checks: ListChecks,
+  download: Download,
+  edit: Pencil,
+  package: Package,
+  plus: Plus,
+  refresh: RefreshCw,
+  search: Search,
+  settings: Settings,
+};
+function iconFor(host: HTMLElement) {
+  return icons[host.dataset.icon as keyof typeof icons];
+}
+function typeFor(host: HTMLElement) {
+  return host.dataset.kind === 'primary'
+    ? 'primary'
+    : host.dataset.kind === 'error'
+      ? 'error'
+      : 'default';
+}
+</script>
+<template>
+  <Teleport v-for="[host, key] in hosts" :key="key" :to="host">
+    <ListPagination v-if="host.localName === 'dfx-pagination'" :host="host" />
+    <RouterLink
+      v-else-if="host.localName === 'dfx-metric'"
+      class="metric-link"
+      :to="{ name: host.dataset.click }"
+    >
+      <NCard size="small" hoverable
+        ><NStatistic :label="host.dataset.title">
+          <span :style="{ color: host.dataset.color }">{{
+            host.dataset.value
+          }}</span>
+        </NStatistic>
+        <div class="metric-note">{{ host.dataset.subtitle }}</div></NCard
+      >
+    </RouterLink>
+    <MonitoringCenter
+      v-else-if="host.localName === 'dfx-monitor-center'"
+      :mode="host.dataset.mode === 'alerts' ? 'alerts' : 'dashboard'"
+    />
+    <InventoryPanel v-else-if="host.localName === 'dfx-monitor-inventory'" />
+    <PersonnelPage
+      v-else-if="host.localName === 'dfx-personnel-page'"
+      :on-open-suites="onPersonnelOpenSuites"
+    />
+    <DashboardPage v-else-if="host.localName === 'dfx-dashboard-page'" />
+    <SpecialCheckPage v-else-if="host.localName === 'dfx-special-check-page'" />
+    <ModelLibraryPage v-else-if="host.localName === 'dfx-model-library-page'" />
+    <ProductLibraryPanel v-else-if="host.localName === 'dfx-product-library-page'" />
+    <SmartTable
+      v-else-if="host.localName === 'dfx-smart-table'"
+      :host="host"
+    />
+    <OpsTimeRange
+      v-else-if="host.localName === 'dfx-ops-time-range'"
+      :start="host.dataset.start || ''"
+      :end="host.dataset.end || ''"
+      :preset="host.dataset.preset || 'last24h'"
+      @change="onOpsTimeRangeChange(host, $event)"
+    />
+    <NButton
+      v-else-if="host.localName === 'dfx-button'"
+      size="small"
+      :type="typeFor(host)"
+    >
+      <template v-if="iconFor(host)" #icon
+        ><component :is="iconFor(host)" :size="14" aria-hidden="true"
+      /></template>
+      {{ host.dataset.label }}
+    </NButton>
+    <NSpin
+      v-else-if="host.dataset.kind === 'loading'"
+      size="small"
+      role="status"
+    >
+      <template #description>{{ host.dataset.label }}</template>
+    </NSpin>
+    <NEmpty v-else size="small" :description="host.dataset.label" />
+  </Teleport>
+</template>

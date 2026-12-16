@@ -1,0 +1,234 @@
+/* 对齐 8191 新运维平台（流水线页）的字体与配色。仅覆盖视觉，不改业务类名。 */
+:root {
+    color-scheme: dark;
+    --console-font: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --console-action-font: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --bg: #111419; --panel: #191d24; --sidebar: #15181e;
+    --hover: #222831; --active: #252c35;
+    --text: #e6eaf0; --muted: #9aa6b5; --border: #39424e; --accent: #70b4ef;
+    --green: #71c7a0; --amber: #e2b064; --red: #ee8589; --radius: 6px;
+    --surface: #191d24; --surface-solid: #191d24; --surface-2: #1d222a;
+    --surface-3: #191d24; --surface-inset: #15181e; --surface-hover: #222831;
+    --console-side: #15181e; --bd: #39424e; --row-border: #333a45; --th-bg: #191d24;
+    --t: #e6eaf0; --t1: #e6eaf0; --t2: #9aa6b5; --t3: #7e8a9a;
+    --c: #70b4ef; --primary: #3d86c6; --primary-hover: #4c97d8; --primary-pressed: #3373ab;
+    --b: #70b4ef; --g: #71c7a0; --y: #e2b064; --r: #ee8589; --p: #4f8fcf; --pl: #8fbde8;
+    --input-border: #4f5b6b; --input-border-hover: #70b4ef;
+    --hover-bg: #222831; --hover-bg-2: #252c35; --on-primary: #fff;
+    --overlay: rgba(0,0,0,.55); --shadow: rgba(0,0,0,.35);
+    --platform-radius: 6px; --console-action-radius: 5px;
+    font-family: var(--console-font); font-size: 13px;
+}
+:root[data-theme='light'] {
+    color-scheme: light;
+    /* 低亮度画布 + 非纯白卡片，降低大面积高亮造成的刺眼感 */
+    --bg: #eceff3; --panel: #fafbfc; --sidebar: #f1f4f5;
+    --hover: #e9edf2; --active: #e1e8f0;
+    --text: #2b3542; --muted: #616d7b; --border: #d8dfe7; --accent: #2f6da6;
+    --green: #2f7a5c; --amber: #8a611f; --red: #b3454e;
+    --surface: #fafbfc; --surface-solid: #fafbfc; --surface-2: #eef1f5; --surface-3: #fcfdfd;
+    --surface-inset: #e9edf2; --surface-hover: #e9edf2; --console-side: #f1f4f5;
+    --bd: #d8dfe7; --row-border: #e4e9ef; --th-bg: #f0f3f7;
+    --t: #2b3542; --t1: #2b3542; --t2: #616d7b; --t3: #657180;
+    --c: #2f6da6; --primary: #2f6da6; --primary-hover: #285f91; --primary-pressed: #214f79;
+    --b: #2f6da6; --g: #2f7a5c; --y: #8a611f; --r: #b3454e; --p: #4f7192; --pl: #7f9fbd;
+    --input-border: #cbd4de; --input-border-hover: #2f6da6;
+    --hover-bg: #e9edf2; --hover-bg-2: #e1e8f0; --on-primary: #fff;
+    --overlay: rgba(23,32,46,.42); --shadow: rgba(20,35,55,.10);
+}
+:root[data-theme='light'] :is(.panel,.summary-row,.filter-bar,.table-container,.data-table,.card,.stat-card,.control-panel,
+    .dashboard-panel,.dashboard-card,.pipeline-overview,.modal-content,.mb) {
+    box-shadow: 0 1px 2px rgba(16,24,40,.045), 0 2px 6px rgba(16,24,40,.035);
+}
+body,button,select,input,textarea,.btn,.action-btn,.tab-btn { font-family: var(--console-font) !important; }
+body { font-size: 13px; background: var(--bg); color: var(--text); }
+h1,.header h1,.business-page > .page-container > .header h1 {
+    font-size: 24px; line-height: 1.4; font-weight: 600; letter-spacing: -.5px;
+    color: var(--text); background: none; -webkit-text-fill-color: currentColor;
+}
+h2,h3 { font-size: 14px; font-weight: 600; color: var(--text); }
+.sub,.muted { color: var(--muted); }
+.sidebar { background: var(--sidebar); border-right-color: var(--border); }
+.logo { color: var(--text); background: none; -webkit-text-fill-color: currentColor; font-size: 15px; font-weight: 600; }
+.nav-item {
+    height: 42px; padding: 0 12px; margin: 3px 0; gap: 12px; border-radius: 4px;
+    border-left: 2px solid transparent; color: var(--muted); font-size: 13px;
+}
+.nav-item:hover { background: var(--hover); color: var(--text); }
+.nav-item.active { background: var(--active); color: var(--text); border-left-color: var(--accent); font-weight: 500; }
+.nav-item.active .nav-icon { color: var(--accent); }
+.platform-bar { background: var(--sidebar); border-bottom-color: var(--border); }
+.panel,.summary-row,.filter-bar,.table-container,.data-table,.card,.stat-card,.control-panel,
+.dashboard-panel,.dashboard-card,.pipeline-overview,.modal-content,.mb {
+    background: var(--panel); border-color: var(--border); border-radius: var(--radius); box-shadow: none;
+}
+.pipeline-overview > summary { color: var(--text); font-size: 13px; font-weight: 500; }
+th,.data-table th,.console-list > thead > tr > th {
+    padding: 14px 16px; border: 0; border-bottom: 1px solid var(--border);
+    background: var(--th-bg); color: var(--muted); font-size: 11px; font-weight: 400;
+    line-height: 18px; text-transform: none; white-space: nowrap;
+}
+td,.data-table td,.console-list > tbody > tr:not(.st-expanded-row) > td:not(.st-checkbox-td) {
+    padding: 14px 16px; border: 0; border-bottom: 1px solid var(--border);
+    color: var(--text); font-size: 12px; line-height: 1.55; vertical-align: middle;
+}
+.console-list { font-size: 12px; font-variant-numeric: tabular-nums; }
+.data-table,.console-list { border-radius: var(--radius); }
+tbody tr:hover,.data-table tr:hover,.console-list > tbody > tr:hover { background: var(--hover); }
+.console-list > tbody > tr[aria-expanded='true'],
+.console-list > tbody > tr:has(> .st-checkbox-td input:checked) { background: var(--active); }
+.btn,.action-btn,summary.btn {
+    min-height: 34px; padding: 0 12px; border-radius: var(--console-action-radius);
+    font-size: 13px; font-weight: 500; line-height: 1.25; box-shadow: none;
+}
+.btn-primary,.settings-tab-btn.active { background: var(--primary); border-color: transparent; color: var(--on-primary); box-shadow: none; }
+.btn-primary:hover { background: var(--primary-hover); box-shadow: none; }
+.btn-secondary { background: var(--panel); border: 1px solid var(--border); color: var(--text); }
+.btn-secondary:hover { border-color: var(--accent); color: var(--text); }
+.btn-danger { background: #b8434c; color: #fff; }
+.btn-sm { min-height: 28px; padding: 0 9px; font-size: 12px; }
+.tab-btn,.settings-tab-btn {
+    min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: 4px;
+    background: transparent; color: var(--muted); font-size: 13px; font-weight: 500;
+}
+.tab-btn:hover,.settings-tab-btn:hover { background: var(--hover); border-color: transparent; color: var(--text); }
+.tab-btn.active,.settings-tab-btn.active { background: var(--active); border-color: transparent; color: var(--accent); font-weight: 600; }
+:where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),select,textarea) {
+    border: 1px solid var(--input-border); border-radius: 5px; background: var(--surface-3);
+    color: var(--text); font-size: 13px;
+}
+:where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),select,textarea):hover {
+    border-color: var(--input-border-hover);
+}
+:where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),select,textarea):focus {
+    outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.modal { background: var(--overlay); }
+.modal-content,.mb { padding: 20px; border-radius: var(--radius); }
+.modal-title,.mh h2 {
+    color: var(--text); background: none; -webkit-text-fill-color: currentColor;
+    font-size: 16px; font-weight: 600;
+}
+.modal-header,.mh,.modal-footer,.mf { border-color: var(--border); }
+.tag,.status-badge,.sc-tag-env,.sc-tag-type,.sc-tag-dep { border-radius: 4px; font-size: 11px; font-weight: 500; }
+.pipeline-view-switch { border-color: var(--border); border-radius: 5px; background: var(--panel); }
+.pipeline-view-switch button { border-radius: 4px; color: var(--muted); font-size: 13px; }
+.pipeline-view-switch button[aria-pressed='true'] {
+    border-color: transparent; background: var(--active); color: var(--accent); font-weight: 600;
+}
+@media (max-width: 700px) {
+    h1,.header h1,.business-page > .page-container > .header h1 { font-size: 20px; }
+}
+/* ===== 2026-11-24 追加：按钮归位 + 全局去紫色 ===== */
+
+/* 知识库选项卡：与 8191 平台页签（下划线、无填充块）一致 */
+.business-page .kb-tabs {
+    display: flex; gap: 22px; padding: 0; margin: 0 0 16px;
+    border-bottom: 1px solid var(--border);
+}
+.business-page .kb-tabs .kb-tab {
+    min-block-size: 0 !important; height: auto !important;
+    padding: 0 2px 12px !important; border: 0;
+    border-bottom: 2px solid transparent !important; border-radius: 0 !important;
+    background: transparent !important; color: var(--muted) !important;
+    font-size: 13px !important; font-weight: 400;
+}
+.business-page .kb-tabs .kb-tab:hover { background: transparent !important; color: var(--text) !important; }
+.business-page .kb-tabs .kb-tab.active {
+    background: transparent !important; color: var(--text) !important;
+    border-bottom-color: var(--accent) !important; font-weight: 500;
+}
+
+/* 环境清单：本地环境/资源池、列表/分组 分段按钮 */
+#env-view-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#env-view-toggle .env-segment {
+    display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+    background: var(--surface-inset); border: 1px solid var(--border); border-radius: 5px;
+}
+#env-view-toggle .env-segment button {
+    min-height: 28px; padding: 0 10px; border: 0; border-radius: 3px;
+    background: transparent; color: var(--muted);
+    font: inherit; font-size: 12px; font-weight: 400; line-height: 1.2;
+}
+#env-view-toggle .env-segment button:hover { background: var(--hover); color: var(--text); }
+#env-view-toggle .env-segment button[aria-pressed='true'] {
+    background: var(--active); color: var(--accent); font-weight: 600;
+}
+
+/* 环境升级：三个页签与 8191 的 .tabs 一致（文字色+下划线，不再变蓝块） */
+article.upgrade-page .upgrade-tabs { gap: 26px; margin: 0 0 22px; border-bottom: 1px solid var(--border); }
+article.upgrade-page .upgrade-tabs button {
+    padding: 0 2px 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+    background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 400;
+}
+article.upgrade-page .upgrade-tabs button:hover { background: none; color: var(--text); }
+article.upgrade-page .upgrade-tabs button[aria-current] {
+    background: none; color: var(--text); border-bottom-color: var(--accent); font-weight: 500;
+}
+article.upgrade-page .upgrade-tabs button span {
+    display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 3px;
+    background: var(--active); color: var(--muted); font-size: 11px;
+}
+
+/* 全局去紫色：遗留的紫色文字一律改为平台强调蓝 */
+[style*='#8b5cf6'], [style*='#a78bfa'], [style*='#c4b5fd'], [style*='#c084fc'],
+[style*='rgb(139, 92, 246)'] { color: var(--accent) !important; }
+.tmpl-proc.scp { color: var(--accent); }
+.pl-pill-acmp { color: var(--pl); background: var(--active); border-color: var(--border); }
+.tag-env { background: var(--active); color: var(--accent); }
+.legend-dot.storage { background: var(--accent); }
+.server-cell.storage {
+    border-left-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.server-cell.storage .server-cell-ip, #env-tab-room .server-cell.storage .server-cell-ip { color: var(--accent); }
+.server-cell.storage .server-cell-dot { background: var(--accent); }
+.server-cell.storage.selected { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+.nic-group.hba-group {
+    border-left-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.nic-group.hba-group .nic-group-label { color: var(--accent); }
+.nic-group.hba-group .nic-dot.hba { background: var(--accent); }
+
+/* AI 助手遗留紫色 */
+.ai-float-btn { background: var(--primary) !important; box-shadow: none !important; }
+.ai-chat-modal { border-color: var(--border) !important; }
+.ai-chat-header { background: var(--surface-2) !important; border-bottom-color: var(--border) !important; }
+.ai-chat-footer { border-top-color: var(--border) !important; }
+.ai-chat-footer textarea, .rt-footer textarea { border-color: var(--border); }
+.ai-message.assistant, .rt-msg.is-assistant { border-color: var(--border); }
+.ai-message.assistant code:not([class]) { background: var(--surface-2); }
+.ai-message.loading .dot { background: var(--accent) !important; }
+.ai-quick-actions { border-top-color: var(--border); }
+.ai-quick-action { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+.ai-quick-action:hover { background: var(--hover); border-color: var(--accent); color: var(--accent); }
+.ai-welcome li::before { color: var(--accent) !important; }
+.mp-tmpl-item.opt { background: var(--active); color: var(--accent); }
+
+/* 内联紫色底色（未启用/未注册状态胶囊、提示条）改为中性底色 */
+[style*='background:rgba(139,92,246'], [style*='background: rgba(139,92,246'],
+[style*='background:rgba(139, 92, 246'], [style*='background: rgba(139, 92, 246'] {
+    background-color: var(--surface-2) !important;
+}
+
+@media (max-width: 700px) {
+    article.upgrade-page .upgrade-tabs { gap: 18px; }
+    .business-page .kb-tabs { gap: 16px; }
+}
+
+/* 旧缓存/数据中的紫色内联底色兜底：统一为平台强调色 */
+[style*='background:#7c3aed'], [style*='background: #7c3aed'],
+[style*='background:rgba(124,58,237'], [style*='background: rgba(124,58,237'],
+[style*='background:rgba(124, 58, 237'], [style*='background: rgba(124, 58, 237'],
+[style*='background:#8b5cf6'], [style*='background: #8b5cf6'] {
+    background-color: var(--active) !important;
+}
+[style*='linear-gradient'][style*='139,92,246'],
+[style*='linear-gradient'][style*='139, 92, 246'],
+[style*='linear-gradient'][style*='124,58,237'],
+[style*='linear-gradient'][style*='124, 58, 237'] {
+    background-image: none !important;
+    background-color: var(--surface-2) !important;
+}

@@ -1,0 +1,26 @@
+-- TestClaw 运维结果表
+CREATE TABLE IF NOT EXISTS testclaw_results (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    result_id       VARCHAR(128)  NOT NULL UNIQUE COMMENT '结果唯一ID（如时间戳目录名）',
+    env_name        VARCHAR(128)  NOT NULL COMMENT '环境名称，如 hci-198.51.100.65',
+    test_type       VARCHAR(32)   NOT NULL COMMENT '测试类型：stability/reliability/hci_stability',
+    cluster_ip      VARCHAR(64)    COMMENT '集群主控节点IP',
+    frontend_ip     VARCHAR(64)    COMMENT '前端地址IP',
+    status          VARCHAR(16)   NOT NULL COMMENT '状态：completed/warning/error',
+    total_items     INT DEFAULT 0 COMMENT '总检查项数量',
+    not_bug         INT DEFAULT 0 COMMENT '判定非BUG数量',
+    bug             INT DEFAULT 0 COMMENT '确认BUG数量',
+    pending         INT DEFAULT 0 COMMENT '待确认数量',
+    confirmed       TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否已确认: 0否 1是',
+    product_version VARCHAR(32)    COMMENT '产品版本（入库时从硬件库获取）',
+    raw_config      JSON          COMMENT 'config.json 原始数据',
+    raw_check_result JSON         COMMENT 'all-check-result.json 原始数据',
+    raw_match_result JSON          COMMENT 'match-result.json 原始数据',
+    raw_alert_check  JSON         COMMENT 'alert-check.json 原始数据',
+    raw_special_check JSON         COMMENT 'special-check.json 原始数据',
+    report_path     VARCHAR(512)  COMMENT 'report.html 文件路径',
+    create_time     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_env_name (env_name),
+    INDEX idx_create_time (create_time DESC),
+    INDEX idx_confirmed (confirmed)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

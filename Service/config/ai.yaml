@@ -1,0 +1,38 @@
+openclaw:
+  base_url: ''
+  hook_token: ''
+  timeout: 60000
+  default_agent: personal
+  session_prefix: dfx-ops-console
+csc:
+  cloud_ip: ''
+  cloud_password: '<REDACTED>'
+  plugin_dir: '/config/.openclaw/reliability_helper'
+agents:
+  personal:
+    name: 个人助手
+    description: OpenClaw 个人助手
+    model: null
+  reliability_helper:
+    name: 运维助手
+    description: 运维平台智能助手，帮助排查环境问题、分析巡检日志
+    model: null
+  csc_assistant:
+    name: CSC助手
+    description: 通过云端VSCode环境的CSC工具执行运维巡检
+    model: null
+  log-analyzer:
+    name: 日志分析
+    description: 专注分析巡检日志
+    model: null
+settings:
+  stream: false
+  max_tokens: 2000
+  temperature: 0.7
+quick_actions:
+  - icon: 🚀
+    label: 稳定性运维
+    prompt: "给这套HCI集群做一次稳定性运维检查\n环境ip：x.x.x.x\n前台账户/密码：admin/<REDACTED>\n后台账户/密码：root/<REDACTED><REDACTED>"
+  - icon: 🚀
+    label: 可靠性运维
+    prompt: "给这套HCI集群做一次可靠性运维检查\n环境ip：x.x.x.x\n前台账户/密码：admin/<REDACTED>\n后台账户/密码：root/<REDACTED><REDACTED>\n当前环境执行的测试套类型是：vstone.t"

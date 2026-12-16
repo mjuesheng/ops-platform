@@ -1,0 +1,12 @@
+{
+  "id": "a436d3cd-f0e2-4002-84b6-54fd7a84526c",
+  "slug": "qianliu-td",
+  "name": "qianliu-td",
+  "description": "深信服TD缺陷管理系统。支持：按 TD 号/内部 ID 查询缺陷详情、关键词全文搜索、查询个人待处理缺陷、添加评论、更新字段、变更状态、创建缺陷（提单）、动态探测必填字段、模板化批量提单（save-template/delete-template）、历史成功记录推荐、用户 ID 模糊查询。统一通过千流网关认证，支持深圳 TD 和长沙 CSTD 双平台。",
+  "itemType": "skill",
+  "category": "",
+  "version": "3.0.0+c899b10",
+  "favoriteCount": 20,
+  "updatedAt": "2026-09-19T15:07:45.36766Z",
+  "repoName": "git-f2656845-6514"
+}

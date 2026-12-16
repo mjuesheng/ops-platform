@@ -1,0 +1,79 @@
+# 产品类型配置
+# 定义各产品类型的 SSH 认证信息、前台用户名、节点表、exporter 端口等属性
+
+hci:
+  ssh_user: "root"
+  ssh_port: 22
+  front_user: "admin"
+  node_table: "node"
+  password_suffix: "sangfornetwork"  # 密码需加 sangfornetwork 后缀
+  label: "HCI"
+  exporter_ports:
+    node: 9100
+    process: 9256
+
+scp:
+  ssh_user: "sysadm"
+  ssh_port: 22345
+  host_command: "ssh_host"   # 22345 进入 scp-container，用该命令转发到宿主机执行
+  front_user: "admin"
+  node_table: "vnode"
+  password_suffix: "sangfornetwork"  # 密码需加 sangfornetwork 后缀
+  label: "SCP"
+  exporter_ports:
+    node: 9254
+    process: 9255
+
+hci_sec:
+  ssh_user: "root"
+  ssh_port: 22
+  front_user: "sysadmin"
+  node_table: "node"
+  password_suffix: "sangfornetwork"  # 密码需加 sangfornetwork 后缀
+  label: "HCI_SEC"
+  exporter_ports:
+    node: 9100
+    process: 9256
+
+# SKE: 使用 SCP 作为入口
+ske:
+  ssh_user: "root"
+  ssh_port: 22345
+  host_command: "ssh_host"
+  front_user: "admin"
+  node_table: "vnode"
+  password_suffix: "sangfornetwork"
+  parent_product: "scp"  # 使用 SCP 作为前端入口
+  label: "SKE"
+  exporter_ports:
+    node: 9254
+    process: 9255
+
+# SKE_Business: k8s 业务集群
+ske_business:
+  ssh_user: "root"
+  ssh_port: 22345
+  host_command: "ssh_host"
+  front_user: "admin"
+  node_table: "node"
+  password_suffix: "sangfornetwork"
+  parent_product: "scp"  # 使用 SCP 作为前端入口
+  label: "SKE_BUSINESS"
+  exporter_ports:
+    node: 9254
+    process: 9255
+
+# ACG: 环境由 SSH 接入登记，采集器由 ACG 监控平台随 node-exporter 一起安装，
+# 进程采集器固定 9257（与监控平台 targets 中 process-acg-*.json 一致）。
+# 除 exporter_ports 外，其余字段与历史回退值（hci）一致，避免影响其它读产品配置的链路；
+# ACG 的真实 SSH 口令来自 env_info.collect_password，不走 password_suffix。
+acg:
+  ssh_user: "root"
+  ssh_port: 22
+  front_user: "admin"
+  node_table: "node"
+  password_suffix: "sangfornetwork"
+  label: "ACG"
+  exporter_ports:
+    node: 9100
+    process: 9257

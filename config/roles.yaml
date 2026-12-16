@@ -1,0 +1,27 @@
+# 角色与权限（方案 §527）
+#
+# roles 为「主体允许列表」：列出就有权，未列出即无权。fail-closed：默认全部为空。
+# 目前仅产品知识审核（K03）强制校验 product_knowledge_reviewer + allowed_product_ids；
+# 其余角色键位预留给后续批次接入，现在不强制。
+
+roles:
+  # 反馈写入口（A01 类）
+  feedback_writer: []
+  # 经验草案审核人（simple 经验 A07）
+  reviewer: []
+  # 结果记录人
+  outcome_recorder: []
+  # 执行端维护者（A11-A13）
+  target_maintainer: []
+  # 经验库维护人（经验共享方案 A14）：可提交经验增删改任务。
+  # 填工号（IDTrust 登录后 cookie 里的 name/userid，纯数字）。
+  experience_library_editor:
+    - "59032"
+  # 调试期开关：true 时所有已验证登录用户都可提交经验任务（生产必须保持 false/不设）
+  experience_library_editor_all: false
+  # 产品知识审核人（K03）：只有列在此处的主体可审产品知识
+  product_knowledge_reviewer: []
+  # 各角色可操作的产品范围（如 product_knowledge_reviewer 只放行 hci）
+  allowed_product_ids: []
+  # 各角色可操作的执行端范围
+  allowed_targets: []

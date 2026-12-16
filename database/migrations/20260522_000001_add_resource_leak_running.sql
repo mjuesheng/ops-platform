@@ -1,0 +1,5 @@
+-- 记录当前正在执行检测的集群
+CREATE TABLE IF NOT EXISTS resource_leak_running (
+    cluster_ip VARCHAR(64) PRIMARY KEY,
+    run_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

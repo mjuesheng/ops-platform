@@ -1,0 +1,54 @@
+# 告警通知配置文件
+# 配置DIM钉钉集成和告警通知规则
+
+# 是否启用告警通知功能
+enabled: false
+
+# DIM钉钉平台集成配置
+dim:
+  bot_id: t19b178sq7d9t8r8f7iy8zipeo       # DIM机器人ID
+  bot_token: Bearer 1mcnqb84p3r63r19cosxwzzuda  # DIM机器人Token
+  dim_url: https://dim2.sangfor.com       # DIM平台地址
+
+  # DIM API接口路径
+  get_user_id_uri: /api/v4/users/username/{username}      # 获取用户ID接口
+  get_channel_id_uri: /api/v4/teams/name/{team_name}/channels/name/{channel_name}  # 获取频道ID接口
+  create_meet_uri: /api/v4/channels/direct                # 创建会议接口
+  send_message_uri: /api/v4/posts                         # 发送消息接口
+
+# 默认告警接收人列表（用户名）
+default_receivers: []
+
+# 默认告警通知频道ID
+default_channel: ""
+
+# 告警发送失败时的重试次数
+retry_times: 3
+
+# 重试间隔时间（毫秒）
+retry_interval: 3000
+
+# 各模块告警配置
+modules:
+  # 巡检模块告警配置
+  inspection:
+    enabled: true                    # 是否启用巡检告警
+    notify_channel: 3u3u1w7833ndmcfdbxw9z9q13w  # 告警通知频道ID
+    team_name: ""                    # 团队名称（可选）
+    channel_name: ""                 # 频道名称（可选）
+    notify_maintainer: true          # 是否通知环境维护人
+    notify_on_success: true          # 成功时是否通知
+    notify_on_failure: true          # 失败时是否通知
+    notify_on_alert: true            # 有告警日志时是否通知
+
+  # 资源泄露检测告警配置
+  resource_leak:
+    enabled: true                    # 是否启用资源泄露通知
+    notify_maintainer: true          # 是否通知环境维护人（私聊）
+    notify_channel: ""               # 通知频道ID（可选，按维护人私聊时用于搜索其工号，空则回退到 inspection 的 notify_channel）
+
+  # 升级模块告警配置
+  upgrade:
+    enabled: true                   # 是否启用升级通知
+    notify_on_success: true          # 成功时是否通知
+    notify_on_failure: true           # 失败时是否通知

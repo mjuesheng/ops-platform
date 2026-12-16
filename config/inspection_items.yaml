@@ -1,0 +1,109 @@
+# ============================================================
+# 巡检项配置文件
+#
+# 内置巡检项 (builtin): 代码实现的巡检项
+# 脚本巡检项 (script): 通过外部脚本执行的巡检项
+#
+# 用户新增巡检项:
+# 1. 内置巡检项: 在 builtin 下添加配置，然后在代码中实现
+# 2. 脚本巡检项: 在 script 下添加配置，然后编写脚本文件
+#
+# ============================================================
+
+builtin:
+  # 操作日志检查（内置）
+  - code: operation_log
+    name: 操作日志检查
+    icon: 📋
+    description: 检查环境操作日志中的失败和超时操作
+    category: log
+    is_default: true
+    sort_order: 1
+
+  # 告警日志检查（内置）
+  - code: alert_log
+    name: 告警日志检查
+    icon: 🚨
+    description: 检查环境告警日志
+    category: log
+    is_default: true
+    sort_order: 2
+
+  # Core文件检查（内置）
+  - code: core_file
+    name: Core文件检查
+    icon: 💾
+    description: 检查环境是否存在core文件，标记是否被忽略和是否已采集
+    category: system
+    is_default: true
+    sort_order: 3
+
+  # 横幅告警检查（内置）
+  - code: banner_alert
+    name: 横幅告警
+    icon: 🚩
+    description: 检查HCI横幅告警（仅支持HCI）
+    category: platform
+    is_default: true
+    sort_order: 4
+
+  # 后台进程检查（内置）
+  - code: process_check
+    name: 后台进程检查
+    icon: 🔧
+    description: 检查后台关键进程状态
+    category: system
+    is_default: false
+    sort_order: 4
+
+  # 存储空间检查（内置）
+  - code: storage_check
+    name: 存储空间检查
+    icon: 📦
+    description: 检查存储空间使用情况
+    category: storage
+    is_default: false
+    sort_order: 5
+
+  # 网络连通检查（内置）
+  - code: network_check
+    name: 网络连通检查
+    icon: 🌐
+    description: 检查节点网络连通性
+    category: network
+    is_default: false
+    sort_order: 6
+
+  # 流水线巡检（内置）
+  - code: pipeline_check
+    name: 流水线巡检
+    icon: 📊
+    description: 列出该环境所有启用的流水线，并统计昨天的执行情况（通过/失败/未执行），附上流水线详情链接
+    category: pipeline
+    is_default: true
+    sort_order: 7
+
+script:
+  # 主机重启检查（脚本）
+  - code: host_reboot_check
+    name: 主机重启检查
+    icon: 🔄
+    description: 检查主机是否发生重启（通过 uptime 命令）
+    category: system
+    script_path: scripts/inspection/host_reboot_check.sh
+    script_params: "{env_ip} {password}"
+    is_default: false
+    sort_order: 7
+    enabled: true
+
+  # 示例：如何新增脚本巡检项
+  # - code: my_custom_check
+  #   name: 我的自定义检查
+  #   icon: 🎯
+  #   description: 自定义检查说明
+  #   category: system
+  #   script_path: scripts/inspection/my_check.sh
+  #   script_params: "{env_ip} {password} {start_date}"
+  #   is_default: false
+  #   sort_order: 100
+  #   enabled: true

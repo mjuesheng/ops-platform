@@ -1,0 +1,160 @@
+'use strict';
+const net = require('node:net');
+const { MonitorError } = require('./client');
+const { portsOf } = require('./env-nodes');
+
+const supportedComponents = ['node', 'process', 'k8s'];
+
+function componentsOf(value) {
+    if (!Array.isArray(value) || !value.length || value.some(s => !supportedComponents.includes(s)))
+        throw new MonitorError(400, '请选择主机、进程或 K8s 采集组件');
+    return [...new Set(value)];
+}
+
+/** 节点采集状态汇总：前端「远端状态」列直接展示这行文本。 */
+function statusOf(env) {
+    const states = Object.values(env.states || {});
+    if (!(env.nodes || []).length) return '';
+    if (!states.length) return '已登记节点，等待采集状态';
+    const total = states.length;
+    const nodeOk = states.filter(s => s.nodeExporter === 'ok').length;
+    const procOk = states.filter(s => s.processExporter === 'ok').length;
+    const bad = states.filter(s => s.nodeExporter === 'failed' || s.processExporter === 'failed').length;
+    return `node ${nodeOk}/${total} · process ${procOk}/${total}${bad ? '（' + bad + ' 台异常）' : ''}`;
+}
+
+function collectorsOf(env) {
+    const states = Object.values(env.states || {});
+    const all = kind => states.length > 0 && states.every(s => s[kind] === 'ok');
+    return [all('nodeExporter') ? 'node' : '', all('processExporter') ? 'process' : ''].filter(Boolean);
+}
+
+/** 监控平台（Grafana）上的同款看板；没配地址就不给跳转。 */
+function jumpUrl(base, env) {
+    const root = String(base || '').replace(/\/+$/, '');
+    if (!root) return '';
+    return `${root}/d/monitor-node-process?var-job=${encodeURIComponent(env.cluster_ip)}&refresh=30s`;
+}
+
+/**
+ * 监控接入服务：全部在本平台完成（本机 Prometheus + 本平台安装采集器）。
+ *
+ * 唯一真相是 env_info（monitor_enabled / monitor_nodes / node_ips）；
+ * 采集器的安装/探测由 monitor.js 负责，本模块只管清单、看板、告警与作业回执。
+ */
+function createService({ store, connections, environments, enable, disable, saveCredential }) {
+    async function owned(product, id) {
+        const env = (await environments(product)).find(row => row.id === id);
+        if (!env || !net.isIP(env.cluster_ip || '')) throw new MonitorError(404, '在当前产品中找不到此环境');
+        return env;
+    }
+    async function connection() {
+        const { metrics, settings } = await connections();
+        return { metrics, consoleUrl: String(settings?.console_url || '') };
+    }
+    async function sourceState() {
+        try {
+            const { metrics } = await connection();
+            await metrics.check();
+            return { available: true, error: '' };
+        } catch (e) {
+            return { available: false, error: e instanceof MonitorError ? e.message : 'Prometheus 数据源不可用' };
+        }
+    }
+    async function overview(product) {
+        const [local, attempts, source] = await Promise.all([
+            environments(product), store.attempts(product), sourceState(),
+        ]);
+        let consoleUrl = '';
+        try { ({ consoleUrl } = await connection()); } catch { consoleUrl = ''; }
+        const items = local.map(env => ({
+            id: env.id,
+            env_key: env.env_key,
+            cluster_ip: env.cluster_ip,
+            configured: !!env.configured,
+            // bound 语义：已在本平台登记采集（前端据此显示「查看接入 / 接入监控」）。
+            bound: !!env.enabled,
+            observed: !!env.enabled,
+            monitored: (env.nodes || []).length > 0,
+            nodes: env.nodes || [],
+            remote_id: null,
+            remote_status: statusOf(env),
+            collectors: collectorsOf(env),
+            // 不再有远端候选集群；前端「远端集群」下拉因此不渲染。
+            candidates: [],
+        }));
+        return {
+            items, attempts,
+            upstream_available: source.available,
+            connection_error: source.error,
+            console_url: consoleUrl,
+        };
+    }
+    async function dashboard(product, id, range) {
+        if (!Number.isSafeInteger(id) || id < 1) throw new MonitorError(400, '环境 ID 无效');
+        const env = await owned(product, id);
+        if (!(env.nodes || []).length) throw new MonitorError(404, '当前环境尚未接入监控采集');
+        const { metrics, consoleUrl } = await connection();
+        const ports = portsOf(product);
+        const board = await metrics.board({
+            nodes: env.nodes,
+            nodePort: ports.node,
+            processPort: ports.process,
+        }, range);
+        return { ...board, jump_url: jumpUrl(consoleUrl, env) };
+    }
+    async function alerts(product) {
+        const local = await environments(product);
+        const addresses = new Set(local.flatMap(env => [env.cluster_ip, ...(env.nodes || [])]).filter(Boolean));
+        if (!addresses.size) return [];
+        const { metrics } = await connection();
+        return metrics.alerts(new Set(), addresses);
+    }
+
+    async function start(product, actor, action, input) {
+        if (!['onboard', 'dashboards', 'unlink'].includes(action)) throw new MonitorError(400, '操作无效');
+        if (!input || !Number.isSafeInteger(input.env_id) || input.env_id < 1) throw new MonitorError(400, '环境 ID 无效');
+        const components = action === 'onboard' ? componentsOf(input.components) : [];
+        const replacement = input.collect_password;
+        if (replacement !== undefined && (action !== 'onboard' || typeof replacement !== 'string' || !replacement.length || replacement.length > 1024))
+            throw new MonitorError(400, '采集口令格式无效');
+        const env = await owned(product, input.env_id);
+        const id = await store.acquire(product, env, actor, action);
+        async function execute() {
+            const steps = [];
+            async function step(text) {
+                steps.push(text);
+                await store.save(id, 'running', steps);
+            }
+            try {
+                if (action === 'unlink') {
+                    const result = await disable({ env, onStep: step });
+                    steps.push(`已停止监控：移除 ${result.nodes} 个采集目标（采集器本身保留）`);
+                    await store.save(id, 'succeeded', steps);
+                    return;
+                }
+                if (action === 'dashboards') {
+                    if (!env.enabled) throw new MonitorError(409, '请先接入监控');
+                    let url = '';
+                    try { url = jumpUrl((await connection()).consoleUrl, env); } catch { url = ''; }
+                    steps.push(url ? '看板地址：' + url : '未配置监控平台地址，暂不提供看板跳转');
+                    await store.save(id, 'succeeded', steps);
+                    return;
+                }
+                const result = await enable({ env, components, onStep: step });
+                if (replacement) await saveCredential(env, product, replacement);
+                steps.push(`已登记 ${result.installed}/${result.total} 个节点的采集目标`);
+                if (result.failed) steps.push(`有 ${result.failed} 个节点未就绪，可稍后重试接入`);
+                await store.save(id, result.failed ? 'partial' : 'succeeded', steps);
+            } catch (e) {
+                steps.push(e instanceof Error ? e.message : '操作未完成，请核对设备状态');
+                await store.save(id, 'failed', steps);
+            }
+        }
+        // 回执与占位先落库，再异步执行；前端靠 attempts 轮询进度。
+        void execute().catch(() => {});
+        return { attempt_id: id };
+    }
+    return { overview, start, dashboard, alerts };
+}
+module.exports = { createService, supportedComponents, statusOf, collectorsOf };

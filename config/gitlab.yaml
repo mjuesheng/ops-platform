@@ -1,0 +1,73 @@
+# GitLab配置文件
+# 配置GitLab API访问和Issue仓库信息
+
+# GitLab API基础配置
+gitlab:
+  base_url: http://mq.code.sangfor.org    # GitLab服务器地址
+  project: 52253/dfx-issues               # 默认Issue项目路径（项目ID/项目名）
+  token: ""                               # GitLab API访问令牌（Personal Access Token）
+  assignee: ""                            # 默认Issue负责人用户名
+  labels:                                 # 默认Issue标签列表
+    - 待排查
+  milestone: ""                           # 默认Issue里程碑
+
+# Issue仓库列表（用于Issue提交时选择目标仓库）
+issue_repos:
+  - name: DFX测试问题                     # 仓库显示名称
+    project: http://mq.code.sangfor.org/52253/dfx-issues  # 仓库项目URL
+    description: DFX问题                  # 仓库描述
+    default_assignee: 肖延峰27952          # 提交到本仓库时默认指派人（姓名+工号）
+
+  - name: SCP-issue                       # 仓库显示名称
+    project: https://git.sangfor.com/69746/scp-issues/    # 仓库项目URL
+    description: SCP问题                  # 仓库描述
+
+  - name: UEDC-issue                      # 仓库显示名称
+    project: https://git.sangfor.com/uedc/cloud/sddc/issues  # 仓库项目URL
+    description: SDDC问题                 # 仓库描述
+
+  - name: VT-issue                         # 仓库显示名称
+    project: http://mq.code.sangfor.org/27952/VT-issues    # 仓库项目URL
+    description: VT问题                    # 仓库描述
+
+  - name: VN-700-issue            # 仓库显示名称
+    project: https://git.sangfor.com/VN/troubleshooting/700  # 仓库项目URL
+    description: VN故障排查700              # 仓库描述
+
+  - name: VN-6116-issue           # 仓库显示名称
+    project: https://git.sangfor.com/VN/troubleshooting/6116 # 仓库项目URL
+    description: VN故障排查6116             # 仓库描述
+
+  - name: VN-6120-issue           # 仓库显示名称
+    project: https://git.sangfor.com/VN/troubleshooting/6120 # 仓库项目URL
+    description: VN故障排查6120             # 仓库描述
+
+  - name: VN-6113-issue           # 仓库显示名称
+    project: https://git.sangfor.com/VN/troubleshooting/6113 # 仓库项目URL
+    description: VN故障排查6113             # 仓库描述
+
+  - name: 灾备-issue          # 仓库显示名称
+    project: https://git.sangfor.com/BDR/ai-native/issue-resolver  # 仓库项目URL
+    description: ai-native问题              # 仓库描述
+
+  - name: 云中台-issue          # 仓库显示名称
+    # 注意：这里填项目路径，不要带 GitLab 网页的 /-/issues 后缀
+    project: https://git.sangfor.com/HCI/troubleshooting/cloud-middleware
+    description: 云中台问题                  # 仓库描述
+
+# 默认仓库选择规则（根据产品类型或日志类型自动匹配）
+default_repo_rules:
+  - match:
+      product_type: scp                   # 匹配条件：产品类型为SCP
+    repo: SCP-issue                       # 匹配后使用的仓库名称
+    description: SCP环境默认提交到SCP-issue仓库
+
+  - match:
+      log_type: scp_ulog                  # 匹配条件：日志类型为SCP操作日志
+    repo: SCP-issue
+    description: SCP操作日志默认提交到SCP-issue仓库
+
+  - match:
+      log_type: scp_alert                 # 匹配条件：日志类型为SCP告警日志
+    repo: SCP-issue
+    description: SCP告警日志默认提交到SCP-issue仓库

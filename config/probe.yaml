@@ -1,0 +1,4 @@
+env_probe:
+  enabled: true
+  cron: 0 */1 * * *
+  description: 每 1 小时执行

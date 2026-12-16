@@ -1,0 +1,862 @@
+/* 通用按钮与操作栏 */
+:root {
+  --console-action-font: v-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+  --console-action-height: 34px;
+  --console-action-compact-height: 28px;
+  --console-action-size: 13px;
+  --console-action-compact-size: 12px;
+  --console-action-radius: 6px;
+  --console-action-gap: 8px;
+}
+
+button,
+input:is([type="button"], [type="submit"], [type="reset"]),
+a:is(.btn, .action-btn),
+summary.btn {
+  font-family: var(--console-action-font) !important;
+}
+
+:is(button, a, summary, input):is(
+  .btn, .action-btn, .tab-btn, .tf-btn, .user-popup-btn,
+  .btn-confirm, .btn-clear, .ai-quick-action, .tc-na-batch-btn, .hw-reload-btn,
+  .settings-tab-btn, .env-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .tp-tab, .leak-type-btn,
+  .rt-new-btn, .rt-batch-exec, .tc-draft-edit-cancel, .tc-draft-edit-save
+),
+:is(.modal-footer, .mf, .dialog-footer) > button {
+  --action-height: var(--console-action-height);
+  --action-size: var(--console-action-size);
+  --action-padding: 12px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: var(--action-height);
+  padding: 0 var(--action-padding) !important;
+  border-radius: var(--console-action-radius) !important;
+  font-size: var(--action-size) !important;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+}
+
+:is(button, a, input):is(.btn-sm, .btn-xs),
+tbody :is(button, a):is(.action-btn, .btn),
+:is(.smart-table, .console-list) :is(button, a).action-btn,
+.pipeline-view-switch > button {
+  --action-height: var(--console-action-compact-height);
+  --action-size: var(--console-action-compact-size);
+  --action-padding: 9px;
+}
+
+.pipeline-view-switch > button {
+  min-block-size: var(--action-height);
+  padding: 0 var(--action-padding);
+  font-size: var(--action-size);
+}
+
+.n-button {
+  --n-font-size: var(--console-action-size) !important;
+  --n-font-weight: 500 !important;
+}
+
+.n-button:not(.n-button--text-type) {
+  --n-height: var(--console-action-height) !important;
+  --n-border-radius: var(--console-action-radius) !important;
+}
+
+.n-button:not(.n-button--text-type, .n-button--circle-type) {
+  --n-padding: 0 12px !important;
+}
+
+.n-button.n-button--tiny-type,
+tbody .n-button:not(.n-button--text-type) {
+  --n-height: var(--console-action-compact-height) !important;
+  --n-font-size: var(--console-action-compact-size) !important;
+}
+
+:is(.header, .mh, .modal-header, .dialog-header) .btn-group,
+:is(.action-bar, .toolbar-actions, .pipeline-header-actions, .user-popup-actions) {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--console-action-gap);
+}
+
+.btn-group > dfx-button,
+:is(.modal-footer, .mf, .dialog-footer) dfx-button {
+  display: inline-flex;
+  align-items: center;
+}
+
+.btn-group > :is(button, dfx-button, a.btn) {
+  flex-shrink: 0;
+}
+
+/* 通用弹窗与详情抽屉 */
+:root {
+    --console-dialog-gutter: 20px;
+    --console-dialog-section-space: 12px;
+    --console-dialog-title-size: 17px;
+}
+
+/* Match the backdrop without changing the overlay or popover stacking order. */
+.modal,
+.tc-modal-overlay,
+.pl-mask {
+    background: var(--overlay);
+}
+
+.modal {
+    border-radius: 0;
+}
+
+.modal > :is(.mb, .modal-content),
+.tc-modal,
+:is(#room-device-detail, #platform-ownership, dialog.monitor-onboarding) {
+    border: 1px solid var(--bd);
+    border-radius: var(--platform-radius);
+    background: var(--surface-solid);
+    color: var(--t);
+    box-shadow: 0 12px 36px var(--shadow);
+}
+
+.modal > .modal-content,
+:is(#room-device-detail, #platform-ownership, dialog.monitor-onboarding) {
+    padding: var(--console-dialog-gutter);
+}
+
+:is(#room-device-detail, #platform-ownership, #sc-detail-modal, dialog.monitor-onboarding)::backdrop {
+    background: var(--overlay);
+}
+
+#sc-detail-modal,
+#pl-drawer {
+    background: var(--surface-solid);
+    border-inline-start-color: var(--bd);
+    box-shadow: -12px 0 32px var(--shadow);
+}
+
+.modal > .modal-content > .modal-header,
+.modal > .mb > .mh,
+.tc-modal-header,
+:is(#room-device-detail, #platform-ownership, dialog.monitor-onboarding) :is(.room-dialog-head, .platform-dialog-head, .panel-head),
+#sc-detail-modal .sc-drawer-header,
+#pl-drawer .pl-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid var(--bd);
+}
+
+.modal > .modal-content > .modal-header,
+:is(#room-device-detail, #platform-ownership, dialog.monitor-onboarding) :is(.room-dialog-head, .platform-dialog-head, .panel-head) {
+    margin: 0 0 var(--console-dialog-section-space);
+    padding-block-end: var(--console-dialog-section-space);
+}
+
+.modal > .mb > .mh,
+.tc-modal-header,
+#sc-detail-modal .sc-drawer-header,
+#pl-drawer .pl-drawer-head {
+    padding: var(--console-dialog-section-space) var(--console-dialog-gutter);
+    background: var(--surface-2);
+}
+
+.modal > :is(.mb, .modal-content) > :is(.mh, .modal-header) > :is(h2, h3, .modal-title),
+.tc-modal-header,
+:is(#room-device-detail, #platform-ownership, dialog.monitor-onboarding) :is(.room-dialog-head, .platform-dialog-head, .panel-head) h2,
+#sc-detail-modal .sc-drawer-header h2,
+#pl-drawer .pl-drawer-head h2 {
+    margin: 0;
+    min-width: 0;
+    color: var(--t1);
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    font-size: var(--console-dialog-title-size);
+    font-weight: 600;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.modal > .modal-content > .modal-body {
+    margin-block: 0;
+}
+
+.modal > .mb > .mb2,
+.tc-modal-body,
+#sc-detail-modal .sc-drawer-body,
+#pl-drawer .pl-drawer-body {
+    padding: var(--console-dialog-gutter);
+}
+
+.modal > :is(.mb, .modal-content) > :is(.mf, .modal-footer),
+dialog.monitor-onboarding .controls,
+#platform-ownership .platform-dialog-actions,
+.n-dialog .n-dialog__action {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.modal > .mb > .mf {
+    padding: var(--console-dialog-section-space) var(--console-dialog-gutter);
+    border-top-color: var(--bd);
+}
+
+.modal > .mb > .mf:not(:has(> :is(div, p, small, span))) {
+    justify-content: flex-end;
+}
+
+.modal > .modal-content > .modal-footer {
+    margin-block-start: var(--console-dialog-section-space);
+    padding-block-start: var(--console-dialog-section-space);
+    border-top: 1px solid var(--bd);
+}
+
+.n-dialog {
+    --n-title-font-size: var(--console-dialog-title-size) !important;
+    --n-title-font-weight: 600 !important;
+    --n-border-radius: var(--platform-radius) !important;
+}
+
+@media (max-width: 640px) {
+    :root {
+        --console-dialog-gutter: 14px;
+        --console-dialog-section-space: 10px;
+    }
+}
+
+/* 全站视觉基线 */
+:root {
+  --console-font: v-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Microsoft YaHei UI", "PingFang SC", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+  --console-action-font: var(--console-font);
+  --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --console-icon-stroke: 1.75;
+  --console-layer-shadow: 0 8px 24px var(--shadow);
+}
+
+:is(.console-sidebar, .business-page, .modal, dialog, .user-popup) {
+  font-family: var(--console-font);
+}
+
+:is(pre, code, kbd, samp),
+.ai-message.assistant :is(pre, code) {
+  font-family: var(--mono);
+}
+
+:is(.brand strong, .page-container > .header h1, .modal-title) {
+  letter-spacing: normal;
+}
+
+.page-container > .header h1,
+.modal-title {
+  background: none;
+  color: var(--t1);
+  -webkit-text-fill-color: currentColor;
+  text-shadow: none;
+}
+
+:is(.filter-label, .compare-table th) {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+:is(.console-list, .data-table, .compare-table, .import-table) {
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.console-list, .data-table, .compare-table, .import-table) thead th {
+  font-weight: 600;
+  color: var(--t2);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+:is(svg.lucide, svg.console-line-icon, .st-sort svg, .st-filter svg,
+    .env-list-icon svg, .env-drawer-icon svg, .env-more-button svg, .env-list-alert svg) {
+  stroke-width: var(--console-icon-stroke);
+}
+
+/* 通过实体填充、边界和颜色区分控件状态 */
+:is(.version-tab.active, .settings-tab-btn.active, #batch-edit-btn.active) {
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: none;
+}
+
+:is(.owner-avatar, .ai-message.assistant .msg-avatar) {
+  background: var(--surface-hover);
+  color: var(--t2);
+}
+
+.mini-progress-bar {
+  background: var(--primary);
+}
+
+:is(.dashboard-panel, .issue-status-row .status-item, .issue-item, .owner-item):hover {
+  background: var(--surface-hover);
+  border-color: var(--bd);
+}
+
+:is(.kpi-card, .scene-card):hover {
+  transform: none;
+  box-shadow: none;
+}
+
+:is(.kpi-card.highlight, .wa-item .btn-secondary:hover, .wa-item .wa-skill-input:focus,
+    .filter-select:focus, .filter-input:focus, #ops-aicheck-form-panel .tf-input:focus) {
+  box-shadow: none;
+}
+
+:is(.filter-select, .filter-input, #ops-aicheck-form-panel .tf-input):focus-visible {
+  outline: 2px solid var(--c);
+  outline-offset: 2px;
+}
+
+.wa-item .btn-secondary:not([onclick*="deleteWorkspaceAgent"]) {
+  border-color: var(--bd);
+  color: var(--t);
+}
+
+.wa-item .btn-secondary:not([onclick*="deleteWorkspaceAgent"]):hover {
+  background: var(--surface-hover);
+  border-color: var(--input-border-hover);
+}
+
+.wa-item .btn-secondary[onclick*="deleteWorkspaceAgent"]:hover {
+  background: color-mix(in srgb, var(--surface-solid) 92%, var(--r));
+}
+
+:is(.st-col-picker, .st-filter-popover, .user-popup, .modal > .mb,
+    .modal > .modal-content, #env-detail-drawer) {
+  box-shadow: var(--console-layer-shadow);
+}
+
+:is(.log-detail-tab.active .tab-count, .env-pipeline-tag, .env-pipeline-tag:hover) {
+  background: var(--hover-bg-2);
+}
+
+.env-alert-badge {
+  animation: none !important;
+}
+
+#page-test-plan .tp-container .plan-card::before {
+  box-shadow: none;
+}
+
+/* 导航、操作和内容使用相同的视觉层级。 */
+.console-sidebar {
+  --sidebar-gutter: 12px;
+  --sidebar-hover: color-mix(in srgb, var(--text) 5%, transparent);
+  --sidebar-selection: color-mix(in srgb, var(--accent) 11%, var(--sidebar));
+  --sidebar-selection-border: color-mix(in srgb, var(--accent) 20%, var(--sidebar));
+}
+
+.console-sidebar .brand {
+  flex-shrink: 0;
+  gap: 10px;
+  padding-inline: 18px;
+  border-color: var(--row-border);
+}
+
+.console-sidebar .brand > svg {
+  box-sizing: border-box;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+  border: 1px solid var(--sidebar-selection-border);
+  border-radius: 8px;
+  background: var(--sidebar-selection);
+  color: var(--accent);
+}
+
+.console-sidebar .brand strong {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 19px;
+  letter-spacing: 0;
+}
+
+.console-sidebar .brand strong span {
+  margin-inline-start: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.console-sidebar .brand small {
+  margin-block-start: 1px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 13px;
+}
+
+.console-sidebar .nav {
+  padding-block: 10px;
+  scroll-padding-block: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--row-border) transparent;
+}
+
+.console-sidebar .nav-group {
+  margin-inline: var(--sidebar-gutter);
+  padding: 0;
+}
+
+.console-sidebar .nav-group + .nav-group {
+  margin-block-start: 10px;
+  border-top: 0;
+}
+
+.console-sidebar .group-toggle {
+  min-height: 25px;
+  padding-inline: 9px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.console-sidebar .current-group .group-toggle {
+  color: var(--text);
+}
+
+.console-sidebar .group-toggle svg {
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+  opacity: .8;
+}
+
+.console-sidebar .nav-link {
+  gap: 9px;
+  min-height: 32px;
+  margin: 1px 0;
+  padding-inline: 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.console-sidebar .nav-link > svg {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  stroke-width: 1.65;
+}
+
+.console-sidebar .group-toggle:hover,
+.console-sidebar .nav-link:hover,
+.console-sidebar .collapse-button:hover {
+  background: var(--sidebar-hover);
+  color: var(--text);
+}
+
+.console-sidebar .nav-link.current-section,
+.console-sidebar .nav-link.current-section:hover {
+  border-color: var(--sidebar-selection-border);
+  background: var(--sidebar-selection);
+  color: var(--text);
+  font-weight: 650;
+}
+
+.console-sidebar .nav-link.current-section::before {
+  content: none;
+}
+
+.console-sidebar .nav-link.current-section > svg {
+  color: var(--accent);
+  stroke-width: 1.9;
+}
+
+.console-sidebar .sidebar-bottom {
+  flex-shrink: 0;
+  padding: 9px var(--sidebar-gutter) 10px;
+  border-color: var(--row-border);
+}
+
+.console-sidebar .collapse-button {
+  min-height: 32px;
+  gap: 9px;
+  padding-inline: 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.console-sidebar .collapse-button > svg {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.65;
+}
+
+.compact .console-sidebar {
+  --sidebar-gutter: 10px;
+}
+
+.compact .console-sidebar .brand {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.compact .console-sidebar .nav-group + .nav-group {
+  margin-block-start: 6px;
+  padding-block-start: 6px;
+  border-top: 1px solid var(--row-border);
+}
+
+.compact .console-sidebar .nav-link,
+.compact .console-sidebar .collapse-button {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.app-shell .topbar {
+    background: var(--surface-inset);
+}
+
+.app-shell .breadcrumb {
+    color: var(--t1);
+    font-weight: 500;
+}
+
+.app-shell :is(.topbar .icon-button, .account-button) {
+    color: var(--t2);
+}
+
+.app-shell :is(.topbar .icon-button, .account-button):hover {
+    background-color: var(--hover);
+    color: var(--t1);
+}
+
+.app-shell .product-button {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--bd);
+}
+
+.app-shell .product-button:hover {
+    background: var(--hover);
+    filter: none;
+}
+
+.app-shell .product-panel {
+    box-shadow: var(--console-layer-shadow);
+}
+
+.business-page > .page-container > .header h1 {
+    color: var(--t1);
+    font-weight: 650;
+    line-height: 1.3;
+}
+
+.business-page .sub {
+    color: var(--t2);
+}
+
+.business-page :is(.env-tabs, .ops-tabs, .monitor-tabs, .tab-bar, .pipeline-workspaces) {
+    border-bottom-color: var(--row-border);
+}
+
+.business-page :is(.env-tabs, .ops-tabs, .monitor-tabs, .tab-bar, .pipeline-workspaces) > .tab-btn,
+.business-page :is(.settings-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .tp-tab) {
+    background: transparent;
+    color: var(--t2);
+    box-shadow: none;
+}
+
+.business-page :is(.env-tabs, .ops-tabs, .monitor-tabs, .tab-bar, .pipeline-workspaces) > .tab-btn.active,
+.business-page :is(.settings-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .tp-tab, .leak-type-btn).active,
+.business-page .pipeline-view-switch [aria-pressed="true"] {
+    background: var(--active);
+    color: var(--text);
+    box-shadow: none;
+}
+
+#page-test-plan .tp-toolbar,
+#page-test-plan .tp-toolbar-left,
+#page-test-plan .tp-toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: var(--console-action-gap);
+}
+
+#page-test-plan .tp-toolbar {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    margin-block-end: 12px;
+    border: 1px solid var(--row-border);
+    border-radius: var(--platform-radius);
+    background: var(--surface-solid);
+}
+
+#page-test-plan .tp-toolbar-left {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    min-inline-size: 0;
+}
+
+#page-test-plan .tp-toolbar-right {
+    margin-inline-start: auto;
+}
+
+@media (max-width: 700px) {
+    #page-test-plan .tp-scroll-wrap :is(th, td).fixed-col {
+        left: auto !important;
+    }
+
+    #page-test-plan .tp-scroll-wrap {
+        max-inline-size: 100%;
+        overscroll-behavior-inline: contain;
+    }
+}
+
+#page-test-plan .tp-tab {
+    border-color: transparent;
+    background: transparent;
+    color: var(--t2);
+    white-space: nowrap;
+}
+
+#page-test-plan .tp-tab:not([aria-pressed="true"]):hover {
+    background: var(--hover-bg);
+    color: var(--t1);
+}
+
+#page-test-plan .tp-tab[aria-pressed="true"] {
+    background: var(--active);
+    border-color: var(--row-border);
+    color: var(--t1);
+    font-weight: 600;
+}
+
+.business-page :is(.env-tabs, .ops-tabs, .monitor-tabs, .tab-bar, .pipeline-workspaces) > .tab-btn:not(.active):hover,
+.business-page :is(.settings-tab-btn, .log-detail-tab, .ai-tab, .kb-tab, .tp-tab):not(.active):hover {
+    background: var(--hover-bg);
+    color: var(--t1);
+}
+
+:is(.business-page, .modal, dialog) .btn-secondary {
+    background: var(--surface-solid);
+    border-color: var(--bd);
+    color: var(--t1);
+}
+
+:is(.business-page, .modal, dialog) .btn-secondary:not(:disabled):hover {
+    background: var(--hover-bg);
+    border-color: var(--input-border);
+    color: var(--t1);
+}
+
+:is(.business-page, .modal, dialog) .btn-primary:not(:disabled):hover {
+    background: var(--primary-hover);
+    filter: none;
+}
+
+:is(.business-page, .modal, dialog) .btn-primary:not(:disabled):active {
+    background: var(--primary-pressed);
+}
+
+:is(.business-page, .modal, dialog) .action-btn:not(.primary, .danger):not(:disabled):hover {
+    background: var(--hover-bg);
+    color: var(--t1);
+    border-color: var(--input-border);
+}
+
+:is(.smart-table-scroll, .list-pagination-controls, .business-page .dashboard-section) {
+    border-color: var(--row-border);
+}
+
+.smart-table-scroll .console-list > thead > tr > th {
+    border-bottom-color: var(--row-border);
+    background: var(--th-bg);
+}
+
+.smart-table-scroll .console-list > tbody > tr[aria-expanded="true"],
+.smart-table-scroll .console-list > tbody > tr:has(> .st-checkbox-td input:checked) {
+    background: var(--active);
+}
+
+:is(.business-page, .modal, dialog) :is(.filter-input, .filter-select, .st-search, .st-column-button) {
+    border-color: var(--bd);
+}
+
+:is(.business-page, .modal, dialog) :is(.filter-input, .filter-select, .st-search):focus-visible {
+    outline: 2px solid var(--c);
+    outline-offset: 1px;
+}
+
+:is(.business-page, .modal, dialog)
+    :is(button, input[type="button"], input[type="submit"], a.btn, a.action-btn, summary.btn):focus-visible {
+    outline: 2px solid var(--c);
+    outline-offset: 2px;
+}
+
+:is(.modal > .modal-content, .modal > .mb, dialog[open], .st-col-picker, .st-filter-popover, .dropdown-menu) {
+    border-color: var(--bd);
+    box-shadow: var(--console-layer-shadow);
+}
+
+:is(.modal-header, .mh, .env-drawer-header, .sc-drawer-header, .pl-drawer-head) {
+    border-bottom-color: var(--row-border);
+}
+
+
+.st.running { --status-ink: var(--c); }
+.st.success { --status-ink: var(--g); }
+.st:is(.pending, .maintenance) { --status-ink: var(--y); }
+.st:is(.failed, .error, .busy) { --status-ink: var(--r); }
+.st:is(.idle, .paused) { --status-ink: var(--t2); }
+
+.st:is(.running, .success, .pending, .maintenance, .failed, .error, .busy, .idle, .paused) {
+    border-radius: var(--platform-radius);
+    background: color-mix(in srgb, var(--status-ink) 11%, var(--surface-solid));
+    color: var(--status-ink);
+}
+
+
+#env-tab-list .env-list-identity {
+    min-inline-size: 134px;
+}
+
+#env-tab-list .env-list-identity > span:last-child {
+    min-inline-size: 0;
+}
+
+#env-tab-list .env-list-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#env-tab-list .env-list-address {
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .console-sidebar .nav-link,
+    .app-shell .product-button {
+        transition: none;
+    }
+}
+
+
+/* ---- sidebar typography aligned with 8191 (2026-11-24) ---- */
+.console-sidebar.sidebar {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, "Microsoft YaHei UI", "PingFang SC", sans-serif;
+}
+.console-sidebar.sidebar .brand {
+  align-items: center;
+  gap: 12px;
+  height: 84px;
+  padding: 22px;
+  box-sizing: border-box;
+}
+.console-sidebar.sidebar .brand strong {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.5px;
+}
+.console-sidebar.sidebar .brand strong span {
+  margin-inline-start: 8px;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+.console-sidebar.sidebar .brand small {
+  margin-block-start: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+}
+.console-sidebar.sidebar .nav-group {
+  margin-block: 0 22px;
+}
+.console-sidebar.sidebar .nav-group + .nav-group {
+  margin-block-start: 0;
+  border-top: 0;
+}
+.console-sidebar.sidebar .group-toggle {
+  min-height: 36px;
+  padding: 0 12px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.console-sidebar.sidebar .nav-link {
+  gap: 12px;
+  min-height: 42px;
+  margin: 3px 0;
+  padding: 0 12px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.console-sidebar.sidebar .nav-link > svg {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.6;
+}
+.console-sidebar.sidebar .nav-link.current-section,
+.console-sidebar.sidebar .nav-link.current-section:hover {
+  border-color: transparent;
+  border-left-color: var(--accent);
+  background: var(--sidebar-selection);
+  font-weight: 600;
+}
+.console-sidebar.sidebar .collapse-button {
+  min-height: 40px;
+  gap: 12px;
+  padding-inline: 12px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.console-sidebar.sidebar .sidebar-bottom {
+  padding: 12px;
+}
+.compact .console-sidebar.sidebar .brand {
+  justify-content: center;
+  padding: 22px 0;
+}
+.compact .console-sidebar.sidebar .nav-link,
+.compact .console-sidebar.sidebar .collapse-button {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+
+/* pipeline selection toggles use neutral active surface */
+#page-test-suite .btn.is-active,
+#page-test-suite .btn.is-active:hover,
+#page-test-suite .btn.is-active:focus {
+  background: var(--active);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* 环境管理列表：列设置紧跟搜索框，不再推到工具栏最右侧 */
+#env-data-view-container .st-view-options,
+#env-pool-view-container .st-view-options {
+  margin-inline-start: 0;
+}

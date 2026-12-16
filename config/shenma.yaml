@@ -1,0 +1,157 @@
+﻿# CoStrict 云平台（shenma）对接配置
+# 用于：csc 运行时绑定（抓取 token / 解析设备 / 建工作空间）+ AI 会话 cloud proxy 转发
+
+# 云平台入口（同时作为 auth.json 里 base_url 的兜底）
+base_url: "https://shenma.sangfor.com.cn"
+
+# csc 初始化时创建的工作空间名（固定）
+workspace_name: "dfx_env_ops"
+# 工作空间默认目录（注册到设备的物理路径）
+workspace_dir: "/data/ops-platform-v2/shenma"
+
+# 下发前同步的技能（hub 上的 slug）。执行机侧用 cs-cloud skillhub 安装这些技能，
+# 版本与 hub 不一致时拒绝派发（除非同步成功）。
+#
+# 这里同时是预置工作区 dfx_env_ops 首次建库时的技能组。注意 seedBuiltin
+# 只在表里没有预置模板时插入，之后以数据库为准——改这里不影响已存在的
+# 工作区，已有环境改技能请走平台页面。
+sync_skills:
+  - "env-ops"
+  - "ops-all-check"
+  - "ops-experience-match"
+  - "ops-experience-manage"
+  - "ops-unmatched-diagnose"
+  - "ops-complex-verify"
+  - "ops-special-check-manage"
+  - "ops-report"
+  # 审核批次处理要用：日志采集（补查现场）与提产品 issue（处置路径的落点）
+  - "dfx-collect-log"
+  - "dfx-submit-product-issue"
+  # 消费整批审核清单：逐条按处置路径处理并回执
+  - "ops-review-process"
+
+# 预置模板首次建库时声明的环境变量（同样只在首次插入时写入，之后以数据库为准）。
+# COLLECT_TOKEN 给 dfx-collect-log 用：无人值守的批次里脚本走到 input() 会卡死。
+required_env_vars:
+  - env_var: "COLLECT_TOKEN"
+    description: "排障平台（troubleshoot.sangfor.com）采集接口的 JWT Token，dfx-collect-log 用"
+    type: "codex_env"
+  # GitLab 不同实例的 token 互不通用，按域名各一个（名称由 host 规范化而来）
+  - env_var: "GITLAB_TOKEN_GIT_SANGFOR_COM"
+    description: "GitLab（https://git.sangfor.com）Personal Access Token，dfx-submit-product-issue 提交 issue 用"
+    type: "codex_env"
+  - env_var: "GITLAB_TOKEN_MQ_CODE_SANGFOR_COM"
+    description: "GitLab（http://mq.code.sangfor.com）Personal Access Token，dfx-submit-product-issue 提交 issue 用"
+    type: "codex_env"
+  # 经验库 / 检查库写入 token（人工填）；身份三项由平台按 aTrust 登录态注入
+  - env_var: "OPS_WIKI_TOKEN"
+    description: "经验库访问 token （https://git-common-shenma.sangfor.com.cn）"
+    type: "codex_env"
+  - env_var: "OPS_CHECK_GIT_TOKEN"
+    description: "检查库写入 token（https://git-common-shenma.sangfor.com.cn）"
+    type: "codex_env"
+  - env_var: "OPS_USER_NAME"
+    description: "提交人姓名（平台按 aTrust 登录态提供，无需配置）"
+    type: "codex_env"
+    source: "platform"
+    platform: "employee_name"
+  - env_var: "OPS_USER_EMAIL"
+    description: "提交人邮箱（平台按 aTrust 登录态提供，工号@域）"
+    type: "codex_env"
+    source: "platform"
+    platform: "employee_email"
+  - env_var: "OPS_USER_ID"
+    description: "提交人工号（平台按 aTrust 登录态提供）"
+    type: "codex_env"
+    source: "platform"
+    platform: "employee_id"
+
+# 执行机上的命令搜索路径（探测 `command -v codex` / `command -v csc` 时用）。
+#
+# 非交互 SSH（sshpass ssh root@ip '<cmd>'）不加载 .bashrc / profile.d，所以
+# CoStrict 安装目录、npm 全局 bin 这些只写进 shell 配置的路径在这里不可见——
+# 探出来的结论是"没装"，其实装了。探测命令执行前把这些目录拼到 PATH 前面；
+# shell 里原本就有的仍优先（顺序即优先级）。
+#
+# 与登录用户相关的目录**一律写 `~`**（或 `${HOME}`），不要写死 /root：
+# 远端 shell 展开后再拼进 PATH，换非 root 账号执行时仍然指对该账号的家目录。
+remote_path_prepend:
+  - "~/.costrict/bin"
+  # 有的机器 CoStrict 整体装在 /config（HOME=/config），root 登录 $HOME=/root 时
+  # `~/.costrict/bin` 指不到，cs-cloud 明明在跑却判成"没装"（10.103.93.186 实测）
+  - "/config/.costrict/bin"
+  - "/usr/local/nodejs/bin"
+  # 有的机器 node 装在 /config/.local/nodejs/bin（10.103.94.203 实测），
+  # 不在登录 shell 的 PATH 里，会表现为"没装 npm"
+  - "/config/.local/nodejs/bin"
+  - "/usr/local/bin"
+  - "/usr/bin"
+
+# 探测/安装时额外 source 的登录脚本（相对家目录，不存在的忽略）。
+# `~/.bashrc` 只在交互式 shell 里 source，且常在前几行就 `return` 掉，
+# nvm/asdf 这类版本管理追加的 PATH 因此读不到——10.103.94.122 上 node/npm
+# 只出现在 .bashrc 尾部的 nvm 初始化里，结果报 `npm: command not found`。
+remote_shell_rc:
+  - ".nvm/nvm.sh"
+  - ".asdf/asdf.sh"
+
+# 运行时机器上读取的文件（按顺序尝试，命中即用）
+auth_json_paths:
+  - "/config/.costrict/share/auth.json"
+  - "/root/.costrict/share/auth.json"
+device_json_paths:
+  - "/config/.costrict/share/device_v2.json"
+  - "/root/.costrict/share/device_v2.json"
+
+# shenma REST 路径
+devices_api: "/cloud-api/api/devices"
+workspaces_api: "/cloud-api/api/workspaces"
+# 设备 cloud proxy（会话读写走这里）
+device_proxy_prefix: "/cloud-api/cloud/device"
+# token 刷新（无交互）
+refresh_api: "/oidc-auth/api/v1/plugin/login/token"
+refresh_provider: "casdoor"
+
+# 请求头
+costrict_header: "1"
+
+# 超时（毫秒）
+http_timeout_ms: 15000
+ssh_timeout_ms: 20000
+
+# 剩余有效期小于该值时刷新（5min）。
+# 不能设成大于 token 本身有效期的值：access token 只有约 2.5h，
+# 设 24h 等于每次请求都刷新，平台和执行机本地 cs-cloud 会互相把
+# refresh token 轮换失效（2026-11-24 程祖钊 63369 事故）。
+refresh_skew_ms: 300000
+
+# ===== 下发给执行机的提示词里要写的平台地址 =====
+# 执行机处理完审核批次/纠正后要回调
+#   POST {dfx_ops_console_base_url}/api/testclaw/batches/{batch_id}/receipt
+# 它不知道平台在哪，技能文档里的 {PLATFORM_BASE} 也只是占位符。
+# 以前提示词只说"调用动作回执接口"、不给地址和批次号，执行机自己拼了
+# /api/testclaw/actions/result —— 那个路由不存在，回执全 404 白干。
+# 填执行机可达的平台地址（如 http://cop.sangfor.com），留空则提示词不写地址，
+# 退回按技能文档的固定地址（不推荐，等于让它猜）。
+dfx_ops_console_base_url: "http://cop.sangfor.com/test"
+
+# ===== AI 草案生成（generate_experience）=====
+# system prompt 文件（相对仓库根）
+ai_prompt_file: "config/prompts/experience_draft_v2.md"
+# 使用哪个 agent（设备控制面的 agent 名）
+ai_agent: "Default"
+# 单次生成总超时（毫秒）
+ai_prompt_timeout_ms: 120000
+# 轮询间隔（毫秒）
+ai_poll_interval_ms: 2000
+# 最大轮询次数
+ai_poll_max_attempts: 60
+# raw_data 拼入 prompt 的最大字符数（超出截断）
+ai_max_context_chars: 4000
+
+# codex 连接自动恢复（cs-bridge 单行 64KB 上限导致 app-server 连接断开）
+codex_recovery_enabled: true
+# 两次重启之间的最小间隔：单飞已防并发，15s 只为避免探活未稳定时反复拉起
+codex_recovery_cooldown_ms: 15000
+codex_recovery_wait_ms: 20000
+codex_recovery_poll_interval_ms: 2000

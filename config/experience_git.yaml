@@ -1,0 +1,41 @@
+# 经验库 git 工作副本配置（平台只读）
+#
+# 平台在这里维护一份经验仓库（wiki-ops-experience）的本地克隆，**只用于浏览**：
+# 每个读接口先 fetch + reset --hard 到远端最新，再把文件树/内容/统计/提交历史读出来。
+# 经验的增删改一律由执行机上的技能（ops-experience-manage）提交并推送，
+# 平台不 commit、不 push，因此不存在并发写同一份工作副本的问题。
+#
+# ⚠️ 凭证不入仓库：
+#   - auth_key_path 指向部署注入的私钥文件（权限 600），本文件里不写密钥内容；
+#   - token 一律通过环境变量 OPS_EXPERIENCE_GIT_TOKEN 注入，本文件不填。
+#   - 任何 API 响应都不返回本节的 auth_* 字段。
+
+experience_git:
+  # 仓库地址（HTTPS + token）
+  repo_url: 'https://git-common-shenma.sangfor.com.cn/t-114c2bf3/wiki-ops-experience.git'
+  # 同步分支（main 受保护不可直推，平台推 release）
+  branch: 'release'
+  # 远端名
+  remote: 'origin'
+  # 平台本地克隆目录（相对配置里的 project_root 或绝对路径均可）
+  work_dir: '/var/lib/ops-platform-test/work/wiki-ops-experience'
+  # 经验库在仓库内的相对路径（相对 work_dir）
+  experience_rel_path: 'experience'
+  # 产品知识库在仓库内的相对路径（相对 work_dir）
+  product_rel_path: 'product'
+  # 三处索引的相对路径（相对 experience_rel_path）
+  index_files:
+    category: '00_ops_exp'            # 各分类索引所在目录（01-04 各文件自带条目计数）
+    main: '00_经验库索引.md'           # 主索引
+    query: '经验查询.md'               # 查询登记表
+  # SSH 私钥路径（部署注入；留空则用系统 ssh-agent / ~/.ssh 默认配置）
+  auth_key_path: ''
+  # HTTPS token：优先用 auth_token（明文，见下），其次 auth_token_env 指定的环境变量。
+  # 按需求直接写死在此处；注意本文件权限需收紧，任何 API 响应都不返回该字段。
+  auth_token: '19b2ba44d7702b3ae05641101ec688cb70fd3a7a'
+  auth_token_env: 'OPS_EXPERIENCE_GIT_TOKEN'
+  # git 身份：只读模式下平台不产生提交，仅作为 git 命令的本地身份兜底
+  user_name: 'ops-platform'
+  user_email: 'ops-platform@sangfor.com'
+  # git 命令超时（毫秒）
+  timeout_ms: 60000

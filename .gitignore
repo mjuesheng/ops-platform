@@ -1,0 +1,162 @@
+# ========================================
+# Ops Platform Git Ignore File
+# ========================================
+
+# ------------ Node.js ------------
+# Dependencies
+node_modules/
+
+# npm/yarn logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ------------ Python ------------
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv/
+
+# ------------ Logs ------------
+# Application logs
+logs/
+*.log
+
+# Inspection logs (generated at runtime)
+/var/log/dfx-ops-console/
+
+# ------------ Runtime Secrets ------------
+config/td_session.json
+
+# ------------ IDE & Editor ------------
+# JetBrains IDEs (IntelliJ, PyCharm, WebStorm)
+.idea/
+
+# VS Code
+.vscode/
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+*.swp
+*.swo
+*~
+
+# ------------ macOS ------------
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Thumbnails
+._*
+
+# Files that might appear in the kernel
+.Spotlight-V100
+.Trashes
+
+# ------------ Windows ------------
+# Windows image file caches
+Thumbs.db
+ehthumbs.db
+
+# Folder config file
+Desktop.ini
+
+# Recycle Bin
+$RECYCLE.BIN/
+
+# ------------ Linux ------------
+*~
+
+# ------------ Sensitive Files ------------
+# Environment variables (may contain secrets)
+.env
+.env.local
+.env.*.local
+
+# Config files with sensitive data (optional - uncomment if needed)
+# config/database.json
+# config/gitlab.json
+# config/database.yaml
+# config/gitlab.yaml
+# config/collect.yaml
+
+# ------------ Build & Runtime ------------
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage directory
+coverage/
+.nyc_output/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+
+# ------------ Claude Code ------------
+# 保留 .claude/skills/ 下的 skill 定义用于团队分发
+.claude/*
+!.claude/skills/
+
+# ------------ Understand Anything ------------
+.understand-anything/
+.understand-thing/
+
+# ------------ Test Results ------------
+test-results/
+
+# ------------ Archive files ------------
+*.zip
+*.tar.gz
+*.rar
+
+# Database files (local development)
+*.db
+*.sqlite
+*.sqlite3
+
+# ------------ Understand Anything ------------
+.understand-anything/
+# CodeGraph index
+.codegraph/
+
+# Superpowers plugin
+.superpowers/
+docs/superpowers/
+
+# Playwright test report
+tests/e2e/report/

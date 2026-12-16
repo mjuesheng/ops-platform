@@ -1,0 +1,26 @@
+pipeline_sync:
+  enabled: true
+  cron: 00 04 * * *
+  description: 每天 04:00 执行
+  sync_rules:
+    - product: HCI
+      version: 6.12.0
+      paths:
+        - 官方/21-稳定性
+    - product: HCI
+      version: 6.11.3
+      paths:
+        - 官方/21-稳定性
+    - product: HCI
+      version: 6.11.1
+      paths:
+        - 官方/21-稳定性
+    - product: HCI
+      version: 7.0.0
+      paths:
+        - 官方/稳定性
+    - product: ACG
+      version: ACG1.1.0
+      paths:
+        - 官方/testclaw/20-性能
+        - 官方/testclaw/21-稳定性

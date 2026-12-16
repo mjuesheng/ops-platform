@@ -1,0 +1,2155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DFX运维平台</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <script src="base-path.js?v=a60e31d94b"></script>
+    <script src="config.js?v=67c438c530"></script>
+    <script src="common/platform-product.js?v=fcaba567a3"></script>
+    <script src="common/utils.js?v=5c3d727885"></script>
+    <script src="common/smart-table.js?v=788216e7c9"></script>
+    <script src="common/group-view.js?v=150c2e8f90"></script>
+    <script src="common/data-view.js?v=31eb29b807"></script>
+    <script src="common/multi-select-filter.js?v=e22e72f9ed"></script>
+    <script src="common/api.js?v=b702d98122"></script>
+    <script src="pages/monitor-processes.js?v=818daac136"></script>
+    <!-- 必须在 nav.js 之前：nav.js 的 pageModules 是立即求值，
+         其中引用的 init/destroy 函数此刻必须已定义，否则抛 ReferenceError 导致全局导航失效 -->
+    <script src="pages/experience-library.js?v=5f9afb9f29"></script>
+    <script src="common/nav.js?v=33bd17780c"></script>
+    <script src="pages/test-suite.js?v=1bb2fa87ba"></script>
+    <script src="pages/detail-actions.js?v=e2f2b3acc8"></script>
+    <script src="pages/environments.js?v=c34cfbec7a"></script>
+    <script src="pages/batch-ops.js?v=89479cb005"></script>
+    <script src="pages/monitor.js?v=5d45ab0c9d"></script>
+    <script src="pages/monitor-detail.js?v=e289323cb3"></script>
+    <script src="pages/platform-monitor.js?v=6e8b48b0f9"></script>
+    <script src="pages/platform-upgrade.js?v=efdf5ab8ba"></script>
+    <script src="pages/ops.js?v=f1599e4af1"></script>
+    <script src="pages/log-detail.js?v=6028841935"></script>
+    <script src="pages/inspection-detail.js?v=63a2b3b72e"></script>
+    <script src="pages/pipeline-inspection.js?v=d1b60c41c6"></script>
+    <script src="pages/testclaw-detail.js?v=45d3f6840e"></script>
+    <script src="pages/pipeline-detail.js?v=05d529a0b7"></script>
+    <script src="pages/settings.js?v=c7d9763b1d"></script>
+    <script src="pages/ai-assistant.js?v=ceaa5c9f17"></script>
+    <script src="pages/ai-chat.js?v=859bc3be24"></script>
+    <script src="pages/test-plan.js?v=e1124abc35"></script>
+    <link rel="stylesheet" href="css/base.css?v=93a9e3f50c">
+    <link rel="stylesheet" href="css/components.css?v=cb9a1a5a9c">
+    <link rel="stylesheet" href="css/pages.css?v=f8fdb60b21">
+    <link rel="stylesheet" href="css/modals.css?v=9492e56d81">
+    <link rel="stylesheet" href="css/platform-console.css?v=0c1c370b1d">
+    <script>
+        // 尽早应用主题，避免首屏闪烁
+        (function(){try{var t=localStorage.getItem('ep_theme')||'dark';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}})();
+    </script>
+    <style>
+        /* 从下发详情定位到结果行：先高亮，3 秒后淡出 */
+        @keyframes tcJumpFade {
+            0%, 60% { background-color: rgba(250, 204, 21, .45); }
+            100% { background-color: transparent; }
+        }
+        tr.tc-jump-highlight > td {
+            animation: tcJumpFade 3s ease-out forwards;
+        }
+    </style>
+    <link rel="stylesheet" href="console-assets/console.css?v=a4a5373fd9">
+    <link rel="stylesheet" href="css/component-alignment.css?v=d61bef582b">
+    <script type="module" src="console-assets/console.js?v=ec086f3a83"></script>
+    <link rel="stylesheet" href="css/platform-8191.css?v=7204e27668">
+</head>
+<body>
+    <div class="bg"></div>
+    <div class="gl g1"></div>
+    <div class="gl g2"></div>
+
+    <!-- 用户信息弹窗 -->
+    <div class="user-popup" id="user-popup">
+        <div class="user-popup-item">
+            <div class="user-popup-label">用户名</div>
+            <div class="user-popup-value" id="popup-username">-</div>
+        </div>
+        <div class="user-popup-item">
+            <div class="user-popup-label">工号</div>
+            <div class="user-popup-value" id="popup-userid">-</div>
+        </div>
+        <div class="user-popup-item">
+            <div class="user-popup-label">所属组</div>
+            <div class="user-popup-value" id="popup-group">-</div>
+        </div>
+        <div class="user-popup-actions">
+            <button class="user-popup-btn" onclick="openUserSettings()" style="background:var(--bd);color:var(--t1)">个人设置</button>
+            <button class="user-popup-btn" onclick="logout()" style="background:var(--primary);color:white">退出登录</button>
+        </div>
+    </div>
+
+    <div id="app"></div>
+    <div id="page-cache" hidden>
+            <!-- 看板页面 -->
+            <div id="page-dashboard" class="page-container">
+                <dfx-dashboard-page></dfx-dashboard-page>
+            </div>
+
+
+            <!-- 流水线页面 -->
+            <div id="page-test-suite" class="page-container">
+                <div class="header">
+                    <div><h1>流水线</h1></div>
+                    <div class="btn-group pipeline-header-actions">
+                        <button type="button" class="btn btn-secondary" onclick="syncPipelines()" id="ts-sync-pipelines-btn">同步流水线</button>
+                        <button type="button" class="btn btn-secondary" onclick="syncAllBuilds()" id="ts-sync-builds-btn">同步构建</button>
+                        <dfx-button onclick="openConfigModal()" data-kind="default" data-label="默认配置" data-icon="settings"></dfx-button>
+                        <dfx-button onclick="refreshTestSuite()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
+                    </div>
+                </div>
+
+                <nav class="env-tabs pipeline-workspaces" aria-label="流水线功能">
+                    <button type="button" class="tab-btn active" data-pipeline-workspace="management" aria-pressed="true" aria-controls="pipeline-management-workspace" onclick="switchPipelineWorkspace('management')">流水线管理</button>
+                    <button type="button" class="tab-btn" data-pipeline-workspace="analysis" aria-pressed="false" aria-controls="pipeline-analysis-workspace" onclick="switchPipelineWorkspace('analysis')">执行分析</button>
+                    <button type="button" class="tab-btn" data-pipeline-workspace="scene" aria-pressed="false" aria-controls="test-suite-tab-scene" onclick="switchPipelineWorkspace('scene')">测试场景</button>
+                </nav>
+
+                <section id="pipeline-management-workspace">
+                    <details class="pipeline-overview" id="pipeline-overview-details" ontoggle="if (this.open) loadPipelineEnvironmentViews()">
+                        <summary>
+                            <span>运行总览</span>
+                            <span class="pipeline-overview-count" id="env-pipeline-count"></span>
+                        </summary>
+                        <div class="pipeline-overview-body" id="test-suite-tab-env-pipeline">
+                            <div id="env-pipeline-overview"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                            <div id="env-pipeline-summary"></div>
+                            <div id="env-pipeline-timeline"></div>
+                        </div>
+                    </details>
+                    <div class="pipeline-toolbar">
+                        <div class="pipeline-view-switch" role="group" aria-label="流水线视角">
+                            <button type="button" data-pipeline-view="suite" aria-pressed="true" aria-controls="test-suite-tab-suite" onclick="testSuiteSwitchTab('suite')">按流水线</button>
+                            <button type="button" data-pipeline-view="env-pipeline-matrix" aria-pressed="false" aria-controls="test-suite-tab-env-pipeline-matrix" onclick="testSuiteSwitchTab('env-pipeline-matrix')">按环境</button>
+                        </div>
+                    </div>
+                    <div class="tab-content active" id="test-suite-tab-suite">
+                        <div id="ts-suite-table-container"></div>
+                    </div>
+                    <div class="tab-content" id="test-suite-tab-env-pipeline-matrix">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+                            <span class="pipeline-view-label">环境流水线矩阵</span>
+                            <div style="display:flex;gap:8px;align-items:center">
+                                <button class="btn btn-secondary" onclick="setEnvPipelineTimeRange('today')" id="env-matrix-btn-today" aria-pressed="true">今天</button>
+                                <button class="btn btn-secondary" onclick="setEnvPipelineTimeRange('yesterday')" id="env-matrix-btn-yesterday" aria-pressed="false">昨天</button>
+                                <button class="btn btn-secondary" onclick="setEnvPipelineTimeRange('7days')" id="env-matrix-btn-7days" aria-pressed="false">最近7天</button>
+                            </div>
+                        </div>
+                        <div id="env-pipeline-matrix-container">
+                            <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="pipeline-analysis-workspace" hidden>
+                    <div class="pipeline-toolbar">
+                        <div class="pipeline-view-switch" role="group" aria-label="分析视角">
+                            <button type="button" data-pipeline-view="failure" aria-pressed="true" aria-controls="test-suite-tab-failure" onclick="testSuiteSwitchTab('failure')">失败分析</button>
+                            <button type="button" data-pipeline-view="env" aria-pressed="false" aria-controls="test-suite-tab-env" onclick="testSuiteSwitchTab('env')">执行统计</button>
+                        </div>
+                    </div>
+                    <div class="tab-content" id="test-suite-tab-failure">
+                        <div id="fail-overview-cards" class="fail-overview-cards"></div>
+                        <div id="fail-view-switch" style="display:flex;gap:6px;margin-bottom:8px;padding:4px;background:var(--surface-2);border-radius:6px;width:fit-content;align-items:center">
+                            <button id="fail-view-list-btn" class="btn btn-secondary is-active" style="padding:4px 12px;font-size:12px" onclick="switchFailView('list')">按用例列表</button>
+                            <button id="fail-view-similar-btn" class="btn btn-secondary" style="padding:4px 12px;font-size:12px" onclick="switchFailView('similar')">按相似原因</button>
+                            <select id="fail-date-range" onchange="onFailDateRangeChange(this.value)" style="padding:4px 8px;background:var(--surface);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px;margin-left:8px;cursor:pointer" title="按失败时间过滤">
+                                <option value="all">全部时间</option>
+                                <option value="today">今天</option>
+                                <option value="yesterday">昨天</option>
+                                <option value="7d">最近7天</option>
+                            </select>
+                        </div>
+                        <div id="fail-view-list" style="display:block">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                                <span id="test-suite-count" style="font-size:12px;color:var(--t2)">共 0 条</span>
+                            </div>
+                            <div id="test-suite-table-container">
+                                <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                            </div>
+                        </div>
+                        <div id="fail-view-similar" style="display:none">
+                            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+                                <span id="fail-similar-count" style="font-size:12px;color:var(--t2)"></span>
+                                <input type="text" id="fail-similar-keyword" placeholder="按关键字过滤原因..." oninput="onFailSimilarKeywordInput(this.value)"
+                                    style="padding:5px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px;width:240px">
+                            </div>
+                            <div style="display:flex;gap:8px;align-items:flex-start">
+                                <div id="fail-similar-list" style="flex:0 0 38%;max-height:calc(100vh - 280px);overflow:auto;border:1px solid var(--bd);border-radius:6px;background:var(--surface)"></div>
+                                <div id="fail-similar-detail" style="flex:1;min-width:0;max-height:calc(100vh - 280px);overflow:auto;border:1px solid var(--bd);border-radius:6px;background:var(--surface);padding:8px;font-size:13px;color:var(--t2)">点击左侧原因查看详情</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="tab-content" id="test-suite-tab-env">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                            <span id="test-suite-env-count" style="font-size:12px;color:var(--t2)">共 0 条</span>
+                        </div>
+                        <div id="env-fail-table-container">
+                            <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                        </div>
+                    </div>
+                </section>
+
+                <div class="tab-content" id="test-suite-tab-scene">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
+                        <div style="display:flex;gap:12px">
+                            <dfx-button onclick="openCreateSceneModal()" data-kind="primary" data-label="➕ 创建场景"></dfx-button>
+                            <dfx-button onclick="loadTestScenes()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
+                        </div>
+                        <span id="scene-count" style="color:var(--t2);font-size:13px">共 0 个场景</span>
+                    </div>
+                    <div id="scene-container" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(350px,1fr));gap:20px">
+                        <!-- 场景卡片动态生成 -->
+                    </div>
+                </div>
+            </div>
+
+        <!-- 测试用例页面 -->
+        
+
+        <!-- 环境管理页面 -->
+            <div id="page-environments" class="page-container">
+                <div class="header">
+                    <div>
+                        <h1>环境管理</h1>
+                        <p class="sub">更新时间 <span id="env-update-time">-</span></p>
+                    </div>
+                    <div class="env-management-actions">
+                        <dfx-button onclick="refreshEnvironmentsPage()" data-label="刷新" data-icon="refresh"></dfx-button>
+                        <dfx-button id="env-config-btn" onclick="openCollectModal()" data-label="环境配置" data-icon="settings"></dfx-button>
+                        <button type="button" id="env-sync-info-btn" class="btn btn-secondary" onclick="syncEnvironmentInformation(this)">
+                            <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/></svg>
+                            同步信息
+                        </button>
+                        <dfx-button id="env-import-btn" onclick="openImportModal()" data-kind="primary" data-label="导入环境" data-icon="download"></dfx-button>
+                        <dfx-button id="env-acg-onboard-btn" hidden onclick="openAcgOnboardModal()" data-kind="primary" data-label="SSH 接入" data-icon="environments"></dfx-button>
+                    </div>
+                </div>
+
+                <div id="env-sync-info-result" class="env-import-result" role="status" aria-live="polite"></div>
+
+                <!-- 环境概览 -->
+                <div class="summary-row" id="env-summary"></div>
+
+                <!-- 环境/存储/硬件 Tab 切换 -->
+                <nav class="env-tabs" aria-label="环境管理栏目">
+                    <button class="tab-btn env-tab-btn active" data-env-tab="list" aria-current="page" onclick="switchEnvTab('list')">环境列表</button>
+                    <button class="tab-btn env-tab-btn" data-env-tab="storage" onclick="switchEnvTab('storage')">存储</button>
+                    <button class="tab-btn env-tab-btn" data-env-tab="hardware" onclick="switchEnvTab('hardware')">硬件配件</button>
+                    <button class="tab-btn env-tab-btn" data-env-tab="room" onclick="switchEnvTab('room')">机房位置</button>
+                </nav>
+
+                <!-- Tab: 环境列表 -->
+                <div id="env-tab-list">
+                    <div class="env-list-heading">
+                        <h2 id="env-list-title" tabindex="-1"></h2>
+                        <div class="env-list-heading-actions">
+                            <div id="env-batch-bar" class="env-batch-bar" hidden>
+                                <span id="env-batch-count" class="env-batch-count">已选 0 个环境</span>
+                                <button type="button" class="btn btn-danger env-batch-delete" id="env-batch-delete-btn" onclick="deleteSelectedEnvironments()">批量删除</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="env-data-view-container"></div>
+                    <div id="env-pool-view-container" style="display:none"></div>
+                    <dialog id="env-detail-drawer" aria-label="环境详情">
+                        <div class="env-drawer-frame">
+                            <header class="env-drawer-header">
+                                <div class="env-drawer-identity">
+                                    <span class="env-drawer-icon" aria-hidden="true"></span>
+                                    <div><h2 id="env-drawer-name"></h2><p id="env-drawer-address"></p></div>
+                                </div>
+                                <dfx-button onclick="closeEnvDrawer()" data-label="关闭"></dfx-button>
+                            </header>
+                            <div id="env-drawer-content" class="env-drawer-body"></div>
+                        </div>
+                    </dialog>
+                </div>
+
+                <!-- Tab: 存储 -->
+                <div id="env-tab-storage" style="display:none">
+                    <div id="env-storage-container"></div>
+                </div>
+
+                <!-- Tab: 硬件配件（按导入环境横向对比） -->
+                <div id="env-tab-hardware" style="display:none">
+                    <!-- 由 renderEnvHardwareTab 注入 -->
+                </div>
+
+                <!-- Tab: 机房位置（楼层拓扑 + 存储设备） -->
+                <div id="env-tab-room" style="display:none">
+                    <!-- 由 renderEnvRoomTab 注入 -->
+                </div>
+            </div>
+
+            <!-- 监控中心 -->
+            <div id="page-monitor" class="page-container">
+                <div class="header">
+                    <h1>监控中心</h1>
+                </div>
+                <nav class="monitor-tabs" aria-label="监控中心栏目">
+                    <button type="button" class="tab-btn" data-monitor-tab="dashboard" onclick="switchMonitorTab('dashboard')">监控看板</button>
+                    <button type="button" class="tab-btn" data-monitor-tab="alerts" onclick="switchMonitorTab('alerts')">告警中心</button>
+                    <button type="button" class="tab-btn" data-monitor-tab="access" onclick="switchMonitorTab('access')">接入管理</button>
+                    <button type="button" class="tab-btn" data-monitor-tab="diagnostics" onclick="switchMonitorTab('diagnostics')">诊断工具</button>
+                </nav>
+                <div id="monitor-tab-content"></div>
+            </div>
+
+            <!-- 监控详情页面 -->
+            <div id="page-monitor-detail" class="page-container">
+                <div class="header">
+                    <div>
+                        <h1>监控详情</h1>
+                        <p class="sub">主机与进程监控指标</p>
+                    </div>
+                    <div class="btn-group"><dfx-button onclick="switchPage('monitor')" data-label="返回监控列表" data-icon="back"></dfx-button></div>
+                </div>
+                <div style="padding:0 8px" id="monitor-detail-body">
+                    <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                </div>
+            </div>
+
+            <!-- 进程配置页面 -->
+            <div id="page-monitor-processes" class="page-container">
+                <div class="header">
+                    <div>
+                        <h1>配置监控进程</h1>
+                        <p class="sub" id="mp-subtitle">选择要监控的进程</p>
+                    </div>
+                    <dfx-button onclick="switchPage('monitor')" data-kind="default" data-label="返回监控列表" data-icon="back"></dfx-button>
+                </div>
+                <div style="padding:0 8px" id="mp-body">
+                    <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                </div>
+            </div>
+
+            <!-- 运维页面 -->
+            <div id="page-ops" class="page-container">
+                <div class="header">
+                    <div>
+                        <h1>环境运维</h1>
+                        <p class="sub">环境巡检与问题管理</p>
+                    </div>
+                    <div class="btn-group">
+                        <dfx-button id="ops-collect-records-btn" onclick="openCollectLogsListModal()" data-kind="default" data-label="采集记录" data-icon="checks"></dfx-button>
+                        <dfx-button onclick="openBatchOpsModal()" data-kind="default" data-label="批量操作" data-icon="activity"></dfx-button>
+                        <dfx-button onclick="refreshOpsPage()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
+                    </div>
+                </div>
+
+                <!-- AI 巡检表单（会被 JS 移动到"AI运维"tab 顶部）。
+                     单行紧凑工具条：控件等高、时间输入压窄、操作按钮右对齐，
+                     保证 1366 宽也不换行（详见 pages.css #ops-aicheck-form-panel） -->
+                <div id="ops-aicheck-form-panel" class="control-panel" style="display:none">
+                    <div class="tf-row">
+                        <div class="tf-group">
+                            <span class="tf-label">环境</span>
+                            <!-- 可输入：与下方「采集 → 环境IP」同一套 input + datalist。
+                                 原生 select 不允许打字，环境一多就只能翻列表。
+                                 手输未登记的 IP 也允许（服务端按 IP 走）。 -->
+                            <input type="text" id="ops-ai-env-select" list="ops-ai-env-list"
+                                class="tf-input tf-env" placeholder="选择或输入IP" autocomplete="off"
+                                onchange="onOpsAiEnvSelect()">
+                            <datalist id="ops-ai-env-list"></datalist>
+                        </div>
+                        <div class="tf-group">
+                            <span class="tf-label">时间</span>
+                            <!-- 时间合并成一个可展开控件：平时只占一格，点开才列预设与自定义窗。
+                                 组件通过 ops-ai-time-change 事件把 {start,end,preset}
+                                 写给 ops.js，ops.js 再写进下面两个隐藏 input。 -->
+                            <!-- 时间范围：naive-ui datetimerange（左侧预设 + 双月日历 + 确定），
+                                 与「监控中心」用同一个组件，外观一致。
+                                 选中后由组件派发 ops-ai-time-change，ops.js 监听即可。 -->
+                            <dfx-ops-time-range
+                                id="ops-ai-time-range"
+                                data-preset="last24h"></dfx-ops-time-range>
+                            <!-- 时间值的唯一载体：由 dfx-ops-time-range 的 change 事件写入，
+                                 供 ops.js 既有的 prompt 生成 / 校验逻辑读取（那些逻辑不用改）。 -->
+                            <input type="hidden" id="ops-ai-start-date">
+                            <input type="hidden" id="ops-ai-end-date">
+                        </div>
+                        <!-- 通道与类型正交：通道决定下发链路，类型决定检查内容。
+                             TestClaw 与 CSC(SSH) 两个通道已下线，只剩 CSC-Codex。
+                             下拉保留成只读文本框的形态，是为了不打破 layout 与既有取值逻辑。 -->
+                        <div class="tf-group">
+                            <span class="tf-label">通道</span>
+                            <select id="ops-inspect-channel-select" class="tf-input tf-insp-channel" disabled>
+                                <option value="csc_codex" selected>CSC-Codex</option>
+                            </select>
+                        </div>
+                        <div class="tf-group">
+                            <span class="tf-label">类型</span>
+                            <select id="ops-inspect-type-select" class="tf-input tf-insp-type"
+                                onchange="refreshOpsAiPromptPreview()">
+                                <option value="stability">稳定性巡检</option>
+                                <option value="reliability">可靠性巡检</option>
+                            </select>
+                        </div>
+                        <div class="tf-actions">
+                            <button class="btn btn-primary tf-btn" onclick="startTestClawInspection()" id="ops-testclaw-btn">AI 巡检</button>
+                            <button class="btn tf-btn tf-btn-ghost" onclick="toggleAiAdvancedOptions()">▸ 高级选项</button>
+                        </div>
+                    </div>
+                    <!-- AI 巡检高级选项（折叠） -->
+                    <div id="ops-ai-advanced-options" class="tf-adv" style="display:none">
+                        <div class="tf-row">
+                            <div class="tf-group">
+                                <span class="tf-label">SSH端口</span>
+                                <input type="number" id="ops-ai-port-input" class="tf-input tf-num" value="22">
+                            </div>
+                            <div class="tf-group">
+                                <span class="tf-label">SSH用户</span>
+                                <input type="text" id="ops-ai-ssh-user-input" class="tf-input tf-user" value="root"
+                                    oninput="refreshOpsAiPromptPreview()">
+                            </div>
+                            <div class="tf-group">
+                                <span class="tf-label">SSH密码</span>
+                                <input type="password" id="ops-ai-ssh-password-input" class="tf-input tf-pass"
+                                    placeholder="留空则自动补后缀" oninput="markOpsAiSshPasswordDirty()">
+                            </div>
+                            <div class="tf-group">
+                                <span class="tf-label">前台用户</span>
+                                <input type="text" id="ops-ai-user-input" class="tf-input tf-user" value="admin"
+                                    oninput="refreshOpsAiPromptPreview()">
+                            </div>
+                            <div class="tf-group">
+                                <span class="tf-label">前台密码</span>
+                                <input type="password" id="ops-ai-password-input" class="tf-input tf-pass"
+                                    placeholder="环境未登记密码时必填" oninput="markOpsAiPasswordDirty()">
+                            </div>
+                        </div>
+                        <div class="tf-group tf-prompt-group">
+                            <span class="tf-label">自定义提示词</span>
+                            <div class="tf-prompt-wrap">
+                                <textarea id="ops-ai-prompt-input" class="tf-input tf-prompt" rows="3"
+                                    placeholder="默认填入内置巡检模板，可直接修改；改动后按框内内容下发"
+                                    oninput="markOpsAiPromptDirty()"></textarea>
+                                <div class="tf-prompt-hint">支持占位符（下发前自动替换）：{{env_ip}} {{product_type}} {{type_label}} {{test_type}} {{user}} {{password}} {{ssh_user}} {{full_password}} {{time_range}} {{test_suite}}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 运维 Tab -->
+                <div class="control-panel" style="padding:20px">
+                    <div id="ops-tabs-content">
+                        <div class="ops-tabs" style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+                            <button class="tab-btn" onclick="switchOpsTab('testclaw')">AI运维</button>
+                        </div>
+                        <div id="ops-tab-content"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 日志详情页面 -->
+            <div id="page-log-detail" class="page-container">
+                <div class="header">
+                    <div>
+                        <h1>巡检日志详情</h1>
+                        <p class="sub">巡检ID: <span id="log-detail-inspection-id">-</span> | 环境: <span id="log-detail-env-ip">-</span></p>
+                    </div>
+                    <div class="btn-group">
+                        <dfx-button onclick="backToInspectionDetail()" data-kind="default" data-label="返回巡检详情" data-icon="back"></dfx-button>
+                        <dfx-button onclick="switchPage('ops')" data-kind="default" data-label="返回运维页面"></dfx-button>
+                        <dfx-button onclick="refreshLogDetail()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
+                    </div>
+                </div>
+
+                <!-- 巡检信息概览 -->
+                <div class="control-panel" style="padding:20px">
+                    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:20px">
+                        <div style="text-align:center">
+                            <div style="font-size:24px;font-weight:700;color:var(--r)" id="log-detail-info-fail">-</div>
+                            <div style="font-size:12px;color:var(--t2);margin-top:4px">失败日志</div>
+                        </div>
+                        <div style="text-align:center">
+                            <div style="font-size:24px;font-weight:700;color:var(--y)" id="log-detail-info-alert">-</div>
+                            <div style="font-size:12px;color:var(--t2);margin-top:4px">告警日志</div>
+                        </div>
+                        <div style="text-align:center">
+                            <div style="font-size:24px;font-weight:700;color:var(--o)" id="log-detail-info-timeout">-</div>
+                            <div style="font-size:12px;color:var(--t2);margin-top:4px">耗时长日志</div>
+                        </div>
+                        <div style="text-align:center">
+                            <div style="font-size:24px;font-weight:700;color:var(--t)" id="log-detail-info-type">-</div>
+                            <div style="font-size:12px;color:var(--t2);margin-top:4px">环境类型</div>
+                        </div>
+                        <div style="text-align:center">
+                            <div style="font-size:24px;font-weight:700;color:var(--t)" id="log-detail-info-time">-</div>
+                            <div style="font-size:12px;color:var(--t2);margin-top:4px">巡检时间</div>
+                        </div>
+                    </div>
+                    <div id="log-detail-report-section" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--bd);display:none">
+                        <div style="font-size:12px;color:var(--t2);margin-bottom:8px">巡检报告</div>
+                        <pre id="log-detail-report-content" style="font-family:monospace;font-size:12px;color:var(--t);background:var(--surface-2);padding:12px;border-radius:8px;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow-y:auto"></pre>
+                    </div>
+                </div>
+
+                <!-- 日志类型 tab 切换 -->
+                <div id="log-detail-type-tabs" class="log-detail-tabs" style="display:flex;gap:4px;margin-bottom:12px;border-bottom:1px solid var(--bd);padding-bottom:0">
+                    <button class="log-detail-tab active" data-log-type="hci_ulog" onclick="switchLogDetailTab('hci_ulog')">HCI 操作日志 <span class="tab-count" data-count-type="hci_ulog">0</span></button>
+                    <button class="log-detail-tab" data-log-type="hci_alert" onclick="switchLogDetailTab('hci_alert')">HCI 告警 <span class="tab-count" data-count-type="hci_alert">0</span></button>
+                    <button class="log-detail-tab" data-log-type="scp_ulog" onclick="switchLogDetailTab('scp_ulog')">SCP 操作日志 <span class="tab-count" data-count-type="scp_ulog">0</span></button>
+                    <button class="log-detail-tab" data-log-type="scp_alert" onclick="switchLogDetailTab('scp_alert')">SCP 告警 <span class="tab-count" data-count-type="scp_alert">0</span></button>
+                </div>
+
+                <!-- 筛选栏 -->
+                <div class="filter-bar">
+                    <div class="filter-group">
+                        <span class="filter-label">状态</span>
+                        <select id="log-detail-status-filter" aria-label="巡检状态" class="filter-select" onchange="filterLogDetailLogs()">
+                            <option value="">全部</option>
+                            <option value="失败">失败</option>
+                            <option value="告警">告警</option>
+                            <option value="超时">超时</option>
+                        </select>
+                    </div>
+                    <div style="margin-left:auto">
+                        <span id="log-detail-count-info" style="color:var(--t2);font-size:13px">共 0 条</span>
+                    </div>
+                </div>
+
+                <!-- 日志表格（SmartTable） -->
+                <div id="log-detail-table-container" style="flex:1;min-height:0;overflow:auto">
+                    <p class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></p>
+                </div>
+            </div>
+
+            <!-- 巡检详情页面 -->
+            <div id="page-inspection-detail" class="page-container">
+                <div class="header">
+                    <div>
+                        <h1>巡检详情</h1>
+                        <p class="sub">巡检ID: <span id="insp-detail-id">-</span> | 环境: <span id="insp-detail-env-ip">-</span></p>
+                    </div>
+                    <div class="btn-group">
+                        <dfx-button onclick="switchPage('ops')" data-kind="default" data-label="返回运维页面" data-icon="back"></dfx-button>
+                        <dfx-button onclick="refreshInspectionDetail()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
+                        <button id="insp-confirm-btn" class="btn" style="display:none;background:rgba(234,179,8,0.15);color:var(--y);border:1px solid var(--y)" onclick="confirmInspectionDetail()">✓ 确认巡检</button>
+                    </div>
+                </div>
+
+                <!-- 巡检信息概览 -->
+                <div class="control-panel" style="padding:20px">
+                    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:20px">
+                        <div style="text-align:center">
+                            <div style="font-size:24px;font-weight:700" id="insp-detail-status">-</div>
+                            <div style="font-size:12px;color:var(--t2);margin-top:4px">巡检状态</div>
+                        </div>
+                        <div style="text-align:center">
+                            <div style="font-size:24px;font-weight:700;color:var(--t)" id="insp-detail-type">-</div>
+                            <div style="font-size:12px;color:var(--t2);margin-top:4px">环境类型</div>
+                        </div>
+                        <div style="text-align:center">
+                            <div style="font-size:24px;font-weight:700;color:var(--t)" id="insp-detail-time">-</div>
+                            <div style="font-size:12px;color:var(--t2);margin-top:4px">巡检时间</div>
+                        </div>
+                        <div style="text-align:center">
+                            <div style="font-size:24px;font-weight:700;color:var(--t)" id="insp-detail-progress">-</div>
+                            <div style="font-size:12px;color:var(--t2);margin-top:4px">巡检进度</div>
+                        </div>
+                    </div>
+                    <div id="insp-detail-error-row" style="display:none;margin-top:16px;padding-top:16px;border-top:1px solid var(--bd)">
+                        <div style="font-size:12px;color:var(--t2);margin-bottom:6px">失败原因</div>
+                        <div id="insp-detail-error" style="font-size:13px;color:var(--r);line-height:1.6;white-space:pre-wrap">-</div>
+                    </div>
+                </div>
+
+                <!-- 日志采集状态 -->
+                <div class="control-panel" style="padding:20px">
+                    <h3 style="margin-bottom:16px;color:var(--c)">日志采集状态</h3>
+                    <div id="insp-detail-collect-logs" style="display:flex;flex-wrap:wrap;gap:12px">
+                        <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                    </div>
+                </div>
+
+                <!-- 巡检项列表（分板块展示） -->
+                <div id="insp-detail-items-container">
+                    <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                </div>
+            </div>
+
+            <!-- 流水线巡检页面（与日志巡检同级别） -->
+            <div id="page-pipeline-inspection" class="page-container">
+                <div class="header">
+                    <div>
+                        <h1>流水线巡检</h1>
+                        <p class="sub">巡检ID: <span id="pipeline-insp-id">-</span> | 环境: <span id="pipeline-insp-env-ip">-</span> | 类型: <span id="pipeline-insp-type">-</span> | 巡检时间: <span id="pipeline-insp-time">-</span></p>
+                    </div>
+                    <div class="btn-group">
+                        <dfx-button onclick="backToInspectionFromPipeline()" data-kind="default" data-label="返回巡检详情" data-icon="back"></dfx-button>
+                        <dfx-button onclick="refreshPipelineInspection()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
+                    </div>
+                </div>
+
+                <!-- 巡检信息概览 -->
+                <div class="control-panel" style="padding:20px">
+                    <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:center">
+                        <div>
+                            <div style="font-size:12px;color:var(--t2);margin-bottom:4px">巡检时间范围</div>
+                            <div style="font-size:14px;color:var(--t)" id="pipeline-insp-range">-</div>
+                        </div>
+                        <div style="margin-left:auto">
+                            <div style="font-size:12px;color:var(--t2);text-align:right" id="pipeline-insp-count">共 0 条</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- tab 切换：失败用例 / AI 分析 -->
+                <div style="display:flex;gap:8px;margin-bottom:12px;border-bottom:1px solid var(--bd)">
+                    <button class="btn btn-secondary" id="pipeline-insp-tab-failures" onclick="switchPipelineInspTab('failures')" style="border:none;border-bottom:2px solid var(--primary);border-radius:0;background:transparent;font-weight:600">失败用例</button>
+                    <button class="btn btn-secondary" id="pipeline-insp-tab-ai" onclick="switchPipelineInspTab('ai')" style="border:none;border-bottom:2px solid transparent;border-radius:0;background:transparent">AI 分析</button>
+                </div>
+
+                <!-- 失败用例 tab -->
+                <div id="pipeline-insp-panel-failures">
+                    <div id="pipeline-insp-table-container" style="background:var(--surface-solid);border:1px solid var(--bd);border-radius:12px;padding:16px">
+                        <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                    </div>
+                </div>
+
+                <!-- AI 分析 tab -->
+                <div id="pipeline-insp-panel-ai" style="display:none">
+                    <div id="pipeline-insp-ai-container" style="background:var(--surface-solid);border:1px solid var(--bd);border-radius:12px;padding:16px">
+                        <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="点击「AI 分析失败」按钮触发分析"></dfx-state></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- AI 运维详情页面 -->
+            <div id="page-testclaw-detail" class="page-container">
+                <!-- 详情页主体是表格，顶部信息只占一行行的位置：全局 .header 的
+                     24px 下边距 + 20px 下内边距在这里是白占高度，特意收紧 -->
+                <div class="header" style="margin-bottom:8px;padding-bottom:8px">
+                    <div>
+                        <h1>AI 运维详情</h1>
+                        <p class="sub">记录ID: <span id="tc-detail-id">-</span> | 环境: <span id="tc-detail-env">-</span></p>
+                    </div>
+                    <div class="btn-group">
+                        <dfx-button onclick="switchPage('ops')" data-kind="default" data-label="返回运维页面" data-icon="back"></dfx-button>
+                        <!-- 审核与下发入口统一在表格上方的 .tc-action-bar，
+                             这里不再放第二个，两处入口做同一件事只会让人以为功能重复 -->
+                        <!-- 重跑：有的巡检结果明显不对（环境不通、AI 理解偏了），
+                             需要原样再跑一遍。提示词由后端按当前环境配置重建，
+                             不复用记录里已被报告回填覆盖的 init_prompt。 -->
+                        <dfx-button onclick="tcRerunInspection()" data-kind="default" data-label="重新执行运维" data-icon="refresh"></dfx-button>
+                        <!-- 会话入口统一放页头：表格上方的批次进度条不再重复给「会话 ↗」，
+                             免得同一件事有两个入口。目标优先取当前批次，没有批次时退回本次检查的会话。 -->
+                        <dfx-button onclick="tcOpenAiSession()" data-kind="default" data-label="查看 AI 会话"></dfx-button>
+                        <dfx-button onclick="loadTestclawDetailInfo()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
+                        <button id="tc-confirm-btn" class="btn" style="background:rgba(234,179,8,0.15);color:var(--y);border:1px solid var(--y)" onclick="confirmTestclawDetail()">✓ 确认记录</button>
+                    </div>
+                </div>
+
+                <!-- 运维信息卡：分布条 + 图例 + 环境行，三行通栏。
+                     统计按诊断结果（disposition）分桶，与表格「诊断结果」列同口径；
+                     环境信息只放排查时真会看的字段，其余进「环境详情」展开。 -->
+                <div class="control-panel tc-info-card">
+                    <div class="tc-info-l1">
+                        <div class="tc-ov-total"><b id="tc-summary-total">-</b><i>项检查</i></div>
+                        <div class="tc-ov-bar" id="tc-summary-bar"></div>
+                        <span class="tc-status-pill" id="tc-detail-status">-</span>
+                        <span class="tc-confirm" id="tc-summary-confirm">○ 待确认</span>
+                    </div>
+                    <div class="tc-info-l2" id="tc-summary-legend"></div>
+                    <div class="tc-info-l3">
+                        <div class="tc-ov-meta" id="tc-info-meta"></div>
+                        <button type="button" class="tc-ov-envtoggle" id="tc-env-toggle"
+                            onclick="tcToggleEnvDetails()">环境详情 ⌄</button>
+                    </div>
+                    <div id="tc-env-context-panel" class="tc-info-env" style="display:none"></div>
+                </div>
+
+                <!-- CSC 定时巡检原始输出（仅 csc 可靠性/稳定性定时巡检脚本跑完会有） -->
+                <div id="tc-csc-raw-panel" style="padding:0 16px;display:none"></div>
+
+                <!-- 失败/超时错误详情（CSC/OpenClaw 调用失败时写入 error_msg） -->
+                <div id="tc-error-msg-panel" style="padding:0 16px;display:none"></div>
+
+                <!-- 分组匹配结果：滚动交给 SmartTable 内部（fillContainer），
+                     外层只负责占满剩余高度，不再各自 overflow，避免双滚动条 -->
+                <div id="tc-detail-main">
+                    <!-- 审核操作栏：三个阶段的数字和入口放在表格正上方，
+                         不用先去弹窗里找「下发」。审查/下发/处理中一眼看全。 -->
+                    <div class="tc-action-bar">
+                        <h3 style="margin:0;color:var(--c)">AI 运维结果</h3>
+                        <div class="tc-action-stats" id="tc-action-stats"></div>
+                        <div class="tc-action-btns" id="tc-action-btns"></div>
+                    </div>
+                    <div id="tc-detail-groups">
+                        <div class="loading" style="padding:40px;text-align:center"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 流水线详情页面 -->
+            <div id="page-pipeline-detail" class="page-container">
+                <div class="header">
+                    <h1 id="pipeline-detail-title">测试套详情</h1>
+                    <div class="btn-group">
+                        <dfx-button onclick="switchPage('test-suite')" data-kind="default" data-label="返回测试套" data-icon="back"></dfx-button>
+                        <dfx-button onclick="syncPipelineDetailBuilds()" data-kind="primary" data-label="同步构建" data-icon="refresh"></dfx-button>
+                    </div>
+                </div>
+
+                <!-- 流水线信息 -->
+                <div class="control-panel" style="padding:20px;display:flex;gap:24px;flex-wrap:wrap">
+                    <div style="display:flex;flex-direction:column;gap:4px;min-width:150px">
+                        <span style="font-size:12px;color:var(--t2)">流水线名称</span>
+                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-name">加载中...</span>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:4px;min-width:100px">
+                        <span style="font-size:12px;color:var(--t2)">版本</span>
+                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-version">-</span>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:4px;min-width:100px">
+                        <span style="font-size:12px;color:var(--t2)">类型</span>
+                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-type">-</span>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:4px;min-width:120px">
+                        <span style="font-size:12px;color:var(--t2)">环境版本</span>
+                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-env">-</span>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:4px;min-width:150px">
+                        <span style="font-size:12px;color:var(--t2)">责任人</span>
+                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-tester">-</span>
+                    </div>
+                </div>
+
+                <!-- 统计卡片 -->
+                <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px">
+                    <div class="stat-card">
+                        <div class="stat-value" id="pipeline-detail-stat-total" style="color:var(--c)">0</div>
+                        <div class="stat-label">用例总数</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="pipeline-detail-stat-pending" style="color:var(--r)">0</div>
+                        <div class="stat-label">失败用例数</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="pipeline-detail-stat-issues" style="color:var(--y)">0</div>
+                        <div class="stat-label">问题数</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="pipeline-detail-stat-classified" style="color:var(--g)">0</div>
+                        <div class="stat-label">成功用例数</div>
+                    </div>
+                </div>
+
+                <!-- 关联测试任务（千流 Plan）-->
+                <div style="font-size:18px;font-weight:600;margin-bottom:16px">关联测试任务</div>
+                <div id="pipeline-detail-tp-plans" style="margin-bottom:24px;min-height:40px">
+                    <div class="empty" style="padding:10px"><dfx-state data-kind="empty" data-label="加载中..."></dfx-state></div>
+                </div>
+
+                <!-- 环境统计 -->
+                <div style="font-size:18px;font-weight:600;margin-bottom:16px">已执行环境</div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:24px" id="pipeline-detail-env-grid">
+                    <div class="stat-card" style="padding:16px"><div class="empty" style="padding:10px"><dfx-state data-kind="empty" data-label="加载中..."></dfx-state></div></div>
+                </div>
+
+                <!-- 用例列表 -->
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px">
+                    <div style="font-size:18px;font-weight:600">用例列表</div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                        <input id="pipeline-detail-case-filter" type="text" placeholder="按用例名过滤..." oninput="onPipelineDetailCaseFilterInput(this.value)" oncompositionstart="onPipelineDetailCaseFilterCompositionStart()" oncompositionend="onPipelineDetailCaseFilterCompositionEnd(this.value)" style="padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--surface);color:var(--c);font-size:13px;width:220px">
+                        <select id="pipeline-detail-reason-filter" aria-label="失败原因" onchange="onPipelineDetailReasonFilterChange(this.value)" style="padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--surface);color:var(--c);font-size:13px;max-width:260px">
+                            <option value="">所有失败原因</option>
+                        </select>
+                        <select id="pipeline-detail-date-range" aria-label="日期范围" onchange="onPipelineDetailDateRangeChange(this.value)" style="padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--surface);color:var(--c);font-size:13px">
+                            <option value="all">全部时间</option>
+                            <option value="today">今天</option>
+                            <option value="yesterday">昨天</option>
+                            <option value="7d">最近7天</option>
+                        </select>
+                        <dfx-button onclick="clearPipelineDetailAllFilters()" data-kind="default" data-label="清除"></dfx-button>
+                    </div>
+                </div>
+                <div class="table-container" id="pipeline-detail-case-list">
+                    <div class="empty"><dfx-state data-kind="empty" data-label="加载中..."></dfx-state></div>
+                </div>
+            </div>
+
+            <!-- 问题页面 -->
+            
+
+            <!-- 提交 Issue 独立页面（从 issues 页面右上角按钮跳转） -->
+            
+
+            <!-- 人员页面 -->
+            <div id="page-personnel" class="page-container">
+                <!-- 人员管理已迁到 Vue 组件；外层容器与 id 保留，避免影响其它引用 -->
+                <dfx-personnel-page></dfx-personnel-page>
+            </div>
+
+            <!-- 设置页面 -->
+            
+
+            <!-- 测试计划页面 -->
+            <div id="page-test-plan" class="page-container">
+                <div class="header"><h1>测试计划</h1></div>
+                <div class="tp-toolbar">
+                    <nav class="tp-toolbar-left" aria-label="测试计划视图">
+                        <button class="btn btn-primary tp-tab" id="tp-tab-dfx" data-sheet="dfx" aria-pressed="true" onclick="tpSwitchSheet('dfx')">版本DFX测试计划</button>
+                        <button class="btn tp-tab" id="tp-tab-personal" data-sheet="personal" aria-pressed="false" onclick="tpSwitchSheet('personal')">个人月度计划</button>
+                        <button class="btn tp-tab" id="tp-tab-weekly" data-sheet="weekly" aria-pressed="false" onclick="tpSwitchSheet('weekly')">周计划</button>
+                    </nav>
+                    <div class="tp-toolbar-right">
+                        <dfx-button onclick="tpRefreshCurrentSheet()" data-kind="default" data-label="刷新" data-icon="refresh" title="刷新当前 sheet 数据"></dfx-button>
+                    </div>
+                </div>
+                <div id="test-plan-content"></div>
+            </div>
+
+            <div id="page-settings" class="page-container">
+                <div class="header">
+                    <div>
+                        <h1>系统设置</h1>
+                        <p class="sub">定时任务与系统配置</p>
+                    </div>
+                </div>
+
+                <!-- Tab切换栏 -->
+                <div class="tab-bar">
+                    <button class="tab-btn" data-tab="schedule" onclick="settingsSwitchTab('schedule', true)">定时任务</button>
+                    <button class="tab-btn" data-tab="gitlab" onclick="settingsSwitchTab('gitlab', true)">GitLab Token</button>
+                    <button class="tab-btn" data-tab="crh" onclick="settingsSwitchTab('crh', true)">CRH Token</button>
+                    <button class="tab-btn" data-tab="monitor" onclick="settingsSwitchTab('monitor', true)">监控接入</button>
+                    <button class="tab-btn active" data-tab="ai" onclick="settingsSwitchTab('ai', true)">AI配置</button>
+                </div>
+
+                <!-- 定时任务Tab -->
+                <div class="tab-content" id="settings-tab-schedule">
+                    <div id="settings-schedule-content">
+                        <!-- 动态生成任务配置区域 -->
+                    </div>
+                </div>
+
+                <!-- GitLab Token Tab -->
+                <div class="tab-content" id="settings-tab-gitlab">
+                    <div id="settings-gitlab-content">
+                        <!-- 动态生成GitLab Token配置区域 -->
+                    </div>
+                </div>
+
+                <!-- CRH Token Tab -->
+                <div class="tab-content" id="settings-tab-crh">
+                    <div id="settings-crh-content">
+                        <!-- 动态生成CRH Token配置区域 -->
+                    </div>
+                </div>
+
+                <div class="tab-content" id="settings-tab-monitor">
+                    <section class="monitor-connection-panel" aria-labelledby="settings-monitor-title">
+                        <header class="monitor-connection-header">
+                            <div>
+                                <h2 id="settings-monitor-title">监控数据源与接入地址</h2>
+                                <p>监控看板与告警中心读取 Prometheus 数据源，环境接入与看板跳转使用 ACG console 地址。两项设置适用于所有产品。原采集器运维与诊断沿用部署配置。</p>
+                            </div>
+                            <dfx-button id="settings-monitor-retry" hidden onclick="loadSettingsMonitorConnection()"
+                                data-kind="default" data-icon="refresh" data-label="重新加载"></dfx-button>
+                        </header>
+                        <p id="settings-monitor-status" class="monitor-connection-status" role="status"></p>
+                        <form onsubmit="event.preventDefault(); settingsSaveMonitorConnection()">
+                            <fieldset id="settings-monitor-form" hidden disabled>
+                                <div class="monitor-connection-fields">
+                                    <label>
+                                        <span>数据源地址（Prometheus）</span>
+                                        <input type="url" id="settings-monitor-prometheus" autocomplete="off"
+                                            spellcheck="false" maxlength="2048" aria-describedby="settings-monitor-prometheus-source"
+                                            oninput="settingsMonitorConnectionEdited()">
+                                        <small id="settings-monitor-prometheus-source"></small>
+                                    </label>
+                                    <label>
+                                        <span>监控平台地址（ACG console）</span>
+                                        <input type="url" id="settings-monitor-console" autocomplete="off"
+                                            spellcheck="false" maxlength="2048" aria-describedby="settings-monitor-console-source"
+                                            oninput="settingsMonitorConnectionEdited()">
+                                        <small id="settings-monitor-console-source"></small>
+                                    </label>
+                                </div>
+                                <div class="monitor-connection-fields">
+                                    <label>
+                                        <span>采集目标同步</span>
+                                        <label style="display:flex;align-items:center;gap:6px;color:var(--t)">
+                                            <input type="checkbox" id="settings-monitor-sync-enabled" style="inline-size:auto"
+                                                onchange="settingsMonitorConnectionEdited()">
+                                            从监控平台同步采集目标
+                                        </label>
+                                        <small>开启后，监控平台已接入的环境会自动写成本机 Prometheus 的采集目标。</small>
+                                    </label>
+                                    <label>
+                                        <span>自动同步周期（分钟）</span>
+                                        <input type="number" id="settings-monitor-sync-interval" min="1" max="1440" step="1"
+                                            autocomplete="off" oninput="settingsMonitorConnectionEdited()">
+                                        <small>1~1440 分钟，改动保存后立即生效，不需要重启服务。</small>
+                                    </label>
+                                </div>
+                                <div class="monitor-connection-fields">
+                                    <label>
+                                        <span>参与同步的产品</span>
+                                        <span style="display:flex;flex-wrap:wrap;gap:14px">
+                                            <label style="display:flex;align-items:center;gap:6px;color:var(--t)">
+                                                <input type="checkbox" class="settings-monitor-sync-product" value="acg"
+                                                    style="inline-size:auto" onchange="settingsMonitorConnectionEdited()"> ACG
+                                            </label>
+                                            <label style="display:flex;align-items:center;gap:6px;color:var(--t)">
+                                                <input type="checkbox" class="settings-monitor-sync-product" value="hci"
+                                                    style="inline-size:auto" onchange="settingsMonitorConnectionEdited()"> HCI
+                                            </label>
+                                            <label style="display:flex;align-items:center;gap:6px;color:var(--t)">
+                                                <input type="checkbox" class="settings-monitor-sync-product" value="scp"
+                                                    style="inline-size:auto" onchange="settingsMonitorConnectionEdited()"> SCP
+                                            </label>
+                                        </span>
+                                        <small>只勾选采集器由监控平台安装的产品；HCI/SCP 的采集器仍由本平台安装维护。</small>
+                                    </label>
+                                </div>
+                                <p id="settings-monitor-sync-info" class="monitor-connection-help"></p>
+                                <p class="monitor-connection-help">地址支持 HTTP 或 HTTPS。留空保存可恢复服务端默认配置。</p>
+                                <div class="monitor-connection-actions action-bar">
+                                    <dfx-button onclick="settingsMonitorSyncNow()"
+                                        data-kind="default" data-icon="refresh" data-label="立即同步"></dfx-button>
+                                    <dfx-button onclick="settingsTestMonitorConnection()"
+                                        data-kind="default" data-label="测试当前连接"></dfx-button>
+                                    <dfx-button onclick="settingsSaveMonitorConnection()"
+                                        data-kind="primary" data-label="保存配置"></dfx-button>
+                                </div>
+                            </fieldset>
+                        </form>
+                        <dl class="monitor-connection-results" id="settings-monitor-results" hidden aria-live="polite">
+                            <div>
+                                <dt>Prometheus</dt>
+                                <dd id="settings-monitor-test-prometheus"></dd>
+                            </div>
+                            <div>
+                                <dt>监控平台</dt>
+                                <dd id="settings-monitor-test-console"></dd>
+                            </div>
+                        </dl>
+                    </section>
+                </div>
+
+                <!-- AI配置Tab -->
+                <div class="tab-content active" id="settings-tab-ai">
+                    <div id="settings-ai-content">
+                        <!-- 动态生成AI配置区域 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- AI助手页面 -->
+            <!-- AI 助手：两个标签页共用这一个入口
+                 助手对话存在浏览器 localStorage，CSC-Codex 运行时会话存在工作流 web 云端，
+                 两者数据归属不同，所以用标签区分而不是两个菜单项。 -->
+            <div id="page-ai-assistant" class="page-container">
+                <div class="ai-shell">
+                    <div class="ai-shell-bar">
+                        <div class="ai-tabs" role="tablist">
+                            <button class="ai-tab is-active" data-ai-tab="runtime" role="tab" aria-selected="true"
+                                onclick="aiSwitchTab('runtime')">CSC-Codex运行时会话</button>
+                            <button class="ai-tab" data-ai-tab="assistant" role="tab" aria-selected="false"
+                                onclick="aiSwitchTab('assistant')">助手对话</button>
+                        </div>
+                        <div class="ai-toolbar">
+                            <!-- 助手对话工具栏 -->
+                            <div class="ai-toolbar-group" data-ai-pane="assistant" hidden>
+                                <select id="ai-agent-select" class="btn btn-secondary" style="min-width:140px">
+                                    <option value="">默认助手</option>
+                                </select>
+                                <dfx-button onclick="clearAIConversation()" data-kind="default" data-label="清除对话"></dfx-button>
+                                <dfx-button onclick="refreshAIHistory()" data-kind="default" data-label="刷新" title="刷新历史记录"></dfx-button>
+                            </div>
+                            <!-- 运行时会话工具栏 -->
+                            <div class="ai-toolbar-group" data-ai-pane="runtime">
+                                <select id="aichat-workspace" class="ai-workspace-select" onchange="aichatSwitchWorkspace(this.value)" title="选择工作区（只列你已初始化的）"></select>
+                                <span id="aichat-runtime-status" class="ai-runtime-pill is-idle">未初始化</span>
+                                <span id="aichat-stream-status" class="rt-stream-pill is-off" hidden>未连接</span>
+                                <dfx-button onclick="aichatOpenRetentionModal()" data-kind="default" data-label="⚙ 会话清理" title="按工作区配置会话保留天数"></dfx-button>
+                                <dfx-button onclick="aichatOpenInShenma()" data-kind="default" data-label="在CSC-Codex工作流web打开" title="在 CSC-Codex 工作流 web 打开会话"></dfx-button>
+                                <dfx-button onclick="aichatShowPermissions()" data-kind="default" data-label="审批记录" title="查看当前会话的权限审批记录"></dfx-button>
+                                <dfx-button onclick="aichatLoadSessions()" data-kind="default" data-label="刷新" title="刷新会话列表"></dfx-button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 标签一：助手对话（本地会话） -->
+                    <div class="ai-pane" data-ai-pane="assistant" hidden>
+                        <div class="ai-chat-container">
+                            <div class="ai-chat-messages" id="ai-chat-messages">
+                                <!-- 消息内容动态生成 -->
+                            </div>
+                            <div class="ai-quick-actions" id="ai-quick-actions-container">
+                                <!-- 动态生成 -->
+                            </div>
+                            <div class="ai-chat-footer">
+                                <textarea id="ai-chat-input" placeholder="输入您的问题..." rows="1"></textarea>
+                                <button id="ai-send-btn" class="btn btn-primary">发送</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 标签二：运行时会话（shenma 云端会话） -->
+                    <div class="ai-pane" data-ai-pane="runtime">
+                        <div id="aichat-codex-banner" class="rt-codex-banner" hidden></div>
+                        <div class="rt-layout">
+                            <aside class="rt-sidebar">
+                                <div class="rt-sidebar-head">
+                                    <div class="rt-sidebar-actions">
+                                        <button class="btn btn-primary rt-new-btn" onclick="aichatNewSession()">新建会话</button>
+                                        <button id="aichat-batch-toggle" class="btn btn-secondary rt-batch-toggle"
+                                                onclick="aichatToggleBatchMode()" title="选择多个会话批量删除">批量操作</button>
+                                    </div>
+                                    <div class="rt-session-search">
+                                        <svg class="rt-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                            <circle cx="10.5" cy="10.5" r="6.5"></circle>
+                                            <path d="M15.5 15.5 20 20"></path>
+                                        </svg>
+                                        <input id="aichat-session-search" type="search" autocomplete="off"
+                                               placeholder="搜索会话标题 / ID / 目录"
+                                               oninput="aichatOnSessionSearch(this.value)"
+                                               onkeydown="if(event.key==='Escape'){event.preventDefault();aichatClearSessionSearch();}">
+                                        <button type="button" class="rt-search-clear" title="清空搜索"
+                                                onclick="aichatClearSessionSearch()">×</button>
+                                    </div>
+                                </div>
+                                <!-- 点「批量操作」后每行出现勾选框，先勾选再点「删除所选」。
+                                     父会话勾选会强制带上它的子会话；删父会话连带删子会话，
+                                     删子会话不影响父会话（展开逻辑在后端 batch-delete）。 -->
+                                <div id="aichat-batch-bar" class="rt-batch-bar" hidden>
+                                    <label class="rt-batch-all" title="全选当前列表里的会话">
+                                        <input type="checkbox" id="aichat-batch-all" onchange="aichatToggleSelectAll(this.checked)">
+                                        <span>全选</span>
+                                    </label>
+                                    <span id="aichat-batch-count" class="rt-batch-count">已选 0 项</span>
+                                    <button class="btn btn-danger rt-batch-exec" onclick="aichatBatchDelete()" disabled>删除所选</button>
+                                </div>
+                                <div id="aichat-session-list" class="rt-session-list">
+                                    <!-- 会话项动态生成 -->
+                                </div>
+                            </aside>
+                            <!-- 拖动调整左栏宽度；双击恢复默认。宽度记在 localStorage -->
+                            <div id="rt-resizer" class="rt-resizer" role="separator" aria-orientation="vertical"
+                                 tabindex="0" title="拖动调整左栏宽度，双击恢复默认" aria-label="调整会话列表宽度"></div>
+                            <section class="rt-main">
+                                <div id="aichat-messages" class="rt-messages">
+                                    <p class="rt-placeholder">选择或新建一个会话开始对话</p>
+                                </div>
+                                <div class="rt-footer">
+                                    <textarea id="aichat-input" placeholder="输入消息，Enter 发送" rows="1"></textarea>
+                                    <button id="aichat-send-btn" class="btn btn-primary" onclick="aichatSend()">发送</button>
+                                </div>
+                            </section>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 专项检查：检查项列表和只读详情 -->
+            <div id="page-special-check" class="page-container">
+                <dfx-special-check-page></dfx-special-check-page>
+            </div>
+
+            <div id="page-experience-library" class="page-container">
+                <div class="header">
+                    <div><h1>知识库</h1></div>
+                    <div class="btn-group">
+                        <dfx-button onclick="goBackToPreviousPage()" data-kind="default" data-label="返回" data-icon="back"></dfx-button>
+                        <dfx-button onclick="kbRefresh()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
+                    </div>
+                </div>
+                <div class="kb-tabs" role="group" aria-label="知识库分类">
+                    <button type="button" class="kb-tab active" id="kb-tab-experience"
+                        aria-pressed="true" aria-controls="kb-panel-experience"
+                        onclick="switchKbTab('experience')">运维经验库</button>
+                    <button type="button" class="kb-tab" id="kb-tab-product"
+                        aria-pressed="false" aria-controls="kb-panel-product"
+                        onclick="switchKbTab('product')">产品知识库</button>
+                </div>
+                <section id="kb-panel-experience" aria-labelledby="kb-tab-experience">
+                    <div class="kb-reading">
+                        <aside class="kb-file-panel" aria-label="经验文件">
+                            <div class="kb-panel-top">
+                                <h2>经验文件</h2>
+                                <span id="el-head" class="kb-muted"></span>
+                            </div>
+                            <div class="kb-search-bar">
+                                <input id="el-search-input" type="search" class="filter-input"
+                                    aria-label="搜索经验内容" placeholder="搜索经验内容"
+                                    title="多个词用空格分隔" oninput="onElSearchInput(this.value)">
+                                <button type="button" class="btn btn-secondary" id="el-search-clear"
+                                    style="display:none" onclick="clearElSearch()">清空</button>
+                            </div>
+                            <div id="el-sync-warning"></div>
+                            <div class="kb-file-scroll">
+                                <div id="el-search-results"></div>
+                                <div id="el-file-tree"></div>
+                            </div>
+                        </aside>
+                        <section class="kb-document" aria-labelledby="el-editor-title">
+                            <div class="kb-panel-top">
+                                <h2 id="el-editor-title">经验正文</h2>
+                                <dfx-button onclick="elOpenAiSession()" data-kind="primary" data-label="AI修改经验" data-icon="edit"></dfx-button>
+                            </div>
+                            <div id="el-view" class="ai-message assistant" tabindex="0"
+                                role="region" aria-labelledby="el-editor-title">
+                                <dfx-state data-kind="empty" data-label="选择经验文件查看正文"></dfx-state>
+                            </div>
+                            <div class="kb-reading-hint kb-muted">选中正文可让 AI 修改对应段落。经验条目数量由平台自动同步。</div>
+                        </section>
+                    </div>
+                    <details class="kb-fold">
+                        <summary>经验统计</summary>
+                        <p id="el-stats-note" class="kb-muted"></p>
+                        <div id="el-stats">
+                            <dfx-state data-kind="loading" data-label="加载中..."></dfx-state>
+                        </div>
+                    </details>
+                    <details class="kb-fold">
+                        <summary>提交历史</summary>
+                        <p id="el-commit-more" class="kb-muted">仅展示最近 20 条</p>
+                        <div class="kb-commit-scroll">
+                            <table class="console-list kb-commit-list">
+                                <thead><tr>
+                                    <th scope="col">Commit</th>
+                                    <th scope="col">提交信息</th>
+                                    <th scope="col">作者</th>
+                                    <th scope="col">时间</th>
+                                    <th scope="col">变更文件</th>
+                                </tr></thead>
+                                <tbody id="el-commit-body">
+                                    <tr><td colspan="5"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                </section>
+                <section id="kb-panel-product" style="display:none" aria-labelledby="kb-tab-product">
+                    <dfx-product-library-page style="display:flex;flex-direction:column;flex:1;min-height:0;min-width:0"></dfx-product-library-page>
+                </section>
+            </div>
+            <!-- 模型库（只读） -->
+            <div id="page-model-library" class="page-container">
+                <dfx-model-library-page style="display:flex;flex-direction:column;flex:1;min-height:0;min-width:0"></dfx-model-library-page>
+            </div>
+
+    </div>
+
+
+            <!-- 产品知识卡详情抽屉由 dfx-product-library-page 渲染（Teleport 到 body） -->
+
+    <!-- 选中文本后浮在鼠标旁的「让 AI 修改」按钮 -->
+    <button id="el-sel-float" class="btn btn-primary"
+        style="display:none;position:fixed;z-index:9998;padding:4px 10px;font-size:12px;
+               box-shadow:0 2px 10px rgba(0,0,0,.18)"
+        onclick="elOpenAiSessionForSelection()">✎ 让 AI 修改</button>
+
+    <!-- 会话审批记录弹窗 -->
+    <div class="modal" id="perm-records-modal">
+        <div class="modal-content" style="max-width:720px">
+            <div class="modal-header">
+                <div class="modal-title">权限审批记录</div>
+                <dfx-button onclick="aichatClosePermissions()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body" id="perm-records-body">
+                <div class="sc-empty"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+            </div>
+            <div class="modal-footer">
+                <span class="sub" id="perm-records-hint"></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 配置弹窗 -->
+    <div class="modal" id="config-modal">
+        <div class="modal-content" style="max-width:720px">
+            <div class="modal-header">
+                <div class="modal-title">⚙️ 默认配置</div>
+                <dfx-button onclick="closeConfigModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <!-- 内容由 test-suite.js 的 renderPipelineSyncConfig 动态渲染（同步配置） -->
+            <div class="modal-body" id="pipeline-sync-config-body">
+                <dfx-state data-kind="loading" data-label="加载中..."></dfx-state>
+            </div>
+            <div class="modal-footer">
+                <dfx-button onclick="closeConfigModal()" data-kind="default" data-label="取消"></dfx-button>
+                <dfx-button onclick="saveConfig()" data-kind="primary" data-label="保存"></dfx-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 详情弹窗 -->
+    <div class="modal" id="detail-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title" id="detail-modal-title">构建详情</div>
+                <dfx-button onclick="closeDetailModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body" id="detail-modal-body">
+                <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 分类弹窗（CRH 对齐） -->
+    <div class="modal" id="classify-modal">
+        <div class="modal-content" style="max-width:560px">
+            <div class="modal-header">
+                <div class="modal-title">用例标记分类</div>
+                <dfx-button onclick="closeClassifyModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body" id="classify-modal-body">
+                <!-- 由 JS 动态生成 -->
+            </div>
+            <div class="modal-footer">
+                <dfx-button onclick="closeClassifyModal()" data-kind="default" data-label="取消"></dfx-button>
+                <dfx-button onclick="saveClassify()" data-kind="primary" data-label="保存"></dfx-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 批量分类弹窗（按 failure_reason 批量标注） -->
+    <div class="modal" id="batch-classify-modal">
+        <div class="modal-content" style="max-width:600px">
+            <div class="modal-header">
+                <div class="modal-title">📝 批量分类（按失败原因）</div>
+                <dfx-button onclick="closeBatchClassifyModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body" id="batch-classify-modal-body">
+                <!-- 由 JS 动态生成 -->
+            </div>
+            <div class="modal-footer" id="batch-classify-modal-footer">
+                <dfx-button onclick="closeBatchClassifyModal()" data-kind="default" data-label="取消"></dfx-button>
+                <dfx-button onclick="submitBatchClassify()" data-kind="primary" data-label="提交"></dfx-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Issue弹窗 -->
+    <div class="modal" id="issue-modal">
+        <div class="modal-content" style="max-width:700px">
+            <div class="modal-header">
+                <div class="modal-title">🔗 创建 GitLab Issue</div>
+                <dfx-button onclick="closeIssueModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="issue-failure-id">
+                <input type="hidden" id="issue-source-type" value="failure">
+                <div style="display:flex;flex-direction:column;gap:16px">
+                    <div style="display:flex;gap:16px">
+                        <div style="flex:1">
+                            <span class="filter-label">GitLab 地址</span>
+                            <input class="filter-input" id="issue-base-url" style="width:100%;margin-top:4px" placeholder="http://code.sangfor.org">
+                        </div>
+                        <div style="flex:1">
+                            <span class="filter-label">项目</span>
+                            <input class="filter-input" id="issue-project" style="width:100%;margin-top:4px" placeholder="00000/test">
+                        </div>
+                    </div>
+                    <div>
+                        <span class="filter-label">标题</span>
+                        <input class="filter-input" id="issue-title" style="width:100%;margin-top:4px">
+                    </div>
+                    <div style="display:flex;gap:16px;align-items:center">
+                        <div style="flex:1">
+                            <span class="filter-label">指派人</span>
+                            <input class="filter-input" id="issue-assignee" style="width:100%;margin-top:4px" placeholder="用户名">
+                        </div>
+                        <div style="flex:1">
+                            <span class="filter-label">标签</span>
+                            <input class="filter-input" id="issue-labels" style="width:100%;margin-top:4px" placeholder="bug,test">
+                        </div>
+                        <div style="display:flex;align-items:center;padding-top:20px">
+                            <input type="checkbox" id="issue-notify-assignee" checked style="width:18px;height:18px;cursor:pointer">
+                            <label for="issue-notify-assignee" style="margin-left:8px;cursor:pointer;white-space:nowrap">通知处理人</label>
+                        </div>
+                    </div>
+                    <div>
+                        <span class="filter-label">描述</span>
+                        <textarea id="issue-description" style="width:100%;margin-top:4px;padding:12px;background:var(--surface-2);border:1px solid var(--bd);border-radius:8px;color:var(--t);min-height:200px;resize:vertical;font-family:monospace;font-size:13px"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <dfx-button onclick="closeIssueModal()" data-kind="default" data-label="取消"></dfx-button>
+                <button class="btn btn-primary" id="issue-submit-btn" onclick="submitIssue()">创建</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI Issue 提交弹窗 -->
+    <div class="modal" id="testclaw-issue-modal">
+        <div class="modal-content" style="max-width:700px;overflow:visible">
+            <div class="modal-header">
+                <div class="modal-title">提交Issue</div>
+                <dfx-button onclick="closeTestclawIssueModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="tc-issue-result-id">
+                <input type="hidden" id="tc-issue-anomaly-id">
+                <input type="hidden" id="tc-issue-raw-data">
+                <div style="display:flex;flex-direction:column;gap:14px">
+
+                    <!-- GitLab 地址 + Token -->
+                    <div style="display:flex;gap:16px;padding:12px;background:rgba(88,166,255,0.05);border:1px solid var(--bd);border-radius:8px">
+                        <div style="flex:2">
+                            <span class="filter-label">GitLab 地址</span>
+                            <input class="filter-input" id="tc-issue-gitlab-url" style="width:100%;margin-top:4px" placeholder="http://code.sangfor.org">
+                        </div>
+                        <div style="flex:1;position:relative">
+                            <span class="filter-label">访问令牌</span>
+                            <input class="filter-input" type="password" id="tc-issue-gitlab-token" style="width:100%;margin-top:4px;padding-right:36px" placeholder="粘贴访问令牌">
+                            <button type="button" onclick="toggleTcPassword('tc-issue-gitlab-token', this)" style="position:absolute;right:10px;bottom:8px;background:none;border:none;color:var(--t2);cursor:pointer;font-size:14px;padding:0;line-height:1" aria-label="显示或隐藏凭据"><svg class="console-line-icon" width="14" height="14" aria-hidden="true" focusable="false"><use href="common/nav-icons.svg#eye"></use></svg></button>
+                        </div>
+                    </div>
+
+                    <!-- GitLab 项目 -->
+                    <div style="padding:12px;background:rgba(88,166,255,0.05);border:1px solid var(--bd);border-radius:8px">
+                        <span class="filter-label">Issue项目地址</span>
+                        <input class="filter-input" id="tc-issue-gitlab-project" style="width:100%;margin-top:4px" placeholder="http://mq.code.sangfor.org/00000/dfx-issues">
+                    </div>
+
+                    <!-- 环境IP + 前台用户 + 前台密码 -->
+                    <div style="display:flex;gap:16px;padding:12px;background:rgba(88,166,255,0.05);border:1px solid var(--bd);border-radius:8px">
+                        <div style="flex:1">
+                            <span class="filter-label">环境IP</span>
+                            <input class="filter-input" id="tc-issue-env-ip" style="width:100%;margin-top:4px" readonly>
+                        </div>
+                        <div style="flex:1">
+                            <span class="filter-label">前台用户</span>
+                            <input class="filter-input" id="tc-issue-frontend-user" style="width:100%;margin-top:4px">
+                        </div>
+                        <div style="flex:1;position:relative">
+                            <span class="filter-label">前台密码</span>
+                            <input class="filter-input" type="password" id="tc-issue-frontend-pass" style="width:100%;margin-top:4px;padding-right:36px">
+                            <button type="button" onclick="toggleTcPassword('tc-issue-frontend-pass', this)" style="position:absolute;right:10px;bottom:8px;background:none;border:none;color:var(--t2);cursor:pointer;font-size:14px;padding:0;line-height:1" aria-label="显示或隐藏凭据"><svg class="console-line-icon" width="14" height="14" aria-hidden="true" focusable="false"><use href="common/nav-icons.svg#eye"></use></svg></button>
+                        </div>
+                    </div>
+
+                    <!-- 后台用户 + 后台密码 + SSH端口 -->
+                    <div style="display:flex;gap:16px;padding:12px;background:rgba(88,166,255,0.05);border:1px solid var(--bd);border-radius:8px">
+                        <div style="flex:1">
+                            <span class="filter-label">后台用户</span>
+                            <input class="filter-input" id="tc-issue-ssh-user" style="width:100%;margin-top:4px">
+                        </div>
+                        <div style="flex:1;position:relative">
+                            <span class="filter-label">后台密码</span>
+                            <input class="filter-input" type="password" id="tc-issue-ssh-pass" style="width:100%;margin-top:4px;padding-right:36px">
+                            <button type="button" onclick="toggleTcPassword('tc-issue-ssh-pass', this)" style="position:absolute;right:10px;bottom:8px;background:none;border:none;color:var(--t2);cursor:pointer;font-size:14px;padding:0;line-height:1" aria-label="显示或隐藏凭据"><svg class="console-line-icon" width="14" height="14" aria-hidden="true" focusable="false"><use href="common/nav-icons.svg#eye"></use></svg></button>
+                        </div>
+                        <div style="flex:1">
+                            <span class="filter-label">SSH端口</span>
+                            <input class="filter-input" id="tc-issue-ssh-port" style="width:100%;margin-top:4px" value="22">
+                        </div>
+                    </div>
+
+                    <!-- 描述 -->
+                    <div style="padding:12px;background:rgba(88,166,255,0.05);border:1px solid var(--bd);border-radius:8px">
+                        <span class="filter-label">描述</span>
+                        <textarea id="tc-issue-desc" style="width:100%;margin-top:4px;padding:12px;background:var(--surface-2);border:1px solid var(--bd);border-radius:8px;color:var(--t);min-height:120px;resize:vertical;font-family:monospace;font-size:13px" placeholder="请描述运维问题..."></textarea>
+                    </div>
+
+                </div>
+            </div>
+            <div class="modal-footer">
+                <dfx-button onclick="closeTestclawIssueModal()" data-kind="default" data-label="取消"></dfx-button>
+                <button class="btn btn-primary" id="tc-issue-submit-btn" onclick="submitTestclawIssue()">提交</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI 消息确认弹窗 -->
+    <div class="modal" id="testclaw-issue-confirm-modal">
+        <div class="modal-content" style="max-width:700px;overflow:visible">
+            <div class="modal-header">
+                <div class="modal-title">提交Issue消息确认</div>
+                <dfx-button onclick="closeTcIssueConfirm()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body">
+                <p style="color:var(--t);font-size:13px;margin-bottom:10px">请确认以下消息内容（可直接编辑）：</p>
+                <textarea id="tc-issue-confirm-text"
+                    style="width:100%;height:320px;padding:12px;background:var(--surface-3);border:1px solid var(--bd);border-radius:8px;color:var(--t);font-family:monospace;font-size:13px;resize:vertical;line-height:1.6"></textarea>
+                <div style="margin-top:10px;display:flex;align-items:center;gap:8px">
+                    <label for="tc-issue-agent-select" style="color:var(--t2);font-size:13px;min-width:90px;cursor:pointer">调用 AI 工具</label>
+                    <select id="tc-issue-agent-select" style="padding:6px 10px;background:var(--surface-3);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:13px;cursor:pointer">
+                        <option value="csc_assistant" selected>CSC助手</option>
+                        <option value="reliability_helper">运维助手</option>
+                        <option value="platform_builtin">平台内置助手</option>
+                    </select>
+                </div>
+                <div style="margin-top:10px;display:flex;align-items:center;gap:8px">
+                    <input type="checkbox" id="tc-issue-goto-ai" style="width:16px;height:16px;cursor:pointer">
+                    <label for="tc-issue-goto-ai" style="color:var(--t2);font-size:13px;cursor:pointer">跳转到AI运维助手对话界面</label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <dfx-button onclick="closeTcIssueConfirm()" data-kind="default" data-label="取消"></dfx-button>
+                <button class="btn btn-primary" id="tc-issue-confirm-btn" onclick="confirmTcIssueSend()">确认</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- GitLab Token弹窗 -->
+    <div class="modal" id="token-modal">
+        <div class="modal-content" style="max-width:400px">
+            <div class="modal-header">
+                <div class="modal-title">🔑 配置GitLab令牌</div>
+                <dfx-button onclick="closeTokenModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body">
+                <p style="color:var(--t);font-size:14px;margin-bottom:16px">需要配置 <strong id="token-domain"></strong> 的访问令牌才能创建Issue</p>
+                <input type="hidden" id="token-url">
+                <div class="filter-group">
+                    <span class="filter-label">访问令牌</span>
+                    <input type="password" class="filter-input" id="token-input" style="width:100%;margin-top:4px" placeholder="粘贴您的令牌">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <dfx-button onclick="closeTokenModal()" data-kind="default" data-label="取消"></dfx-button>
+                <dfx-button onclick="saveToken()" data-kind="primary" data-label="保存"></dfx-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 详情页详情弹窗 -->
+    <div class="modal" id="detail-info-modal">
+        <div class="mb">
+            <div class="mh">
+                <h2 id="detail-info-modal-title">详情</h2>
+                <dfx-button onclick="closeDetailInfoModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="mb2" id="detail-info-modal-content"></div>
+            <div class="mf">
+                <button class="btn btn-primary" id="detail-info-modal-action" style="display:none">创建问题</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- GitLab Token输入弹窗 (详情页) -->
+    <div class="modal" id="gitlab-token-modal">
+        <div class="mb" style="max-width:450px">
+            <div class="mh">
+                <h2>配置GitLab Token</h2>
+                <dfx-button onclick="closeGitLabTokenModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="mb2">
+                <p style="color:var(--t2);margin-bottom:16px;font-size:13px">访问GitLab Issue需要配置访问令牌</p>
+                <div class="detail-grid">
+                    <div class="detail-item full">
+                        <label>GitLab Token</label>
+                        <input type="password" id="gitlab-token-input" class="filter-bar input" style="width:100%" placeholder="粘贴您的访问令牌">
+                    </div>
+                </div>
+            </div>
+            <div class="mf">
+                <dfx-button onclick="closeGitLabTokenModal()" data-kind="default" data-label="取消"></dfx-button>
+                <dfx-button onclick="saveGitLabTokenAndReload()" data-kind="primary" data-label="保存并加载"></dfx-button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- 进程模板管理弹窗 -->
+    <div class="modal" id="template-modal">
+        <div class="mb" style="max-width:1000px;width:95%">
+            <div class="mh">
+                <h2>进程模板管理</h2>
+                <dfx-button onclick="closeTemplateModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div id="template-modal-content" style="max-height:70vh;overflow-y:auto"></div>
+        </div>
+    </div>
+
+    <!-- 资源泄露排除进程配置弹窗 -->
+    <div class="modal" id="leak-exclude-modal">
+        <div class="mb" style="max-width:560px;width:95%">
+            <div class="mh">
+                <h2>排除进程配置</h2>
+                <dfx-button onclick="closeLeakExcludeModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div style="padding:16px 20px">
+                <div style="margin-bottom:4px;display:flex;gap:8px;align-items:center">
+                    <div style="position:relative;flex:1">
+                        <input type="text" id="leak-exclude-pattern" placeholder="输入进程名或从下拉选择" style="width:100%;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box">
+                        <div id="leak-exclude-suggest" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface-solid);border:1px solid var(--bd);border-top:none;border-radius:0 0 6px 6px;max-height:240px;overflow-y:auto;z-index:10;box-shadow:0 4px 12px var(--shadow)"></div>
+                    </div>
+                    <input type="text" id="leak-exclude-reason" placeholder="原因（可选）" style="flex:1;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px">
+                    <dfx-button onclick="addLeakExclude()" data-kind="primary" data-label="添加排除"></dfx-button>
+                </div>
+                <div id="leak-exclude-list" style="max-height:50vh;overflow-y:auto"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 已知泄露标注弹窗（is_known=1，保留显示并打标签用于人工对比） -->
+    <div class="modal" id="leak-known-modal">
+        <div class="mb" style="max-width:640px;width:95%">
+            <div class="mh">
+                <h2>已知泄露标注</h2>
+                <dfx-button onclick="closeLeakKnownModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div style="padding:16px 20px">
+                <div style="margin-bottom:10px;padding:8px 10px;background:rgba(14,165,233,0.06);border:1px solid rgba(14,165,233,0.25);border-radius:6px;font-size:12px;color:var(--t2)">
+                    「已知」标签的进程仍会出现在泄露列表里，仅打徽章用于人工对比，不会被剔除。原因和 TD 号会以 tooltip 形式展示。
+                </div>
+                <div style="margin-bottom:4px;display:flex;gap:8px;align-items:center">
+                    <div style="position:relative;flex:1.4">
+                        <input type="text" id="leak-known-pattern" placeholder="输入进程名或从下拉选择" style="width:100%;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box">
+                        <div id="leak-known-suggest" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface-solid);border:1px solid var(--bd);border-top:none;border-radius:0 0 6px 6px;max-height:240px;overflow-y:auto;z-index:10;box-shadow:0 4px 12px var(--shadow)"></div>
+                    </div>
+                    <input type="text" id="leak-known-reason" placeholder="原因（如：业务常驻内存）" style="flex:1.6;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px">
+                    <input type="text" id="leak-known-tdid" placeholder="TD号" style="width:90px;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;font-family:monospace">
+                    <dfx-button onclick="addLeakKnown()" data-kind="primary" data-label="添加标注"></dfx-button>
+                </div>
+                <div id="leak-known-list" style="max-height:50vh;overflow-y:auto"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 已知泄露单条标注小弹窗（从「泄露实例」弹窗某行点「标注为已知」唤起） -->
+    <div class="modal" id="leak-known-edit-modal">
+        <div class="mb" style="max-width:420px;width:95%">
+            <div class="mh">
+                <h2>标注为已知泄露</h2>
+                <dfx-button onclick="closeLeakKnownEditModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div style="padding:16px 20px">
+                <div style="font-family:monospace;font-size:13px;color:var(--c);margin-bottom:10px;padding:6px 10px;background:var(--bg2);border-radius:6px;border:1px solid var(--bd)" id="leak-known-edit-pattern-display"></div>
+                <input type="hidden" id="leak-known-edit-pattern">
+                <div style="margin-bottom:8px">
+                    <label style="display:block;font-size:12px;color:var(--t2);margin-bottom:4px">原因</label>
+                    <input type="text" id="leak-known-edit-reason" placeholder="如：业务常驻内存、缓存设计如此" style="width:100%;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box">
+                </div>
+                <div style="margin-bottom:12px">
+                    <label style="display:block;font-size:12px;color:var(--t2);margin-bottom:4px">TD号</label>
+                    <input type="text" id="leak-known-edit-tdid" placeholder="TD12345" style="width:100%;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;font-family:monospace;box-sizing:border-box">
+                </div>
+                <div style="display:flex;gap:8px;justify-content:flex-end">
+                    <dfx-button onclick="closeLeakKnownEditModal()" data-kind="default" data-label="取消"></dfx-button>
+                    <dfx-button onclick="submitLeakKnownEdit()" data-kind="primary" data-label="保存"></dfx-button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 资源泄露实例弹窗 -->
+    <div class="modal" id="leak-instances-modal">
+        <div class="mb" style="max-width:1100px;width:95%">
+            <div class="mh">
+                <h2 id="leak-modal-title">进程实例</h2>
+                <dfx-button onclick="closeLeakInstancesModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div id="leak-modal-content" style="max-height:70vh;overflow-y:auto"></div>
+        </div>
+    </div>
+
+    <!-- ACG SSH 接入 / 编辑弹窗 -->
+            <dialog id="acg-onboard-dialog" class="env-import-dialog acg-onboard-dialog" aria-labelledby="acg-onboard-title" oncancel="event.preventDefault(); closeAcgOnboardModal()">
+                <header class="env-import-header">
+                    <div>
+                        <h2 id="acg-onboard-title">SSH 接入 ACG 环境</h2>
+                        <p id="acg-onboard-subtitle">通过 SSH 采集环境信息，接入后自动探活。</p>
+                    </div>
+                    <dfx-button onclick="closeAcgOnboardModal()" data-label="关闭"></dfx-button>
+                </header>
+                <div class="env-import-body">
+                    <form id="acg-onboard-form" class="acg-form" onsubmit="event.preventDefault(); submitAcgOnboard()">
+                        <input type="hidden" id="acg-form-mode" value="create">
+                        <input type="hidden" id="acg-form-env-key" value="">
+                        <label><span style="white-space:nowrap">集群 IP <span class="acg-required">*</span></span>
+                            <input id="acg-cluster-ip" class="filter-input" type="text" required placeholder="例如 10.84.48.100" autocomplete="off">
+                        </label>
+                        <label>环境标识
+                            <input id="acg-env-key" class="filter-input" type="text" placeholder="留空自动生成，如 acg-10-84-48-100" autocomplete="off">
+                        </label>
+                        <label>环境类型
+                            <select id="acg-env-type" class="filter-input">
+                                <option value="CLUSTER">集群</option>
+                                <option value="SINGLE">单节点</option>
+                            </select>
+                        </label>
+                        <label>SSH 端口
+                            <input id="acg-ssh-port" class="filter-input" type="number" min="1" max="65535" value="22">
+                        </label>
+                        <label>SSH 用户
+                            <input id="acg-ssh-user" class="filter-input" type="text" value="root" autocomplete="off">
+                        </label>
+                        <label><span style="white-space:nowrap">SSH 密码 <span class="acg-required">*</span></span>
+                            <input id="acg-collect-password" class="filter-input" type="text" required autocomplete="off">
+                        </label>
+                        <label>XASSOS 账号
+                            <input id="acg-username" class="filter-input" type="text" value="admin" autocomplete="off">
+                        </label>
+                        <label><span style="white-space:nowrap">XASSOS 密码 <span class="acg-required">*</span></span>
+                            <input id="acg-password" class="filter-input" type="text" required autocomplete="off">
+                        </label>
+                        <label>前端密码
+                            <input id="acg-front-password" class="filter-input" type="text"
+                                placeholder="默认 Admin@123" autocomplete="off">
+                        </label>
+                        <label>产品版本
+                            <input id="acg-product-version" class="filter-input" type="text" placeholder="留空由探活自动读取" autocomplete="off">
+                        </label>
+                        <label>类型
+                            <select id="acg-env-category" class="filter-input">
+                                <option value="">不设置</option>
+                                <option value="性能">性能</option>
+                                <option value="稳定性">稳定性</option>
+                                <option value="可靠性">可靠性</option>
+                                <option value="其他">其他</option>
+                            </select>
+                        </label>
+                        <label>用途
+                            <input id="acg-env-usage" class="filter-input" type="text" placeholder="例如 稳定性测试" autocomplete="off">
+                        </label>
+                        <label>使用人
+                            <input id="acg-env-user" class="filter-input" type="text" autocomplete="off">
+                        </label>
+                        <label>维护人
+                            <input id="acg-maintainer" class="filter-input" type="text" autocomplete="off">
+                        </label>
+                        <label>日志服务器 IP
+                            <input id="acg-log-server-ip" class="filter-input" type="text" autocomplete="off">
+                        </label>
+                    </form>
+                    <div id="acg-onboard-result" class="env-import-result" role="status" aria-live="polite"></div>
+                </div>
+                <footer class="env-import-footer">
+                    <span id="acg-onboard-hint">接入后将校验 SSH 凭据并采集架构、版本与节点信息。</span>
+                    <div class="btn-group">
+                        <dfx-button onclick="closeAcgOnboardModal()" data-label="取消"></dfx-button>
+                        <button type="submit" form="acg-onboard-form" id="acg-onboard-submit" class="btn btn-primary">接入并探活</button>
+                    </div>
+                </footer>
+            </dialog>
+
+            <!-- 导入环境弹窗 -->
+    <dialog id="import-modal" class="env-import-dialog" aria-labelledby="env-import-title" oncancel="event.preventDefault(); closeImportModal()">
+        <header class="env-import-header">
+            <div>
+                <h2 id="env-import-title">从环境管理平台导入</h2>
+                <p>选择环境，或为集群指定要导入的节点。</p>
+            </div>
+            <dfx-button onclick="closeImportModal()" data-label="关闭"></dfx-button>
+        </header>
+        <div class="env-import-body">
+            <form class="env-import-filters" onsubmit="event.preventDefault(); loadImportClusters()">
+                <label>环境<input id="import-filter-ip" class="filter-input" type="search" placeholder="搜索 IP 或名称"></label>
+                <label>使用人<input id="import-filter-user" class="filter-input" type="search" placeholder="搜索使用人"></label>
+                <label>导入状态
+                    <select id="import-filter-imported" class="filter-input">
+                        <option value="">全部</option>
+                        <option value="no">未导入</option>
+                        <option value="yes">已导入</option>
+                    </select>
+                </label>
+                <button type="submit" class="btn btn-secondary">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                    查询
+                </button>
+                <details class="env-import-advanced">
+                    <summary>更多筛选</summary>
+                    <div class="env-import-filters">
+                        <label>归属组
+                            <select id="import-filter-group" class="filter-input">
+                                <option value="">全部</option>
+                                <option value="稳定性">稳定性</option>
+                                <option value="性能">性能</option>
+                                <option value="可靠性">可靠性</option>
+                                <option value="大集群">大集群</option>
+                                <option value="兼容性">兼容性</option>
+                                <option value="计算&amp;平台">计算&amp;平台</option>
+                                <option value="自动化">自动化</option>
+                            </select>
+                        </label>
+                        <label>用途<input id="import-filter-purpose" class="filter-input" type="search" placeholder="搜索用途"></label>
+                        <label>状态
+                            <select id="import-filter-status" class="filter-input">
+                                <option value="">全部</option>
+                                <option value="idle">空闲</option>
+                                <option value="busy">使用中</option>
+                                <option value="warning">异常</option>
+                            </select>
+                        </label>
+                    </div>
+                </details>
+            </form>
+            <div id="import-count" class="env-import-count" aria-live="polite"></div>
+            <div id="import-result" class="env-import-result" role="status" aria-live="polite"></div>
+            <div id="import-table-container"></div>
+        </div>
+        <footer class="env-import-footer">
+            <span id="import-selected-count" aria-live="polite">已选 0 个环境</span>
+            <div class="btn-group">
+                <dfx-button onclick="closeImportModal()" data-label="取消"></dfx-button>
+                <button type="button" id="import-remove-selected" class="btn btn-danger" onclick="removeSelected()" disabled>移除选中</button>
+                <button type="button" id="import-submit-selected" class="btn btn-primary" onclick="importSelected()" disabled>导入选中</button>
+            </div>
+        </footer>
+    </dialog>
+    <dialog id="import-nodes-dialog" class="env-import-dialog env-import-nodes-dialog" aria-labelledby="import-nodes-title" onclose="closeImportNodes()">
+        <header class="env-import-header">
+            <div>
+                <h2 id="import-nodes-title">选择导入节点</h2>
+                <p id="import-nodes-environment"></p>
+            </div>
+            <dfx-button onclick="document.getElementById('import-nodes-dialog').close()" data-label="关闭"></dfx-button>
+        </header>
+        <div id="import-nodes-list" class="env-import-body"></div>
+        <footer class="env-import-footer">
+            <span id="import-nodes-selection-count" aria-live="polite"></span>
+            <div class="btn-group">
+                <dfx-button onclick="document.getElementById('import-nodes-dialog').close()" data-label="取消"></dfx-button>
+                <button type="button" id="import-save-nodes" class="btn btn-primary" onclick="saveImportNodes()" disabled>确认节点</button>
+            </div>
+        </footer>
+    </dialog>
+
+    <!-- 巡检历史弹窗 -->
+    
+
+    <!-- 定时配置弹窗 -->
+    <div class="modal" id="collect-modal">
+        <div class="mb">
+            <div class="mh">
+                <h2><span class="icon">⚙️</span>环境配置</h2>
+                <dfx-button onclick="closeCollectModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="mb2">
+                <div style="padding:12px;background:var(--surface-2);border-radius:8px;margin-bottom:16px">
+                    <span style="color:var(--t2);font-size:13px">说明: 启用日志采集后，系统将在每天凌晨2点自动采集前一天日志。启用自动巡检后，系统将自动巡检该环境前一天的执行情况。密码从hardware_db自动获取。</span>
+                </div>
+                <div id="collect-config-container"></div>
+            </div>
+            <div class="mf">
+                <span style="color:var(--t2);font-size:12px">密码自动从hardware_db获取，无需手动配置</span>
+                <div>
+                    <dfx-button onclick="closeCollectModal()" data-kind="default" data-label="取消"></dfx-button>
+                    <dfx-button onclick="saveCollectConfig()" data-kind="primary" data-label="保存配置"></dfx-button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 采集记录列表弹窗 -->
+    <div class="modal" id="collect-logs-list-modal">
+        <div class="mb" style="max-width:1300px">
+            <div class="mh">
+                <h2>采集记录列表</h2>
+                <dfx-button onclick="closeCollectLogsListModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="mb2">
+                <details style="margin-bottom:16px">
+                    <summary class="btn btn-secondary" style="display:list-item;width:fit-content;cursor:pointer">启动日志采集</summary>
+                    <div style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:12px">
+                        <label style="display:grid;gap:4px">环境IP
+                            <input type="text" id="ops-collect-env-ip" list="ops-collect-environments" placeholder="选择或输入IP" class="filter-input" autocomplete="off">
+                        </label>
+                        <datalist id="ops-collect-environments"></datalist>
+                        <label style="display:grid;gap:4px">开始时间
+                            <input type="datetime-local" id="ops-collect-start-date" class="filter-input">
+                        </label>
+                        <label style="display:grid;gap:4px">结束时间
+                            <input type="datetime-local" id="ops-collect-end-date" class="filter-input">
+                        </label>
+                        <button type="button" class="btn btn-primary" onclick="triggerOpsCollect()" id="ops-collect-btn">采集日志</button>
+                    </div>
+                </details>
+                <div style="padding:12px;background:var(--surface-2);border-radius:8px;margin-bottom:16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+                    <div style="display:flex;align-items:center;gap:8px">
+                        <span style="color:var(--t2);font-size:13px">环境IP:</span>
+                        <input type="text" id="collect-logs-filter-ip" placeholder="输入环境IP筛选" style="padding:6px 10px;background:var(--surface-3);border:1px solid var(--bd);border-radius:6px;color:var(--t);width:160px" onkeydown="if(event.key==='Enter')searchCollectLogsList()">
+                    </div>
+                    <dfx-button onclick="searchCollectLogsList()" data-kind="primary" data-label="搜索" data-icon="search"></dfx-button>
+                    <dfx-button onclick="resetCollectLogsListFilter()" data-kind="default" data-label="重置"></dfx-button>
+                    <span style="color:var(--t2);font-size:12px;margin-left:auto" id="collect-logs-list-count">共 0 条记录</span>
+                </div>
+                <div id="collect-logs-list-body" style="padding:0">
+                    <div style="text-align:center;padding:40px;color:var(--t2)"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                </div>
+            </div>
+            <div class="mf">
+                <div class="pagination" id="collect-logs-list-pagination"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 采集记录详情弹窗 -->
+    <div class="modal" id="collect-log-detail-modal">
+        <div class="mb" style="max-width:700px">
+            <div class="mh">
+                <h2>采集记录详情</h2>
+                <dfx-button onclick="closeCollectLogDetailModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="mb2" id="collect-log-detail-content" style="max-height:70vh;overflow-y:auto">
+                <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 已采集日志弹窗 -->
+    <div class="modal" id="collected-logs-modal">
+        <div class="mb">
+            <div class="mh">
+                <h2>已采集日志列表</h2>
+                <dfx-button onclick="closeCollectedLogsModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="mb2">
+                <div id="collected-logs-header" style="padding:12px;background:var(--surface-2);border-radius:8px;margin-bottom:16px">
+                    <span style="color:var(--c)">环境IP: </span><span id="collected-logs-env-ip">-</span>
+                </div>
+                <table class="import-table">
+                    <thead>
+                        <tr>
+                            <th>采集范围</th>
+                            <th>采集时间</th>
+                            <th>采集专项</th>
+                            <th>Core文件</th>
+                            <th>进度</th>
+                            <th>状态</th>
+                            <th style="width:80px">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td colspan="7" class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></td></tr>
+                    </tbody>
+                </table>
+                <div id="collected-logs-container"></div>
+            </div>
+            <div class="mf">
+                <span style="color:var(--t2);font-size:12px" id="collected-logs-count">共 0 条记录</span>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- 巡检项详情弹窗 -->
+    <div class="modal" id="item-detail-modal">
+        <div class="modal-content" style="max-width:1200px">
+            <div class="modal-header">
+                <div class="modal-title" id="item-detail-title">巡检项详情</div>
+                <button class="btn btn-secondary" id="item-detail-close" aria-label="关闭"><svg class="console-line-icon" width="14" height="14" aria-hidden="true" focusable="false"><use href="common/nav-icons.svg#x"></use></svg></button>
+            </div>
+            <div class="modal-body" id="item-detail-content">
+                <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="item-detail-overlay" style="position:absolute;inset:0;background:transparent;border:none;cursor:default;display:none"></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 报告列表弹窗 -->
+    
+
+
+
+    <!-- 批量操作弹窗 -->
+    <div class="modal" id="batch-ops-modal">
+        <div class="modal-content" style="max-width:1100px">
+            <div class="modal-header">
+                <div class="modal-title">⚡ 批量操作</div>
+                <button onclick="closeBatchOpsModal()" style="background:none;border:none;color:var(--t2);font-size:20px;cursor:pointer" aria-label="关闭"><svg class="console-line-icon" width="14" height="14" aria-hidden="true" focusable="false"><use href="common/nav-icons.svg#x"></use></svg></button>
+            </div>
+            <div class="modal-body">
+                <!-- 标签切换 -->
+                <div style="display:flex;gap:8px;margin-bottom:16px">
+                    <button class="btn btn-primary" id="bo-tab-execute" onclick="boSwitchTab('execute')">执行命令</button>
+                    <button class="btn btn-secondary" id="bo-tab-upload" onclick="boSwitchTab('upload')">上传脚本</button>
+                    <button class="btn btn-secondary" id="bo-tab-mysql" onclick="boSwitchTab('mysql')">mysql 进程监控</button>
+                </div>
+
+                <!-- 执行命令 -->
+                <div id="bo-execute-panel">
+                    <div style="margin-bottom:12px">
+                        <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
+                            <span style="color:var(--t2);font-size:13px">目标环境（默认主控）:</span>
+                            <dfx-button onclick="boSelectAll()" data-kind="default" data-label="全选"></dfx-button>
+                            <dfx-button onclick="boDeselectAll()" data-kind="default" data-label="取消"></dfx-button>
+                            <dfx-button onclick="boSelectMonitored('select')" data-kind="default" data-label="已启用监控"></dfx-button>
+                            <select id="bo-exec-target" onchange="boSetExecTarget('select')" style="padding:4px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px">
+                                <option value="controller">主控</option>
+                                <option value="all_nodes">所有节点</option>
+                                <option value="mysql_master">mysql-master</option>
+                            </select>
+                            <select id="bo-env-filter" style="padding:4px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px" onchange="boFilterChange()">
+                                <option value="">全部</option>
+                                <option value="hci">HCI</option>
+                                <option value="scp">SCP</option>
+                            </select>
+                            <select id="bo-env-version-filter" style="padding:4px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px" onchange="boFilterChange()">
+                                <option value="">全部版本</option>
+                            </select>
+                            <select id="bo-env-type-filter" style="padding:4px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px" onchange="boFilterChange()">
+                                <option value="">全部类型</option>
+                            </select>
+                            <span id="bo-env-count" style="color:var(--t2);font-size:12px"></span>
+                        </div>
+                        <div id="bo-env-list" style="display:flex;flex-wrap:wrap;gap:6px;max-height:100px;overflow-y:auto;padding:8px;background:var(--surface-3);border-radius:6px;border:1px solid var(--bd)">
+                            <div style="color:var(--t2);font-size:12px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+                            <div style="color:var(--t2);font-size:12px">命令内容 (bash):</div>
+                            <button class="btn btn-secondary" style="padding:4px 10px;font-size:12px;margin-left:auto" onclick="boScpUpgrade()">⬆ SCP升级</button>
+                            <button class="btn btn-secondary" style="padding:4px 10px;font-size:12px" onclick="boVmClean()">残留虚拟机清理</button>
+                        </div>
+                        <textarea id="bo-command" rows="5" style="width:100%;background:var(--surface-3);border:1px solid var(--bd);border-radius:8px;color:var(--t);font-family:monospace;font-size:13px;padding:10px;resize:vertical;box-sizing:border-box;line-height:1.5" placeholder="输入命令或多行脚本..."></textarea>
+                        <div style="margin-top:10px;text-align:right">
+                            <button class="btn btn-primary" id="bo-execute-btn" onclick="doBoExecute()">▶ 执行</button>
+                            <button class="btn btn-danger" id="bo-cancel-btn" onclick="doBoCancel()" style="display:none">⏹ 停止</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 上传脚本 -->
+                <div id="bo-upload-panel" style="display:none">
+                    <div style="margin-bottom:12px">
+                        <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
+                            <span style="color:var(--t2);font-size:13px">目标环境（默认主控）:</span>
+                            <dfx-button onclick="boUploadSelectAll()" data-kind="default" data-label="全选"></dfx-button>
+                            <dfx-button onclick="boUploadDeselectAll()" data-kind="default" data-label="取消"></dfx-button>
+                            <dfx-button onclick="boSelectMonitored('upload')" data-kind="default" data-label="已启用监控"></dfx-button>
+                            <select id="bo-upload-exec-target" onchange="boSetExecTarget('upload')" style="padding:4px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px">
+                                <option value="controller">主控</option>
+                                <option value="all_nodes">所有节点</option>
+                                <option value="mysql_master">mysql-master</option>
+                            </select>
+                            <select id="bo-upload-env-filter" style="padding:4px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px" onchange="boFilterChange()">
+                                <option value="">全部</option>
+                                <option value="hci">HCI</option>
+                                <option value="scp">SCP</option>
+                            </select>
+                            <select id="bo-upload-env-version-filter" style="padding:4px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px" onchange="boFilterChange()">
+                                <option value="">全部版本</option>
+                            </select>
+                            <select id="bo-upload-env-type-filter" style="padding:4px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px" onchange="boFilterChange()">
+                                <option value="">全部类型</option>
+                            </select>
+                            <span id="bo-upload-env-count" style="color:var(--t2);font-size:12px"></span>
+                        </div>
+                        <div id="bo-upload-env-list" style="display:flex;flex-wrap:wrap;gap:6px;max-height:100px;overflow-y:auto;padding:8px;background:var(--surface-3);border-radius:6px;border:1px solid var(--bd)">
+                            <div style="color:var(--t2);font-size:12px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                        </div>
+                    </div>
+                    <div style="margin-bottom:10px">
+                        <div style="color:var(--t2);font-size:12px;margin-bottom:4px">选择文件 (.sh / .py):</div>
+                        <input type="file" id="bo-file-input" accept=".sh,.py" style="color:var(--t);font-size:13px">
+                    </div>
+                    <div style="margin-bottom:10px">
+                        <div style="color:var(--t2);font-size:12px;margin-bottom:4px">远程路径:</div>
+                        <input type="text" id="bo-remote-path" style="width:100%;padding:8px 12px;background:var(--surface-3);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-family:monospace;font-size:13px;box-sizing:border-box" value="/tmp/">
+                    </div>
+                    <div style="margin-bottom:10px">
+                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                            <input type="checkbox" id="bo-run-after">
+                            <span style="color:var(--t);font-size:13px">上传后自动执行</span>
+                        </label>
+                    </div>
+                    <div style="text-align:right">
+                        <button class="btn btn-primary" id="bo-upload-btn" onclick="doBoUpload()">上传</button>
+                        <button class="btn btn-danger" id="bo-upload-cancel-btn" onclick="doBoCancel()" style="display:none">⏹ 停止</button>
+                    </div>
+                </div>
+
+                <!-- mysql 进程监控 -->
+                <div id="bo-mysql-panel" style="display:none">
+                    <div style="margin-bottom:12px">
+                        <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
+                            <span style="color:var(--t2);font-size:13px">目标环境（勾选要监控的 goldenDB 环境）:</span>
+                            <dfx-button onclick="boMysqlSelectArch('all')" data-kind="default" data-label="全选"></dfx-button>
+                            <dfx-button onclick="boMysqlSelectArch('ARM')" data-kind="default" data-label="选 ARM"></dfx-button>
+                            <dfx-button onclick="boMysqlSelectArch('C86')" data-kind="default" data-label="选 C86"></dfx-button>
+                            <dfx-button onclick="boMysqlDeselectAll()" data-kind="default" data-label="取消"></dfx-button>
+                            <span id="bo-mysql-env-count" style="color:var(--t2);font-size:12px"></span>
+                        </div>
+                        <div id="bo-mysql-env-list" style="display:flex;flex-wrap:wrap;gap:6px;max-height:180px;overflow-y:auto;padding:8px;background:var(--surface-3);border-radius:6px;border:1px solid var(--bd)">
+                            <div style="color:var(--t2);font-size:12px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
+                        </div>
+                    </div>
+                    <div style="color:var(--t2);font-size:12px;line-height:1.8;padding:10px 12px;background:var(--surface-3);border:1px solid var(--bd);border-radius:8px">
+                        将在每个节点 <code style="font-family:monospace">/sf/data/local/ops_mysql</code> 落地探针
+                        <code style="font-family:monospace">proc_watch.py</code> 并启动，每秒检查一次本机是否出现
+                        <code style="font-family:monospace">mysql</code> 进程。<br>
+                        探针只在节点本地落日志；平台每天 <b>05:00</b> 读取各节点日志，结果在
+                        「监控中心 → 诊断工具 → MySQL 进程」查看。<br>
+                        探针以 systemd 服务 <code style="font-family:monospace">proc-watch-mysql</code> 托管，
+                        <b>节点重启后自动拉起</b>，异常退出 10 秒后自动重启。<br>
+                        <span style="color:var(--y)">重复部署会先停旧服务再启动，不会出现两个探针同时写日志；节点若没有 systemd，部署会明确报错。</span>
+                    </div>
+                    <div style="margin-top:12px;text-align:right">
+                        <button class="btn btn-primary" id="bo-mysql-deploy-btn" onclick="doBoMysqlDeploy()">部署到所有节点</button>
+                    </div>
+                </div>
+
+                <!-- 执行结果 -->
+                <div id="bo-results" style="display:none;margin-top:16px">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+                        <span style="font-size:14px;font-weight:600">执行结果</span>
+                        <span id="bo-results-summary" style="color:var(--t2);font-size:12px"></span>
+                        <dfx-button onclick="boResultSelectAll()" data-kind="default" data-label="全选"></dfx-button>
+                        <dfx-button onclick="boResultDeselectAll()" data-kind="default" data-label="取消"></dfx-button>
+                        <dfx-button onclick="boResultSelectFailed()" data-kind="default" data-label="选失败"></dfx-button>
+                        <button id="bo-apply-results-btn" class="btn btn-secondary" style="padding:2px 8px;font-size:11px;margin-left:auto;display:none" onclick="boApplyResultSelection()">用选中环境继续操作</button>
+                    </div>
+                    <div id="bo-results-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 批量编辑流水线弹窗 -->
+    <div class="modal" id="batch-edit-modal">
+        <div class="modal-content" style="max-width:520px">
+            <div class="modal-header">
+                <div class="modal-title" id="batch-edit-modal-title">批量编辑</div>
+                <button onclick="closeBatchEditModal()" style="background:none;border:none;color:var(--t2);font-size:20px;cursor:pointer" aria-label="关闭"><svg class="console-line-icon" width="14" height="14" aria-hidden="true" focusable="false"><use href="common/nav-icons.svg#x"></use></svg></button>
+            </div>
+            <div class="modal-body" id="batch-edit-modal-body"></div>
+            <div class="modal-footer" id="batch-edit-modal-footer"></div>
+        </div>
+    </div>
+
+
+    <!-- AI 环境定时配置 -->
+    <div class="modal" id="testclaw-env-cron-modal" style="display:none">
+        <div class="modal-content" style="max-width:540px">
+            <div class="modal-header">
+                <div class="modal-title" id="tc-cron-modal-title">稳定性巡检 定时配置</div>
+                <dfx-button onclick="closeTestclawEnvCronModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body" style="padding:20px">
+                <div style="margin-bottom:14px;color:var(--t2);font-size:13px">
+                    环境：<span id="tc-cron-env-ip" style="color:var(--c);font-weight:600"></span>
+                    <span style="margin-left:16px;color:var(--t2);font-size:12px">默认：<span id="tc-cron-global-desc" style="color:var(--t)"></span></span>
+                </div>
+
+                <!-- 执行方式 -->
+                <div style="display:flex;gap:16px;align-items:flex-end;margin-bottom:14px;flex-wrap:wrap">
+                    <div style="display:flex;flex-direction:column;gap:6px">
+                        <span style="font-size:12px;color:var(--t2)">执行方式</span>
+                        <select id="tc-cron-type-select" onchange="onTcCronTypeChange(this.value)" style="padding:6px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:13px;min-width:110px">
+                            <option value="daily">每天定时</option>
+                            <option value="weekly">每周定时</option>
+                            <option value="interval">周期执行</option>
+                        </select>
+                    </div>
+
+                    <!-- 每天定时 -->
+                    <div id="tc-cron-daily-wrap" style="display:flex;flex-direction:column;gap:6px">
+                        <span style="font-size:12px;color:var(--t2)">执行时间</span>
+                        <input id="tc-cron-time" type="time" value="03:00" onchange="updateTcCronPreview()" style="padding:6px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:13px">
+                    </div>
+
+                    <!-- 每周定时 -->
+                    <div id="tc-cron-weekly-wrap" style="display:none;flex-direction:column;gap:6px">
+                        <span style="font-size:12px;color:var(--t2)">执行时间</span>
+                        <input id="tc-cron-weekly-time" type="time" value="03:00" onchange="updateTcCronPreview()" style="padding:6px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:13px">
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                            <label style="cursor:pointer;font-size:12px;color:var(--t2);padding:4px 8px;background:var(--surface-2);border-radius:5px"><input type="checkbox" value="1" onchange="updateTcCronPreview()"> 周一</label>
+                            <label style="cursor:pointer;font-size:12px;color:var(--t2);padding:4px 8px;background:var(--surface-2);border-radius:5px"><input type="checkbox" value="2" onchange="updateTcCronPreview()"> 周二</label>
+                            <label style="cursor:pointer;font-size:12px;color:var(--t2);padding:4px 8px;background:var(--surface-2);border-radius:5px"><input type="checkbox" value="3" onchange="updateTcCronPreview()"> 周三</label>
+                            <label style="cursor:pointer;font-size:12px;color:var(--t2);padding:4px 8px;background:var(--surface-2);border-radius:5px"><input type="checkbox" value="4" onchange="updateTcCronPreview()"> 周四</label>
+                            <label style="cursor:pointer;font-size:12px;color:var(--t2);padding:4px 8px;background:var(--surface-2);border-radius:5px"><input type="checkbox" value="5" onchange="updateTcCronPreview()"> 周五</label>
+                            <label style="cursor:pointer;font-size:12px;color:var(--t2);padding:4px 8px;background:var(--surface-2);border-radius:5px"><input type="checkbox" value="6" onchange="updateTcCronPreview()"> 周六</label>
+                            <label style="cursor:pointer;font-size:12px;color:var(--t2);padding:4px 8px;background:var(--surface-2);border-radius:5px"><input type="checkbox" value="0" onchange="updateTcCronPreview()"> 周日</label>
+                        </div>
+                    </div>
+
+                    <!-- 周期执行 -->
+                    <div id="tc-cron-interval-wrap" style="display:none;flex-direction:column;gap:6px">
+                        <span style="font-size:12px;color:var(--t2)">执行周期</span>
+                        <div style="display:flex;gap:6px;align-items:center">
+                            <input id="tc-cron-interval-val" type="number" value="6" min="1" onchange="updateTcCronPreview()" style="padding:6px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:13px;width:70px">
+                            <select id="tc-cron-interval-unit" onchange="updateTcCronPreview()" style="padding:6px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:13px">
+                                <option value="minutes">分钟</option>
+                                <option value="hours">小时</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="tc-cron-preview" style="padding:10px 14px;background:var(--surface-2);border-radius:8px;font-size:13px;color:var(--c)"></div>
+            </div>
+            <div class="modal-footer" style="display:flex;justify-content:space-between">
+                <button onclick="resetTcCronToGlobal()" style="padding:7px 16px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t2);cursor:pointer;font-size:13px">恢复默认</button>
+                <div style="display:flex;gap:8px">
+                    <button onclick="closeTestclawEnvCronModal()" style="padding:7px 16px;background:var(--bd);border:none;border-radius:6px;color:var(--t);cursor:pointer;font-size:13px">取消</button>
+                    <button id="tc-cron-save-btn" onclick="saveTestclawEnvCron()" style="padding:7px 20px;background:var(--primary);border:none;border-radius:6px;color:white;cursor:pointer;font-size:13px;font-weight:500">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI 巡检提示词模板 -->
+    <div class="modal" id="inspection-prompt-modal" style="display:none">
+        <div class="modal-content" style="max-width:780px">
+            <div class="modal-header">
+                <div class="modal-title" id="prompt-modal-title">AI 巡检提示词模板</div>
+                <dfx-button onclick="closeInspectionPromptModal()" data-kind="default" data-label="关闭"></dfx-button>
+            </div>
+            <div class="modal-body" style="padding:20px;max-height:70vh;overflow-y:auto">
+                <div style="margin-bottom:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+                    <div style="display:flex;gap:8px">
+                        <button id="prompt-tab-common" onclick="switchPromptTab('common')" style="padding:6px 14px;background:var(--primary);border:none;border-radius:6px;color:white;cursor:pointer;font-size:13px">公共模板</button>
+                        <button id="prompt-tab-env" onclick="switchPromptTab('env')" style="padding:6px 14px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);cursor:pointer;font-size:13px">环境自定义</button>
+                    </div>
+                    <span id="prompt-env-label" style="margin-left:auto;color:var(--t2);font-size:12px"></span>
+                </div>
+
+                <div id="prompt-common-panel">
+                    <div style="margin-bottom:8px;color:var(--t2);font-size:12px">
+                        所有环境共享此模板，多环境时按环境重复展开。支持占位符：<code>{{index}}</code> <code>{{env_ip}}</code> <code>{{product_type}}</code> <code>{{type_label}}</code> <code>{{test_type}}</code> <code>{{user}}</code> <code>{{password}}</code> <code>{{ssh_user}}</code> <code>{{full_password}}</code> <code>{{test_suite}}</code> <code>{{time_range}}</code>。
+                        环境自定义里写 <code>{{&gt; common_template}}</code> 可先内联公共模板再追加自定义内容。
+                    </div>
+                    <textarea id="prompt-common-textarea" rows="12" style="width:100%;box-sizing:border-box;padding:10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:13px;font-family:monospace;white-space:pre"></textarea>
+                    <div style="margin-top:8px;display:flex;gap:8px">
+                        <button onclick="savePromptCommon()" style="padding:6px 16px;background:var(--primary);border:none;border-radius:6px;color:white;cursor:pointer;font-size:13px">保存公共模板</button>
+                        <button onclick="previewPromptCommon()" style="padding:6px 16px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);cursor:pointer;font-size:13px">预览渲染</button>
+                    </div>
+                </div>
+
+                <div id="prompt-env-panel" style="display:none">
+                    <div style="margin-bottom:8px;color:var(--t2);font-size:12px">
+                        留空 = 用公共模板；含 <code>{{&gt; common_template}}</code> = 先内联公共模板再追加；其它内容 = 整体覆盖（支持占位符 <code>{{env_ip}}</code> <code>{{product_type}}</code> <code>{{test_type}}</code> <code>{{user}}</code> <code>{{password}}</code> <code>{{ssh_user}}</code> <code>{{full_password}}</code> <code>{{time_range}}</code> <code>{{test_suite}}</code>）。
+                    </div>
+                    <textarea id="prompt-env-textarea" rows="12" placeholder="留空使用公共模板" style="width:100%;box-sizing:border-box;padding:10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:13px;font-family:monospace;white-space:pre"></textarea>
+                    <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+                        <button onclick="savePromptEnv()" style="padding:6px 16px;background:var(--primary);border:none;border-radius:6px;color:white;cursor:pointer;font-size:13px">保存环境自定义</button>
+                        <button onclick="previewPromptEnv()" style="padding:6px 16px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);cursor:pointer;font-size:13px">预览渲染</button>
+                        <button onclick="clearPromptEnv()" style="padding:6px 16px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t2);cursor:pointer;font-size:13px">清空（恢复公共）</button>
+                    </div>
+                </div>
+
+                <div id="prompt-preview-wrap" style="display:none;margin-top:14px">
+                    <div style="margin-bottom:6px;color:var(--t2);font-size:12px">渲染预览：</div>
+                    <pre id="prompt-preview-pre" style="padding:10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px;font-family:monospace;white-space:pre-wrap;max-height:240px;overflow-y:auto"></pre>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button onclick="closeInspectionPromptModal()" style="padding:7px 16px;background:var(--bd);border:none;border-radius:6px;color:var(--t);cursor:pointer;font-size:13px">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            // 获取客户端IP
+            fetch('/api/client/ip').then(r => r.json()).then(d => {
+                window.clientIP = d.ip || '';
+            }).catch(() => {});
+
+        });
+    </script>
+</body>
+</html>

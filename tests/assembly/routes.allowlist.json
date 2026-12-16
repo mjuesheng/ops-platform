@@ -1,0 +1,56 @@
+{
+  "$comment": "路由装配「死活判定表」—— 被 tests/assembly_routes.test.js 强制校验。files 里每条都是【已确认不可达】的路由文件；新增不可达文件会让测试失败，必须先在这里登记并写明结论。decision 取值：undecided=待定 / keep=接回 server.js / delete=整块删除。",
+  "updated_at": "2026-12-08",
+  "files": [
+    {
+      "file": "Service/dfx_platform/report.js",
+      "routes": 4,
+      "sample": ["POST /api/reports", "GET /api/reports", "GET /api/reports/:id"],
+      "area": "报表-报告存储",
+      "decision": "undecided",
+      "reason": "index.js:14 有 require('./report') 并导出为 report，但 server.js 从未 dfxPlatform.report.init(...)，故 4 条路由不可达。",
+      "owner": "",
+      "note": "与 report/weekly.js、daily_report.js、weekly_report.js 同属报表域，建议整域一起定：要就接回 server.js，不要就整块删。"
+    },
+    {
+      "file": "Service/dfx_platform/report/weekly.js",
+      "routes": 12,
+      "sample": ["GET /api/report/weekly/config", "POST /api/report/weekly/config", "GET /api/report/weekly/td-config"],
+      "area": "报表-周报(第二套)",
+      "decision": "undecided",
+      "reason": "全仓无任何文件 require 它。index.js 的 require('./report') 解析到文件 report.js，不会进 report/ 目录。",
+      "owner": "",
+      "note": "与 weekly_report.js(6 条) 是两套并存的周报实现，且 logger 名都叫 'weekly_report'，需先二选一。"
+    },
+    {
+      "file": "Service/dfx_platform/daily_report.js",
+      "routes": 11,
+      "sample": ["GET /api/daily-report/templates", "POST /api/daily-report/templates", "GET /api/daily-report/env-options"],
+      "area": "报表-日报",
+      "decision": "undecided",
+      "reason": "index.js:46 有 require 并导出，但 server.js 从未 dfxPlatform.daily_report.init(...)。",
+      "owner": "",
+      "note": "另 checkAutoEmail 导出无调用方，且 docs/api/daily-report.md 声称由 env_health.js 调度，实际不符。"
+    },
+    {
+      "file": "Service/dfx_platform/weekly_report.js",
+      "routes": 6,
+      "sample": ["GET /api/weekly-report/templates", "POST /api/weekly-report/preview"],
+      "area": "报表-周报(第一套)",
+      "decision": "undecided",
+      "reason": "index.js:47 有 require 并导出，但 server.js 从未 dfxPlatform.weekly_report.init(...)。",
+      "owner": "",
+      "note": "与 report/weekly.js 重复，需二选一。"
+    },
+    {
+      "file": "Service/dfx_platform/experience.js",
+      "routes": 10,
+      "sample": ["GET /api/experience/list", "GET /api/experience/scripts", "POST /api/experience/scripts"],
+      "area": "知识库-经验(旧实现)",
+      "decision": "undecided",
+      "reason": "index.js 根本没有 const experience = require('./experience')，全仓无任何 require 指向它，属完全孤儿。",
+      "owner": "",
+      "note": "现存 experience_draft(14 条)/experience_library(8 条) 均已挂载，疑为被取代的旧实现；若是则应整块删除。"
+    }
+  ]
+}

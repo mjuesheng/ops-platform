@@ -1,0 +1,41 @@
+# IDTrust OAuth2.0 配置
+# 用于对接深信服统一身份安全管理平台 (IDTrust)
+
+idtrust:
+  # IDTrust OAuth2.0 服务器地址
+  server_url: https://idtrust.atrust.sangfor.com
+
+  # 客户端 ID（在 IDTrust 创建应用获取）
+  client_id: 761124106
+
+  # 客户端密钥（在 IDTrust 创建应用获取）
+  client_secret: 900ade1f945c0f187fee79e10be5a6fc
+
+  # 回调地址（用于授权码模式）
+  # 需要在 IDTrust 创建应用时填写此回调地址
+  redirect_uri: http://cop.sangfor.com/test/oauth/callback
+
+  # 请求的权限范围
+  scope: get_user_info
+
+  # 是否启用 IDTrust 登录（true/false）
+  # 设为 false 可临时禁用 IDTrust 登录功能
+  enabled: true
+
+  # 跳过 IDTrust 认证的 IP 列表（白名单）
+  # 来自这些 IP 的请求直接视为已登录，返回 mock 用户
+  # 支持带端口号或不带端口号（会自动匹配 8099 和 8090 端口）
+  # 本机（Windows 开发机）需要从内网 IP 访问页面做 UI 验证；
+  # 这是原有的 bypass 机制，不是新增后门。生产环境不配这一项。
+  bypass_ips:
+    - "10.84.48.204"
+
+  # bypass IP 白名单的 mock 用户信息（不经过 SSO 认证直接返回）
+  bypass_mock_user:
+    username: "test"
+    userid: "99999"
+    name: "test"
+    user_name: "test"
+    group: "test/test/test"
+    desc: ""
+    role: ""

@@ -1,0 +1,19 @@
+{
+  "product_id": "<必填，用户产品 id>",
+  "fields": {
+    "summary": "缺陷标题（客户化语言场景化，30 字以内）",
+    "desc": "【测试环境】<br/>- xxx<br/><br/>【复现步骤】<br/>1. ...<br/>2. ...<br/><br/>【预期结果】<br/>- xxx<br/><br/>【实际结果】<br/>- xxx",
+    "is_reappear": { "id": "1", "name": "是" },
+    "custom_field_10002": { "name": "非漏测" },
+    "discovery_way": { "id": 10018, "content": "测试执行-自动化" },
+    "discoverer_role": { "id": 10004, "key": "other", "name": "其他人员" },
+    "defect_type": { "id": "defect_type1", "name": "功能" },
+    "severity": { "id": "severity3", "name": "P3" },
+    "assigner": { "id": 0 },
+    "reporter": { "id": 0 },
+    "case_analysis": { "content": "无用例", "desc": null, "id": "<查询产品获取>" },
+    "custom_field_10768": { "id": "<查询产品获取>", "name": "否", "value": "否" },
+    "requirementRelated": { "id": "<查询产品获取>", "name": "否" },
+    "workflow": { "id": "<cli.js 按 product_id 自动查标准流程>" }
+  }
+}

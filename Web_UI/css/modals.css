@@ -1,0 +1,71 @@
+/* ========== 弹窗通用样式 ========== */
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:1000;align-items:center;justify-content:center}
+.modal.show,.modal.on{display:flex}
+dialog.modal[open] {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--t);
+}
+
+dialog.modal::backdrop {
+    background: var(--overlay);
+}
+.modal-content{background:var(--surface-solid);border-radius:16px;padding:24px;width:95%;max-width:800px;border:1px solid var(--bd);max-height:85vh;overflow:auto}
+.modal-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+.modal-close{background:transparent;border:none;color:var(--t2);font-size:22px;line-height:1;cursor:pointer;padding:0 4px;border-radius:4px}
+.modal-close:hover{color:var(--r)}
+.modal-title{font-size:18px;font-weight:600;background:linear-gradient(135deg,var(--c),var(--p));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.modal-body{margin-bottom:20px;max-height:65vh;overflow-y:auto}
+.modal-footer{display:flex;gap:12px;justify-content:flex-end}
+
+/* 大弹窗 */
+.mb{background:var(--surface-solid);border:1px solid var(--bd);border-radius:20px;width:95%;max-width:1200px;max-height:90vh;overflow:visible}
+.mh{padding:20px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center}
+.mh h2{font-size:18px;color:var(--c)}.mh h2 .icon{color:var(--y);margin-right:8px}
+.mb2{padding:20px;max-height:65vh;overflow-y:auto}
+.mf{padding:16px 20px;border-top:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center;gap:12px}
+
+/* Keep actions in view when the dialog body needs its own scroll area. */
+.modal > .modal-content:has(> .modal-body),
+.modal > .mb:has(> .mb2) {
+    display: flex;
+    flex-direction: column;
+}
+
+.modal > :is(.modal-content, .mb) > :is(.modal-header, .modal-footer, .mh, .mf) {
+    flex-shrink: 0;
+}
+
+.modal > :is(.modal-content, .mb) > :is(.modal-body, .mb2) {
+    min-block-size: 0;
+    overscroll-behavior: contain;
+}
+
+.modal :is(.modal-header, .mh) > :is(button, dfx-button) {
+    flex-shrink: 0;
+}
+
+@media (max-width: 640px), (max-height: 560px) {
+    .modal > .modal-content {
+        max-height: min(85vh, calc(100dvh - 24px));
+    }
+
+    .modal > .mb {
+        max-height: min(90vh, calc(100dvh - 24px));
+    }
+}
+
+/* 设置弹窗 */
+.settings-tabs{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
+.settings-tab-btn{padding:8px 16px;background:var(--surface-2);border:1px solid var(--bd);border-radius:8px;color:var(--t2);cursor:pointer;font-size:13px;transition:all .2s}
+.settings-tab-btn:hover{border-color:var(--c);color:var(--c)}
+.settings-tab-btn.active{background:linear-gradient(135deg,var(--c),#3b82f6);color:var(--on-primary);border-color:transparent;font-weight:600}
+.settings-tab-content{display:none}
+.settings-tab-content.active{display:block}

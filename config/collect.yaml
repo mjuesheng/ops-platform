@@ -1,0 +1,44 @@
+collect_api:
+  base_url: http://troubleshoot.sangfor.com
+  token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjQ5MjYxMzE1NjAsImlhdCI6MTc3MjUzMTU2MCwidXNlcklkIjoxODl9.OZ9Dzp2II8FmIJu24Q_EK-bdXJnH_bn7NuXnQQCBtkY
+  cookie: ep_jwt_token=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VybmFtZSI6IjUyMjUzIiwiZGlzcGxheV9uYW1lIjoiXHU1MjE4XHU4MzYzXHU5OGRlNTIyNTMiLCJpc19hZG1pbiI6ZmFsc2UsImVtYWlsIjoiNTIyNTNAc2FuZ2Zvci5jb20iLCJhY2Nlc3NfaXAiOiIxMC43Mi4xMC41MSIsImlhdCI6MTc3NjI1Mjk1MCwiZXhwIjoxNzc2ODU3NzUwfQ.j78krIvikKQqSz5SZDhm1oFxyhepI0lAQKdt4ADgCZw
+hci_params:
+  product_id: 1
+  username: admin
+  http_port: 443
+  ssh_user: root
+  ssh_port: 22
+  login_type: 2
+  collect_type: 1
+  collect_log_ids: ALL
+  ske_machine_ids: ''
+  only_ske_machine: 0
+  special_collect_ids: config_compute,log_compute,log_vs,log_common
+  special_collect_params: ''
+  spc_collect_specials: ''
+scp_params:
+  product_id: 2
+  username: admin
+  http_port: 443
+  ssh_user: sysadm
+  ssh_port: 22345
+  login_type: 2
+  collect_type: 1
+  collect_log_ids: ALL
+  ske_machine_ids: ''
+  only_ske_machine: 0
+  special_collect_ids: ''
+  special_collect_params: ''
+  spc_collect_specials: log_common,config,database,hardware
+default_params: hci_params
+inspection_api:
+  base_url: http://localhost:80
+core_ignore_patterns:
+  - pattern: core-vtp
+    description: Perl相关core存在已知解释器bug，不处理
+schedule:
+  collect_date_offset: -1
+  collect:
+    enabled: false
+    cron: 00 02 * * *
+    description: 每天 02:00 执行

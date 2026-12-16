@@ -1,0 +1,1 @@
+ALTER TABLE `weekly_plan_issue` ADD COLUMN `version` varchar(64) DEFAULT NULL COMMENT '缺陷单版本号' AFTER `issue_no`;

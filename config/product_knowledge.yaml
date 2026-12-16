@@ -1,0 +1,42 @@
+# 产品知识维护配置（P11 / S11）
+#
+# fail-closed：默认产品白名单、来源白名单、目标白名单全为空；builder/renderer 身份留空。
+# 身份对齐：平台不重新渲染、不改写审核通过的 Markdown，只存技能侧产出的原始字节。
+
+# 规范产品枚举（K01/K04/K05 校验用；区别于 products.yaml 的业务键）
+product_ids:
+  - hci
+  - scp
+  - ske
+  - acg
+
+# 允许的草案操作
+operations:
+  - import
+  - update
+  - withdraw
+  - restore
+
+# 来源登记：允许的来源角色白名单（model/skill 提交的 source_role 需命中）
+source_roles:
+  - official_whitepaper
+  - product_doc
+  - release_note
+
+# 允许的下载 URL 主机白名单（K01 拦截 model-supplied 下载 URL；仅允许平台侧登记的主机）
+allowed_download_hosts: []
+
+# 固定 builder/renderer 身份（审核时比对；空 = 未就绪，K03 拒绝）
+builder_version: ''
+builder_artifact_hash: ''
+renderer_version: ''
+renderer_artifact_hash: ''
+
+# 发布目标白名单（W08 固定目标 install_product_kb；空 = 无目标可发）
+publish_targets: []
+
+# 来源检查（K05）默认范围
+source_check_scope: 'full'
+
+# 审核身份强度标记
+approval_identity_assurance: 'idtrust_verified'

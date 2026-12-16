@@ -1,0 +1,9 @@
+email:
+  enabled: true
+  smtp_host: "smtp.sangfor.com"
+  smtp_port: 465
+  smtp_ssl: true
+  smtp_user: "CloudDFX@sangfor.com"
+  smtp_password: "8MecJGYWdPujHzqp"
+  from_addr: "CloudDFX@sangfor.com"
+  to_addrs: []

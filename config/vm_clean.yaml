@@ -1,0 +1,19 @@
+# 残留虚拟机清理配置
+
+# 关机接口只提交断电请求，HCI 后台异步关闭电源。删除前必须等待虚拟机真正停止，
+# 否则会以「正在运行的虚拟机不可删除」被拒绝。该等待为轮询：以下为最长等待时间
+# 与轮询间隔（毫秒）。
+poweroff_wait_timeout_ms: 60000
+poweroff_poll_interval_ms: 2000
+
+# 批量删除提交后，HCI 后台异步把虚拟机挪入回收站。彻底清除（purge）前需等待其
+# 真正出现在回收站列表中，否则会用不存在的 devid 擦除，产生大量失败日志。
+# 该等待为轮询：以下为基础最长等待时间与轮询间隔（毫秒）。
+#
+# 实际等待时间会随台数放宽：timeout = min(上限, 基础 + 台数 × 每台追加)。
+# HCI 删除是后台异步逐批入回收站，台数越多入站越慢；固定 60s 会让大批量清理
+# 整体超时跳过（实测 383 台在 60s 内一台都未进入回收站）。
+recyclebin_wait_timeout_ms: 60000
+recyclebin_poll_interval_ms: 2000
+recyclebin_wait_per_vm_ms: 10000
+recyclebin_wait_max_timeout_ms: 3600000

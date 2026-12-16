@@ -1,0 +1,12 @@
+{
+  "id": "76d60685-64a1-4b96-9d3c-8b33885a6824",
+  "slug": "qianliu-wiki",
+  "name": "qianliu-wiki",
+  "description": "Use when the user mentions \"千流知识库\", \"千流wiki\", \"内部wiki\", \"example.internal\", or asks to search/read/create/update Confluence pages on the internal wiki.",
+  "itemType": "skill",
+  "category": "",
+  "version": "2.0.0+57a8045",
+  "favoriteCount": 16,
+  "updatedAt": "2026-09-19T15:06:15.363074Z",
+  "repoName": "git-f2656845-6513"
+}

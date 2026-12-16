@@ -1,0 +1,12 @@
+{
+  "id": "105ac472-afc2-4ced-85a8-d8b82f0b2d4c",
+  "slug": "cs-cloud-task",
+  "name": "cs-cloud-task",
+  "description": "Use when a user mentions cs-cloud or Multica tasks, assigned work, task numbers, or cs-cloud task CLI output/errors and asks to list, inspect, prepare, deliver, review, recover, or delete a task; do not use for generic TODO or programming task management.",
+  "itemType": "skill",
+  "category": "",
+  "version": "1.0.0+70cf91c",
+  "favoriteCount": 4,
+  "updatedAt": "2026-09-21T03:34:48.492174Z",
+  "repoName": "git-f2656845-6671"
+}

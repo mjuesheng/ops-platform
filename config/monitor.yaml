@@ -1,0 +1,12 @@
+health_check:
+  interval_minutes: 30
+  enabled: false
+prometheus_url: http://localhost:9090
+targets_dir: /usr/local/prometheus/targets
+exporter_install_dir: /sf/data/local/ops_monitoring_file
+node_bin_path: /usr/local/nodejs/bin/node
+resource_leak:
+  enabled: false
+  cron: 00 02 * * *
+  days: 7
+  description: 每天 02:00 执行

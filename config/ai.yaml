@@ -1,0 +1,39 @@
+openclaw:
+  timeout: 60000
+  session_prefix: ops-platform
+agents:
+  personal:
+    name: 个人助手
+    description: OpenClaw 个人助手
+    model: null
+  platform_builtin:
+    name: 平台内置助手
+    description: 平台本机 csc，无需外部服务
+    model: null
+    backend: local_csc
+  reliability_helper:
+    name: 运维助手
+    description: 运维平台智能助手，帮助排查环境问题、分析巡检日志
+    model: null
+  log-analyzer:
+    name: 日志分析
+    description: 专注分析巡检日志
+    model: null
+  env_query:
+    name: 环境查询助手
+    description: 查询环境状态、版本信息、集群配置等
+    model: null
+  csc_assistant:
+    name: CSC助手
+    description: 通过 CSC 平台进行运维操作
+    model: null
+    backend: csc
+quick_actions: []
+settings:
+  stream: true
+  max_tokens: 2000
+  temperature: 0.7
+csc:
+  cloud_ip: PLACEHOLDER
+  cloud_password: PLACEHOLDER
+  plugin_dir: /data/ops-platform-v2/openclaw/testclaw-agents/reliability_helper

@@ -1,0 +1,7 @@
+# 千流测试平台 API 代理配置
+# 用于 ops-platform 后端代理 tp.sangfor.com 的接口（用例/Plan/统计）
+# token 来源：千流用户登录态，过期需重新填写
+baseUrl: https://tp.sangfor.com
+projectId: 301
+versionId: 89
+token: e8363c14d67311ecbd5302421c290003

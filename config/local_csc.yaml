@@ -1,0 +1,16 @@
+# 平台内置 AI 助手配置（本机 csc）
+enabled: true
+csc_path: /usr/local/nodejs/bin/csc
+cwd: /root/ops-platform-v2
+assistant_home: /var/lib/ops-platform/assistant
+api_base: http://localhost:80
+timeout_ms: 1800000
+
+# agent 声明的技能从哪来：平台把这里的同名目录软链到
+# $CLAUDE_CONFIG_DIR/skills/，csc 启动时从该目录加载。
+# 内容由 cs-cloud skillhub 装到这个共享目录，平台不做下载。
+skill_source_dir: "~/.codex/skills"
+
+# 只读数据库账号连接串（注入到 csc 环境变量 OPS_DB_RO_DSN）
+# 账号 ops_assistant_ro 仅授 SELECT 权限，由迁移 20260721_130000_create_ops_assistant_ro.sql 创建
+db_ro_dsn: "ops_assistant_ro:AssistantRO@2026@localhost/dfx_ops_console"

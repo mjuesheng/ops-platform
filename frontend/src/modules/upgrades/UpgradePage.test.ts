@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+
+const mocks = vi.hoisted(() => ({
+  routerPush: vi.fn(),
+  route: null as unknown as Record<string, unknown>,
+}));
+
+vi.mock('vue-router', async () => {
+  const { reactive } = await import('vue');
+  if (!mocks.route) mocks.route = reactive({ name: 'upgrades', query: {}, fullPath: '/upgrades' });
+  return {
+    useRoute: () => mocks.route,
+    useRouter: () => ({ push: mocks.routerPush, replace: vi.fn() }),
+  };
+});
+
+vi.mock('naive-ui', async () => {
+  const { defineComponent, h } = await import('vue');
+  return {
+    NButton: defineComponent({
+      props: ['type', 'loading', 'disabled'],
+      emits: ['click'],
+      setup(props, { slots, emit }) {
+        return () => h('button', {
+          'data-type': props.type,
+          disabled: props.disabled,
+          onClick: () => emit('click'),
+        }, [slots.icon?.(), slots.default?.()]);
+      },
+    }),
+    NAlert: defineComponent({
+      props: ['type'],
+      setup(props, { slots }) {
+        return () => h('div', { class: 'n-alert-stub', 'data-type': props.type }, slots.default?.());
+      },
+    }),
+    NSelect: defineComponent({
+      props: ['value', 'options'],
+      emits: ['update:value'],
+      setup: () => () => h('div', { class: 'n-select-stub' }),
+    }),
+    NInput: defineComponent({
+      props: ['value', 'type'],
+      emits: ['update:value'],
+      setup: () => () => h('input', { class: 'n-input-stub' }),
+    }),
+    NEmpty: defineComponent({
+      props: ['description'],
+      setup: (props) => () => h('div', { class: 'n-empty-stub' }, props.description),
+    }),
+    NSpin: defineComponent({
+      setup: () => () => h('div', { class: 'n-spin-stub' }),
+    }),
+    NTag: defineComponent({
+      props: ['type', 'size'],
+      setup(props, { slots }) {
+        return () => h('span', { class: 'n-tag-stub', 'data-type': props.type }, slots.default?.());
+      },
+    }),
+  };
+});
+
+vi.mock('./AcgUpgradePage.vue', async () => {
+  const { defineComponent, h } = await import('vue');
+  return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-acg-page' }, 'ACG_MOCK') }) };
+});
+
+import UpgradePage from './UpgradePage.vue';
+
+const OVERVIEW = {
+  role: 'admin',
+  environments: [
+    { id: 1, cluster_ip: '10.0.0.1' },
+    { id: 2, cluster_ip: '10.0.0.2' },
+  ],
+  catalog: [
+    { id: 'p1', version: '7.0.0', filename: 'pkg.pkg', arch: 'x86', size_bytes: 1048576, sha256: 'abc' },
+  ],
+  batches: [
+    {
+      id: 'b1', name: '批次一', dry_run: false, created_at: '2026-01-01T00:00:00Z',
+      total: 2, succeeded: 2, failed: 0, active: 0, cancelled: 0, attention: 0,
+    },
+  ],
+  history: [],
+  downloads: [],
+  download_enabled: true,
+};
+
+function setProduct(product: string) {
+  (window as unknown as { PlatformProduct: unknown }).PlatformProduct = {
+    current: () => product,
+    select: vi.fn(),
+    url: (s: string) => s,
+    authenticate: vi.fn(),
+    catalog: vi.fn(),
+  };
+}
+
+function apiResponse(data: unknown, ok = true, code = 0, error = '') {
+  return Promise.resolve({ ok, status: ok ? 200 : 500, json: async () => ({ code, data, error }) });
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  setProduct('hci');
+  Object.assign(mocks.route as Record<string, unknown>, {
+    name: 'upgrades',
+    query: {},
+    fullPath: '/upgrades',
+  });
+  mocks.routerPush.mockReset();
+  fetchMock = vi.fn((url: string) => {
+    if (url === '/api/platform-upgrade/overview') return apiResponse(OVERVIEW);
+    if (url.startsWith('/api/platform-upgrade/records')) return apiResponse([]);
+    return apiResponse(null, false, 1, 'unexpected');
+  });
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('UpgradePage · 基础渲染与权限', () => {
+  it('加载 overview 后显示标题、批次与成功状态', async () => {
+    const w = mount(UpgradePage);
+    await flushPromises();
+    await flushPromises();
+
+    expect(fetchMock.mock.calls.some((c) => c[0] === '/api/platform-upgrade/overview')).toBe(true);
+    expect(w.find('#upgrade-title').text()).toBe('环境升级');
+    expect(w.text()).toContain('批次一');
+    const tag = w.findAll('.n-tag-stub').find((t) => t.text().includes('已成功'));
+    expect(tag?.attributes('data-type')).toBe('success');
+    w.unmount();
+  });
+
+  it('点击栏目按钮会通过 router.push 切到对应 tab', async () => {
+    const w = mount(UpgradePage);
+    await flushPromises();
+    await flushPromises();
+
+    const tab = w.findAll('button').find((b) => b.text() === '升级包');
+    expect(tab).toBeTruthy();
+    await tab!.trigger('click');
+    expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'upgrades', query: { tab: 'packages' } });
+    w.unmount();
+  });
+
+  it('接口失败时显示错误信息', async () => {
+    fetchMock.mockImplementation(() => apiResponse(null, false, 1, '升级服务不可用'));
+    const w = mount(UpgradePage);
+    await flushPromises();
+    await flushPromises();
+    expect(w.text()).toContain('升级服务不可用');
+    w.unmount();
+  });
+
+  it('产品为空时提示选择产品，不发起请求', async () => {
+    setProduct('');
+    const w = mount(UpgradePage);
+    await flushPromises();
+    expect(w.text()).toContain('请先在顶部产品库选择具体产品。');
+    expect(fetchMock).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it('ACG 产品直接渲染 ACG 升级页', async () => {
+    setProduct('acg');
+    const w = mount(UpgradePage);
+    await flushPromises();
+    expect(w.find('.mock-acg-page').text()).toBe('ACG_MOCK');
+    expect(fetchMock).not.toHaveBeenCalled();
+    w.unmount();
+  });
+});
+
+describe('UpgradePage · 子视图', () => {
+  it('升级包视图展示已登记升级包与大小', async () => {
+    Object.assign(mocks.route as Record<string, unknown>, {
+      name: 'upgrades', query: { tab: 'packages' }, fullPath: '/upgrades?tab=packages',
+    });
+    const w = mount(UpgradePage);
+    await flushPromises();
+    await flushPromises();
+    expect(w.text()).toContain('已登记的升级包');
+    expect(w.text()).toContain('pkg.pkg');
+    expect(w.text()).toContain('1.0 MB');
+    w.unmount();
+  });
+
+  it('创建批次视图在管理员下显示表单标题', async () => {
+    Object.assign(mocks.route as Record<string, unknown>, {
+      name: 'upgrades', query: { tab: 'create' }, fullPath: '/upgrades?tab=create',
+    });
+    const w = mount(UpgradePage);
+    await flushPromises();
+    await flushPromises();
+    expect(w.text()).toContain('创建升级批次');
+    expect(w.text()).toContain('提交批次');
+    w.unmount();
+  });
+});

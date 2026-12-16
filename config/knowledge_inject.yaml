@@ -1,0 +1,41 @@
+# 凭据注入配置（初始化执行机时把平台凭据注入成 codex 环境变量）
+#
+# 注入**什么变量**不在这里配——那由每个工作区的 `credential_env_map` 决定
+# （见「设置 → 工作区 Agent」，可配多条）。这里只配"注入到哪个文件、怎么让它生效"，
+# 所以换技能、换变量名都不需要改本文件。
+#
+# 原理：技能脚本是 codex 的子进程，只能拿到 codex 给的环境；执行机上的 codex
+# 由 cs-cloud daemon 拉起，`.bashrc` / `.profile` / SSH 会话环境都到不了它。
+# `shell_environment_policy.set.<VAR>` 是 codex 构造工具子进程环境的官方入口，
+# 实测有效。
+
+knowledge_inject:
+  # 执行机上 codex 的配置目录（root 的 home 下）
+  codex_home: '/root/.codex'
+  # 注入后是否重启 codex 子进程让配置立刻生效。
+  # 重启用 `cs-cloud restart-agent`，**只换 codex 子进程、不动 daemon**；
+  # 会让正在进行的会话中断，所以只在变量真的有变化时才重启。
+  restart_agent: true
+  # cs-cloud 可执行文件（restart-agent 用）
+  cs_cloud_bin: '/root/.costrict/bin/cs-cloud'
+  # 部署级「平台固定变量」：变量名 → 值，注入时一并发到执行机。
+  #
+  # 为什么要有：技能 `ops-report/scripts/push_to_dfx.py` 只认环境变量 `COP_BASE`，
+  # 不设就落回内置默认 `http://cop.sangfor.com`（生产根地址）。测试环境部署在
+  # `/test` 前缀下，报告会被推到生产 → 那边没有这条 task_id → 409 TASK_NOT_FOUND，
+  # 报告不入库、AI运维列表一直等到超时（2026-11-26 线上事故）。
+  #
+  # 这个值描述的是**本部署自己的事实**，和模板里"这台机器要哪些变量"是两件事：
+  # 所以放在部署配置里，换环境只改这一行，模板与技能都不用动。
+  # 切到生产部署时，把下面这行改成根地址（见 docs 里《测试↔生产切换检查单》）。
+  platform_env:
+    COP_BASE: 'http://cop.sangfor.com/test'
+  # 除 codex 环境变量外，再落一份凭据文件。
+  #
+  # 技能读知识库 token 的顺序是「文件 → 环境变量」，文件优先。所以只写环境变量
+  # 不够：文件里留着旧 token 时技能会用它，表现为"注入成功但认证失败"。
+  # 路径支持 `~`，按执行机上 codex 的 HOME 展开（daemon 的 HOME 与 SSH 会话可以不同）。
+  #
+  # 归属由本文件声明，所以平台会覆盖它（不看"是不是别人放的"）。
+  token_files:
+    OPS_WIKI_TOKEN: '~/.ops-experience/token'

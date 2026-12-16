@@ -1,0 +1,11 @@
+# CRH平台认证配置文件
+# 配置CRH（Cloud Resource Hub）平台的认证信息
+
+# CRH平台Authorization认证头
+authorization: QcCGxav5c2g6sdBU5P6nIgJ89kVQU3gU
+
+# CRH平台IPD Token（用于身份认证）
+ipd_token: 4fc1fe1c-d60b-4dd3-a57e-728d5455430d
+
+# CRH平台用户ID（用于build_man等接口鉴权）
+user_id: '52253'

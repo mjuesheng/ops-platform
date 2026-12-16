@@ -1,0 +1,16 @@
+﻿# 工作区能力自动更新
+#
+# 平台按「我的执行机 + 工作区」定时把模板能力组同步到执行机，等价于页面上的
+# 「更新能力到执行机」。每个人的开关和间隔存在
+# ops_workspace_agent_runtime.auto_update_*，本文件只控制扫描器本身。
+#
+# 自动更新与调试模式互斥：执行机上有 .debug-branch.json 时本轮跳过，
+# 不覆盖正在调试的分支代码。
+workspace_auto_update:
+  enabled: false                # 测试环境关闭（init() 自建定时器，OPS_DISABLE_SCHEDULER 不覆盖它）
+  scan_interval_ms: 60000       # 每 60s 扫一次到期运行时
+  startup_delay_ms: 180000      # 启动后延迟 3 分钟再跑第一轮
+  max_runs_per_scan: 5          # 单轮最多处理几个运行时，避免拖住事件循环
+  min_interval_hours: 1         # 页面可配的最小间隔
+  max_interval_hours: 168       # 页面可配的最大间隔（7 天）
+  default_interval_hours: 12    # 新开启时的默认间隔

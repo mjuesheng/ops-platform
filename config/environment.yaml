@@ -1,0 +1,36 @@
+# 环境配置文件
+# 配置运行模式、服务端口和各服务主机地址
+
+# 运行模式：test=测试模式，production=生产模式
+mode: production
+
+# API服务正式端口（默认80）
+port: 18091
+
+# 重定向端口（默认80）
+redirect_port: 80
+
+# API服务调试端口（使用--debug参数时启用，默认8099）
+debug_port: 8099
+
+# 各服务主机地址配置（按运行模式区分）
+hosts:
+  # OpenClaw AI运维助手服务地址
+  openclaw:
+    test: 127.0.0.1          # 测试环境地址
+    production: 127.0.0.1    # 生产环境地址
+
+  # MySQL数据库服务地址
+  mysql:
+    test: 127.0.0.1
+    production: 127.0.0.1
+
+  # API服务器地址（本服务）
+  api_server:
+    test: 127.0.0.1
+    production: 127.0.0.1
+
+  # 结果存储服务器地址
+  result_server:
+    test: 127.0.0.1
+    production: 127.0.0.1

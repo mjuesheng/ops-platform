@@ -88,7 +88,11 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
     await kb.getByText('提交历史', { exact: true }).click();
     await kb.getByRole('button', { name: '维护节点经验' }).press('Enter');
     await expect(kb.getByText('· HCI/经验.md', { exact: true })).toBeVisible();
-
+    // 展开箭头同样只切一次（行点击与箭头事件不相互抵消）
+    await kb.locator('.n-data-table-expand-trigger').first().click();
+    await expect(kb.locator('#el-commit-detail-0')).toHaveCount(0);
+    await kb.locator('.n-data-table-expand-trigger').first().click();
+    await expect(kb.locator('#el-commit-detail-0')).toBeVisible();
     const productTab = kb.getByRole('button', { name: '产品知识库', exact: true });
     await productTab.click();
     await expect(productTab).toHaveAttribute('aria-pressed', 'true');

@@ -473,7 +473,8 @@ function commitRowProps(row: ExperienceCommitView) {
     class: 'kb-commit-row',
     onClick: (ev: MouseEvent) => {
       const target = ev.target as HTMLElement | null;
-      if (target?.closest('button, a')) return;
+      // 展开箭头自带 toggle（naive-ui ExpandTrigger），这里不要再切一次，否则抵消
+      if (target?.closest('button, a, .n-data-table-expand-trigger')) return;
       toggleCommit(row.key);
     },
   };

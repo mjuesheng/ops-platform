@@ -4,7 +4,7 @@
 - 范围：`Web_UI/pages/experience-library.js`（965 行 legacy 页面）→ `frontend/src/modules/knowledge-library/`（Vue 3 + TS + naive-ui）；知识库页头/标签/全局桥迁到 `KnowledgeLibraryPage.vue`；产品知识库面板由知识库页驱动。
 - 备份：`/root/backups/kb-migration-20261216_151214/`（15 个原文件 + `console-assets/` 2 个文件 + `MANIFEST.sha256`，共 17 项）
 - 生产环境：`/root/workspace/ops-platform` 只读、未触碰
-- 测试环境服务：最终已重建并重启（`ops-platform-v2-test.service` active，PID 2290066，16:01 启动）；`/test/` 已加载新 `console-assets`（`console.js?v=41ea770e3e`、`console.css?v=ece91c42d0`）
+- 测试环境服务：最终已重建并重启（`ops-platform-v2-test.service` active，PID 2518493）；`/test/` 已加载新 `console-assets`（`console.js?v=a11863c2f3`、`console.css?v=91da1a16fb`）
 - 独立验收：首轮 **FAIL**（High：选中文本浮层按钮真实鼠标点击失效），修复后二轮复验见 `D:\core3\_ops-refactor\_work\kb\acceptance.md`（以该记录为准）
 - 交付文档：`D:\core3\_ops-refactor\知识库Vue迁移_20261216.md`
 
@@ -34,6 +34,7 @@
 - **High**：浮层「✎ 让 AI 修改」用真实鼠标点按钮文字失效（`mousedown` 目标是 naive-ui 内部 `span.n-button__content`，原判断只认 `target.id === 'el-sel-float'`，浮层在 `mousedown` 先被隐藏导致 `click` 落空）。修复：`onDocumentMouseDown` 用 `target.closest('#el-sel-float') || floatHostElement().contains(target)`（`floatHostElement()` 从 NButton 组件实例取 `$el`）。单测改为在内部 span 上派发 `mousedown` + 点击；另加真实 Chrome 临时 fixture 用真实鼠标点按钮中心验证弹窗打开（2/2 passed）。
 - **Medium（既有）**：正文页内锚点在真实页面点击整页跳走（`platform-product.js` 捕获阶段可能把 `href` 改写成同页绝对地址）。在 `onViewClick` 中兼容：同 origin/pathname 且带 hash 的链接取回 `anchor.hash` 当页内锚点；真实 Chrome 验证点击后仍停留在经验库页面。未改 `Web_UI/common/platform-product.js`。
 - Low/Nit 一并修：相对 `.md` 不再二次 `decodeURIComponent`（模型只接收已解码 href）；`#el-head` 未加载时为空不再显示 `" @ "`；无 `recent_windows` 时不渲染「全部」按钮；无作者时不渲染空 NDataTable；分类列头恢复窗口口径 `title` 提示；清理 `/tmp/rput-*.b64`；补 changelog。
+- **最终验收 Medium 修复**：提交历史的展开箭头 `.n-data-table-expand-trigger` 点击与行点击叠加导致切换两次相互抵消（点箭头没反应）。`commitRowProps.onClick` 现在跳过 `button, a, .n-data-table-expand-trigger`（箭头自带 toggle 只执行一次）；单测补「点箭头只切换一次」与「点行其他单元格也可切换」（vitest 466→468），`knowledge-library-layout.spec.js` 补真实浏览器点箭头收起/展开断言。
 - 测试补强：搜索/文件读取过期响应竞态用例、提交作者邮箱/完整 sha 断言、窗口作者集合区分（李四只在全量存量出现）、resize/空选区隐藏浮层、卸载后事件监听清理与晚到响应不渲染、页面卸载 reset 与产品标签重复点击刷新、静态断言收紧。
 
 ## 行为说明
@@ -41,10 +42,10 @@
 - 两处有意改进：页头刷新同时重载文件树 + 统计 + 提交历史（旧实现经验标签下只重载文件树）；正文链接带协议（http/https/…）不再被误当仓库内 `.md` 相对文件。
 - 未改 `Web_UI/css/*`；旧 KB 专用 CSS 规则保留（共享 CSS 红线），JS 已无入口。
 
-## 验证（修复后）
-- 远端：`vue-tsc --noEmit` 0；`npx vitest run` **33 files / 466 tests passed**；`npx jest --no-coverage` **136 suites / 2928 passed**；`npm run test:node` **35/35**；`stamp_asset_versions --check`、`check_console_assets`、`check_webui_anchors --quiet`、`check_test_baseline` 全过；`bash docs/api/check_apis.sh` exit 0（测试用例 2845、覆盖充足）。
-- 本地真实 Chrome（本地副本，`BASE=''`）：`tests/e2e/knowledge-library-layout.spec.js` 1 passed、`tests/e2e/product-library.spec.js` 1 passed、`tests/e2e/platform-product-shell.spec.js` 11 passed（共 13 passed）；临时 fixture 验证真实鼠标点击浮层中心可打开 `#/ai-assistant?tab=runtime&src=el&prompt=…`（2/2 passed，含锚点点击不跳走）。
-- 服务：已重启；`/test/` 200、HTML 含 `dfx-knowledge-library-page` 且不含 `pages/experience-library.js`；`console.js` 200 且大小 1649016 与新产物一致；`test_plan_grid` 的 `acg/2026/overall` 行保持（content 5374 字符）。
+## 验证（最终修复后）
+- 远端：`vue-tsc --noEmit` 0；`npx vitest run` **33 files / 468 tests passed**；`npx jest --no-coverage` **136 suites / 2928 passed**；`npm run test:node` **35/35**；`stamp_asset_versions --check`、`check_console_assets`、`check_webui_anchors --quiet`、`check_test_baseline` 全过；`bash docs/api/check_apis.sh` exit 0（测试用例 2845、覆盖充足）。
+- 本地真实 Chrome（本地副本，`BASE=''`）：`knowledge-library-layout.spec.js` 1（含展开箭头断言）、`product-library.spec.js` 1、`platform-product-shell.spec.js` 11、`data-view.spec.js` 1、`ops-overview-dataview.spec.js` 1、`test-plan-grid.spec.js` 2，共 **17 passed**。
+- 服务：已重启（PID 2518493，17:31 左右）；`/test/` 200、HTML 含 `dfx-knowledge-library-page` 且不含 `pages/experience-library.js`；`console.js?v=a11863c2f3` 200 大小 1649046；`test_plan_grid` 的 `acg/2026/overall` 行保持（content 5374 字符）。
 - 已知观察：`tests/e2e/experience-library-ai-thread.spec.js` 依赖 `localhost:80` 真实服务（非本轮范围）；整文件跑时第一条用例在 ai-assistant 的 `src`/预填输入时序上失败（用旧 build 对照同样失败，属既有竞态）；经验库页 `window.elOpenAiSession` 可用且 6/7 通过。
 
 ## 回滚

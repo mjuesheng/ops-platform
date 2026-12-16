@@ -567,6 +567,47 @@ describe('ExperienceLibraryPanel · 提交历史', () => {
     w.unmount();
   });
 
+  it('点击展开箭头只切换一次（行点击与箭头事件不互相抵消）', async () => {
+    const w = await mountPanel();
+    await activate(w);
+    await expandCollapse(w, '提交历史');
+
+    const trigger = w.find('.n-data-table-expand-trigger');
+    expect(trigger.exists()).toBe(true);
+    await trigger.trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('#el-commit-toggle-0').attributes('aria-expanded')).toBe('true');
+    expect(w.find('#el-commit-detail-0').exists()).toBe(true);
+
+    await w.find('.n-data-table-expand-trigger').trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('#el-commit-toggle-0').attributes('aria-expanded')).toBe('false');
+    expect(w.find('#el-commit-detail-0').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('点击提交行其他单元格也能展开/收起', async () => {
+    const w = await mountPanel();
+    await activate(w);
+    await expandCollapse(w, '提交历史');
+
+    const row = w.find('.kb-commit-row');
+    expect(row.exists()).toBe(true);
+    const cells = row.findAll('td');
+    const authorCell = cells.find((cell) => cell.text().includes('QA'));
+    expect(authorCell).toBeTruthy();
+    await authorCell!.trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('#el-commit-toggle-0').attributes('aria-expanded')).toBe('true');
+    await authorCell!.trigger('click');
+    await flushPromises();
+    expect(w.find('#el-commit-toggle-0').attributes('aria-expanded')).toBe('false');
+    w.unmount();
+  });
+
   it('提交历史加载失败显示错误', async () => {
     commitsResponse = { success: false, error: 'CLONE_FAILED' };
     const w = await mountPanel();

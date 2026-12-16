@@ -91,6 +91,8 @@ test('经验库全局桥由 KnowledgeLibraryPage 注册，并保留 elOpenAiSess
 test('选中浮层点击/页内锚点改写/单次解码的回归锚点', () => {
     expect(PANEL).toContain("target.closest?.('#el-sel-float')");
     expect(PANEL).toContain('anchor.pathname === window.location.pathname && anchor.hash');
+    // 展开箭头自带 toggle，行点击不能再切一次
+    expect(PANEL).toContain(".n-data-table-expand-trigger");
     // 相对链接归一函数不再自己 decode，避免组件解码后又解一次
     const resolve = MODEL.slice(MODEL.indexOf('export function elResolveRelativeFile('));
     const block = resolve.slice(0, resolve.indexOf('\n}'));

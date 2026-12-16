@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils';
+import { createRouter, createWebHashHistory } from 'vue-router';
 
 vi.mock('naive-ui', async () => {
   const { defineComponent, h } = await import('vue');
@@ -75,9 +76,22 @@ const INITIAL: Record<string, unknown> = {
   '/api/testclaw/env-stats': { data: [{ suspected_bug: 1, pending: 0 }, { suspected_bug: 0, pending: 2 }] },
 };
 
-let currentData: Record<string, any>;
+let currentData: Record<string, unknown>;
 let fetchMock: ReturnType<typeof vi.fn>;
-let consoleGo: ReturnType<typeof vi.fn>;
+let router: ReturnType<typeof createRouter>;
+
+const EmptyRoute = { render: () => null };
+
+function createTestRouter() {
+  return createRouter({
+    history: createWebHashHistory(),
+    routes: ['dashboard', 'monitor', 'environments', 'ops', 'test-suite'].map((name) => ({
+      path: `/${name}`,
+      name,
+      component: EmptyRoute,
+    })),
+  });
+}
 
 function keyFor(url: string): string {
   const u = String(url);
@@ -86,9 +100,8 @@ function keyFor(url: string): string {
 
 beforeEach(() => {
   currentData = JSON.parse(JSON.stringify(INITIAL));
-  (window as unknown as { API_BASE: string }).API_BASE = '';
-  consoleGo = vi.fn();
-  (window as unknown as { ConsoleRouter: unknown }).ConsoleRouter = { go: consoleGo };
+  window.API_BASE = '';
+  router = createTestRouter();
   fetchMock = vi.fn((url: string) => {
     const key = keyFor(url);
     if (currentData[key] === undefined) {
@@ -108,7 +121,9 @@ afterEach(() => {
 enableAutoUnmount(afterEach);
 
 async function mountPage() {
-  const w = mount(DashboardPage);
+  await router.push('/dashboard');
+  await router.isReady();
+  const w = mount(DashboardPage, { global: { plugins: [router] } });
   await flushPromises();
   await flushPromises();
   return w;
@@ -201,11 +216,12 @@ describe('DashboardPage · 加载与指标', () => {
 });
 
 describe('DashboardPage · 交互与生命周期', () => {
-  it('查看告警按钮通过 ConsoleRouter 跳到 monitor 的 alerts 标签', async () => {
+  it('查看告警按钮通过 vue-router 跳到 monitor 的 alerts 标签', async () => {
     const w = await mountPage();
+    const push = vi.spyOn(router, 'push');
     const btn = w.findAll('button').find((b) => b.text().includes('查看告警'))!;
     await btn.trigger('click');
-    expect(consoleGo).toHaveBeenCalledWith('monitor', { tab: 'alerts' });
+    expect(push).toHaveBeenCalledWith({ name: 'monitor', query: { tab: 'alerts' } });
     w.unmount();
   });
 

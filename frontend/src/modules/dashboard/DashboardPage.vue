@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { RouterLink, useRouter } from 'vue-router';
 import { NAlert, NButton, NCard, NEmpty, NSpin, NStatistic, NTag } from 'naive-ui';
 import { Activity, RefreshCw } from 'lucide-vue-next';
 
@@ -16,11 +17,74 @@ import { Activity, RefreshCw } from 'lucide-vue-next';
  * 页面容器常驻 DOM（#page-dashboard），进入看板刷新、离开看板取消请求。
  */
 
+interface MonitorSummary {
+  total?: number;
+  monitored?: number;
+  collectErrors?: string[];
+}
+
+interface HealthSummary {
+  total?: number;
+  offlineAlerts?: number;
+  storageAlerts?: number;
+}
+
+interface OpsSummary {
+  total?: number;
+  inspectEnabled?: number;
+  collectEnabled?: number;
+  anyEnabled?: number;
+  issueCount?: number;
+}
+
+interface PipelineSuiteStats {
+  total?: number;
+  completed?: number;
+  failed?: number;
+  running?: number;
+  pending?: number;
+  interrupted?: number;
+}
+
+interface TestclawTypeStats {
+  total?: number;
+  completed?: number;
+  unconfirmed?: number;
+}
+
+interface TestclawStats {
+  stability?: TestclawTypeStats;
+  reliability?: TestclawTypeStats;
+}
+
+interface DashboardAnomaly {
+  time?: string | number | null;
+  env_ip?: string | null;
+  level?: string | null;
+  message?: string | null;
+}
+
+interface EnvStatItem {
+  suspected_bug?: number | string | null;
+  pending?: number | string | null;
+}
+
+interface DashboardData {
+  monitor?: MonitorSummary;
+  health?: HealthSummary;
+  ops?: OpsSummary;
+  pipelineStats?: PipelineSuiteStats;
+  testclaw?: TestclawStats;
+  anomalies?: DashboardAnomaly[];
+  envStats?: EnvStatItem[];
+}
+
+type DashboardRouteName = 'test-suite' | 'ops' | 'environments' | 'monitor';
 interface Metric {
   title: string;
   value: string | number;
   subtitle: string;
-  click: string;
+  click: DashboardRouteName;
 }
 
 interface StatItem {
@@ -29,6 +93,7 @@ interface StatItem {
   tone: string;
 }
 
+type SourceKey = keyof DashboardData;
 const SOURCES = [
   ['monitor', '监控覆盖', '/api/dashboard/monitor-summary'],
   ['health', '环境状态', '/api/dashboard/health-summary'],
@@ -37,9 +102,10 @@ const SOURCES = [
   ['testclaw', '巡检记录', '/api/testclaw/stats'],
   ['anomalies', '近期异常', '/api/dashboard/anomalies?limit=6'],
   ['envStats', '巡检结果', '/api/testclaw/env-stats'],
-] as const;
+] as const satisfies ReadonlyArray<readonly [SourceKey, string, string]>;
 
-const data = reactive<Record<string, any>>({});
+const router = useRouter();
+const data = shallowRef<DashboardData>({});
 const loaded = ref(false);
 const loading = ref(false);
 const statusText = ref('正在加载数据…');
@@ -52,7 +118,11 @@ let controller: AbortController | undefined;
 let requestSeq = 0;
 
 function apiBase(): string {
-  return (window as unknown as { API_BASE?: string }).API_BASE ?? '';
+  return window.API_BASE ?? '';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 function count(value: unknown): number {
@@ -60,16 +130,16 @@ function count(value: unknown): number {
   return Number.isFinite(number) ? Math.max(0, number) : 0;
 }
 
-function aiTotal(key: string): number {
-  const inspections = data.testclaw;
+function aiTotal(key: keyof TestclawTypeStats): number {
+  const inspections = data.value.testclaw;
   return count(inspections?.stability?.[key]) + count(inspections?.reliability?.[key]);
 }
 
 const metrics = computed<Metric[]>(() => {
-  const suite = data.pipelineStats;
-  const health = data.health;
-  const ops = data.ops;
-  const monitor = data.monitor;
+  const suite = data.value.pipelineStats;
+  const health = data.value.health;
+  const ops = data.value.ops;
+  const monitor = data.value.monitor;
   const total = count(suite?.total);
   const finished = count(suite?.completed);
   const environments = count(health?.total);
@@ -109,12 +179,12 @@ const metrics = computed<Metric[]>(() => {
   ];
 });
 
-const opsAvailable = computed(() => Boolean(data.ops || data.testclaw || data.envStats));
+const opsAvailable = computed(() => Boolean(data.value.ops || data.value.testclaw || data.value.envStats));
 const opsStats = computed<StatItem[]>(() => {
-  const inspections = data.testclaw;
-  const envStats = data.envStats;
+  const inspections = data.value.testclaw;
+  const envStats = data.value.envStats;
   const suspected = Array.isArray(envStats)
-    ? envStats.filter((env: any) => Number(env?.suspected_bug) > 0).length
+    ? envStats.filter((env) => Number(env?.suspected_bug) > 0).length
     : '—';
   return [
     { label: '巡检记录', count: inspections ? aiTotal('total') : '—', tone: 'neutral' },
@@ -124,13 +194,13 @@ const opsStats = computed<StatItem[]>(() => {
   ];
 });
 const pendingCount = computed<number | null>(() => {
-  const envStats = data.envStats;
+  const envStats = data.value.envStats;
   if (!Array.isArray(envStats)) return null;
-  return envStats.filter((env: any) => Number(env?.pending) > 0).length;
+  return envStats.filter((env) => Number(env?.pending) > 0).length;
 });
 
 const runnerStats = computed<StatItem[]>(() => {
-  const suite = data.pipelineStats;
+  const suite = data.value.pipelineStats;
   return [
     { label: '已完成', count: count(suite?.completed), tone: 'success' },
     { label: '失败', count: count(suite?.failed), tone: 'danger' },
@@ -144,7 +214,7 @@ const runnerTotal = computed(() =>
 );
 
 const healthStats = computed<StatItem[]>(() => {
-  const health = data.health;
+  const health = data.value.health;
   const total = count(health?.total);
   const offline = Math.min(total, count(health?.offlineAlerts));
   return [
@@ -154,11 +224,9 @@ const healthStats = computed<StatItem[]>(() => {
   ];
 });
 
-const monitorErrors = computed<string[]>(() =>
-  Array.isArray(data.monitor?.collectErrors) ? data.monitor.collectErrors : [],
-);
+const monitorErrors = computed<string[]>(() => data.value.monitor?.collectErrors ?? []);
 const monitorStats = computed<StatItem[]>(() => {
-  const monitor = data.monitor;
+  const monitor = data.value.monitor;
   return [
     {
       label: '已启用',
@@ -170,22 +238,18 @@ const monitorStats = computed<StatItem[]>(() => {
 });
 
 const anomalyMode = computed<'empty' | 'list' | 'unavailable'>(() => {
-  const anomalies = data.anomalies;
+  const anomalies = data.value.anomalies;
   if (anomaliesFresh.value && !anomalies?.length) return 'empty';
   if (anomalies?.length) return 'list';
   return 'unavailable';
 });
 
 const anomalyItems = computed(() =>
-  (Array.isArray(data.anomalies) ? data.anomalies : []).map((anomaly: any) => ({
+  (Array.isArray(data.value.anomalies) ? data.value.anomalies : []).map((anomaly) => ({
     ...anomaly,
     timeInfo: timeInfo(anomaly.time),
   })),
 );
-
-function envLink(ip: unknown): string {
-  return '#/environments?envIp=' + encodeURIComponent(String(ip));
-}
 
 function timeInfo(value: unknown): { iso: string; label: string } | null {
   if (!value) return null;
@@ -215,11 +279,11 @@ async function refresh() {
     SOURCES.map(async ([key, , path]) => {
       const response = await fetch(apiBase() + path, { signal: current.signal });
       if (!response.ok) throw new Error('HTTP ' + response.status);
-      const json = await response.json();
-      if (!json || typeof json !== 'object' || json.error || json.success === false) {
+      const json: unknown = await response.json();
+      if (!isRecord(json) || json.error || json.success === false) {
         throw new Error('读取统计失败');
       }
-      if (key === 'pipelineStats') return json.suite || {};
+      if (key === 'pipelineStats') return isRecord(json.suite) ? json.suite : {};
       if (key === 'anomalies') {
         if (!Array.isArray(json.data)) throw new Error('Invalid anomaly data');
         return json.data;
@@ -236,12 +300,39 @@ async function refresh() {
   loaded.value = true;
 
   const failed: string[] = [];
+  const next: DashboardData = { ...data.value };
   results.forEach((result, index) => {
     const [key, label] = SOURCES[index];
     if (key === 'anomalies') anomaliesFresh.value = result.status === 'fulfilled';
-    if (result.status === 'fulfilled') data[key] = result.value;
-    else failed.push(label);
+    if (result.status !== 'fulfilled') {
+      failed.push(label);
+      return;
+    }
+    switch (key) {
+      case 'monitor':
+        next.monitor = result.value as MonitorSummary;
+        break;
+      case 'health':
+        next.health = result.value as HealthSummary;
+        break;
+      case 'ops':
+        next.ops = result.value as OpsSummary;
+        break;
+      case 'pipelineStats':
+        next.pipelineStats = result.value as PipelineSuiteStats;
+        break;
+      case 'testclaw':
+        next.testclaw = result.value as TestclawStats;
+        break;
+      case 'anomalies':
+        next.anomalies = result.value as DashboardAnomaly[];
+        break;
+      case 'envStats':
+        next.envStats = result.value as EnvStatItem[];
+        break;
+    }
   });
+  data.value = next;
 
   if (failed.length < SOURCES.length) {
     const now = new Date();
@@ -251,7 +342,7 @@ async function refresh() {
   if (failed.length) {
     setStatus('刷新失败：' + failed.join('、'), 'warning');
   } else {
-    const anomalies = data.anomalies || [];
+    const anomalies = data.value.anomalies || [];
     setStatus(
       anomalies.length
         ? `已列出近 24 小时最近 ${anomalies.length} 条异常`
@@ -262,10 +353,7 @@ async function refresh() {
 }
 
 function goAlerts() {
-  const consoleRouter = (window as unknown as { ConsoleRouter?: { go?: (name: string, params?: object) => void } })
-    .ConsoleRouter;
-  if (consoleRouter?.go) consoleRouter.go('monitor', { tab: 'alerts' });
-  else window.location.hash = '#/monitor?tab=alerts';
+  void router.push({ name: 'monitor', query: { tab: 'alerts' } });
 }
 
 function onActivate() {
@@ -320,19 +408,19 @@ onBeforeUnmount(() => {
     </div>
 
     <section id="dashboard-kpi-grid" aria-label="核心指标" :aria-busy="loading ? 'true' : undefined">
-      <a v-for="metric in metrics" :key="metric.title" class="metric-link" :href="'#/' + metric.click">
+      <RouterLink v-for="metric in metrics" :key="metric.title" class="metric-link" :to="{ name: metric.click }">
         <NCard size="small" hoverable>
           <NStatistic :label="metric.title">{{ metric.value }}</NStatistic>
           <div class="metric-note">{{ metric.subtitle }}</div>
         </NCard>
-      </a>
+      </RouterLink>
     </section>
 
     <div class="dashboard-overview-row">
       <section class="dashboard-section" aria-labelledby="dashboard-ops-title">
         <header>
           <h2 id="dashboard-ops-title">运维任务</h2>
-          <a href="#/ops">查看环境运维</a>
+          <RouterLink :to="{ name: 'ops' }">查看环境运维</RouterLink>
         </header>
         <div id="dashboard-ops-summary" class="dashboard-panel-content">
           <NSpin v-if="!loaded" size="small" />
@@ -345,10 +433,10 @@ onBeforeUnmount(() => {
             </dl>
             <ul class="dashboard-panel-facts">
               <li v-if="data.ops">
-                启用巡检 <strong>{{ count(data.ops.inspectEnabled) }}/{{ count(data.ops.total) }}</strong>
+                启用巡检 <strong>{{ count(data.ops?.inspectEnabled) }}/{{ count(data.ops?.total) }}</strong>
               </li>
               <li v-if="data.ops">
-                日志采集 <strong>{{ count(data.ops.collectEnabled) }}/{{ count(data.ops.total) }}</strong>
+                日志采集 <strong>{{ count(data.ops?.collectEnabled) }}/{{ count(data.ops?.total) }}</strong>
               </li>
               <li v-if="pendingCount !== null">
                 有待确认结果 <strong>{{ pendingCount }}</strong> 个环境
@@ -375,11 +463,11 @@ onBeforeUnmount(() => {
               <div>
                 <strong>{{ anomaly.message || '异常记录' }}</strong>
                 <div class="dashboard-attention-meta">
-                  <a
+                  <RouterLink
                     v-if="anomaly.env_ip"
                     class="dashboard-env-link"
-                    :href="envLink(anomaly.env_ip)"
-                  >{{ anomaly.env_ip }}</a>
+                    :to="{ name: 'environments', query: { envIp: String(anomaly.env_ip) } }"
+                  >{{ anomaly.env_ip }}</RouterLink>
                   <time
                     v-if="anomaly.timeInfo"
                     :datetime="anomaly.timeInfo.iso"
@@ -397,7 +485,7 @@ onBeforeUnmount(() => {
       <section class="dashboard-section" aria-labelledby="dashboard-suite-title">
         <header>
           <h2 id="dashboard-suite-title">测试套执行</h2>
-          <a href="#/test-suite">查看流水线</a>
+          <RouterLink :to="{ name: 'test-suite' }">查看流水线</RouterLink>
         </header>
         <div id="dashboard-testclaw-summary" class="dashboard-panel-content">
           <NSpin v-if="!loaded" size="small" />
@@ -424,7 +512,7 @@ onBeforeUnmount(() => {
       <section class="dashboard-section" aria-labelledby="dashboard-environment-title">
         <header>
           <h2 id="dashboard-environment-title">环境状态</h2>
-          <a href="#/environments">查看环境</a>
+          <RouterLink :to="{ name: 'environments' }">查看环境</RouterLink>
         </header>
         <div id="dashboard-monitor-summary" class="dashboard-panel-content">
           <NSpin v-if="!loaded" size="small" />
@@ -443,7 +531,7 @@ onBeforeUnmount(() => {
       <section class="dashboard-section" aria-labelledby="dashboard-monitor-title">
         <header>
           <h2 id="dashboard-monitor-title">监控覆盖</h2>
-          <a href="#/monitor">查看监控</a>
+          <RouterLink :to="{ name: 'monitor' }">查看监控</RouterLink>
         </header>
         <div id="dashboard-issue-summary" class="dashboard-panel-content">
           <NSpin v-if="!loaded" size="small" />
@@ -456,7 +544,7 @@ onBeforeUnmount(() => {
             </dl>
             <ul v-if="monitorErrors.length" class="dashboard-collect-list">
               <li v-for="ip in monitorErrors.slice(0, 10)" :key="ip">
-                <a class="dashboard-env-link" :href="envLink(ip)">{{ ip }}</a>
+                <RouterLink class="dashboard-env-link" :to="{ name: 'environments', query: { envIp: ip } }">{{ ip }}</RouterLink>
               </li>
             </ul>
           </template>

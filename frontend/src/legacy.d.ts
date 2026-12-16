@@ -1,6 +1,7 @@
 export {};
 declare global {
   interface Window {
+    API_BASE?: string;
     PlatformProduct: {
       current(): string | null;
       select(value: string): void;

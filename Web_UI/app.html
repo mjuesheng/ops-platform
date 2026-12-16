@@ -17,8 +17,7 @@
     <script src="pages/monitor-processes.js?v=818daac136"></script>
     <!-- 必须在 nav.js 之前：nav.js 的 pageModules 是立即求值，
          其中引用的 init/destroy 函数此刻必须已定义，否则抛 ReferenceError 导致全局导航失效 -->
-    <script src="pages/experience-library.js?v=5f9afb9f29"></script>
-    <script src="common/nav.js?v=711dab1b8a"></script>
+    <script src="common/nav.js?v=41cc3a7c81"></script>
     <script src="pages/test-suite.js?v=1bb2fa87ba"></script>
     <script src="pages/detail-actions.js?v=e2f2b3acc8"></script>
     <script src="pages/environments.js?v=b2e3ef6092"></script>
@@ -55,9 +54,9 @@
             animation: tcJumpFade 3s ease-out forwards;
         }
     </style>
-    <link rel="stylesheet" href="console-assets/console.css?v=32b7df4e2b">
+    <link rel="stylesheet" href="console-assets/console.css?v=ece91c42d0">
     <link rel="stylesheet" href="css/component-alignment.css?v=5ed76871d8">
-    <script type="module" src="console-assets/console.js?v=a734f5d7b6"></script>
+    <script type="module" src="console-assets/console.js?v=41ea770e3e"></script>
     <link rel="stylesheet" href="css/platform-8191.css?v=7204e27668">
 </head>
 <body>
@@ -1046,83 +1045,9 @@
                 <dfx-special-check-page></dfx-special-check-page>
             </div>
 
+            <!-- 知识库已迁到 Vue 组件（运维经验库 + 产品知识库）；外层容器与 id 保留 -->
             <div id="page-experience-library" class="page-container">
-                <div class="header">
-                    <div><h1>知识库</h1></div>
-                    <div class="btn-group">
-                        <dfx-button onclick="goBackToPreviousPage()" data-kind="default" data-label="返回" data-icon="back"></dfx-button>
-                        <dfx-button onclick="kbRefresh()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
-                    </div>
-                </div>
-                <div class="kb-tabs" role="group" aria-label="知识库分类">
-                    <button type="button" class="kb-tab active" id="kb-tab-experience"
-                        aria-pressed="true" aria-controls="kb-panel-experience"
-                        onclick="switchKbTab('experience')">运维经验库</button>
-                    <button type="button" class="kb-tab" id="kb-tab-product"
-                        aria-pressed="false" aria-controls="kb-panel-product"
-                        onclick="switchKbTab('product')">产品知识库</button>
-                </div>
-                <section id="kb-panel-experience" aria-labelledby="kb-tab-experience">
-                    <div class="kb-reading">
-                        <aside class="kb-file-panel" aria-label="经验文件">
-                            <div class="kb-panel-top">
-                                <h2>经验文件</h2>
-                                <span id="el-head" class="kb-muted"></span>
-                            </div>
-                            <div class="kb-search-bar">
-                                <input id="el-search-input" type="search" class="filter-input"
-                                    aria-label="搜索经验内容" placeholder="搜索经验内容"
-                                    title="多个词用空格分隔" oninput="onElSearchInput(this.value)">
-                                <button type="button" class="btn btn-secondary" id="el-search-clear"
-                                    style="display:none" onclick="clearElSearch()">清空</button>
-                            </div>
-                            <div id="el-sync-warning"></div>
-                            <div class="kb-file-scroll">
-                                <div id="el-search-results"></div>
-                                <div id="el-file-tree"></div>
-                            </div>
-                        </aside>
-                        <section class="kb-document" aria-labelledby="el-editor-title">
-                            <div class="kb-panel-top">
-                                <h2 id="el-editor-title">经验正文</h2>
-                                <dfx-button onclick="elOpenAiSession()" data-kind="primary" data-label="AI修改经验" data-icon="edit"></dfx-button>
-                            </div>
-                            <div id="el-view" class="ai-message assistant" tabindex="0"
-                                role="region" aria-labelledby="el-editor-title">
-                                <dfx-state data-kind="empty" data-label="选择经验文件查看正文"></dfx-state>
-                            </div>
-                            <div class="kb-reading-hint kb-muted">选中正文可让 AI 修改对应段落。经验条目数量由平台自动同步。</div>
-                        </section>
-                    </div>
-                    <details class="kb-fold">
-                        <summary>经验统计</summary>
-                        <p id="el-stats-note" class="kb-muted"></p>
-                        <div id="el-stats">
-                            <dfx-state data-kind="loading" data-label="加载中..."></dfx-state>
-                        </div>
-                    </details>
-                    <details class="kb-fold">
-                        <summary>提交历史</summary>
-                        <p id="el-commit-more" class="kb-muted">仅展示最近 20 条</p>
-                        <div class="kb-commit-scroll">
-                            <table class="console-list kb-commit-list">
-                                <thead><tr>
-                                    <th scope="col">Commit</th>
-                                    <th scope="col">提交信息</th>
-                                    <th scope="col">作者</th>
-                                    <th scope="col">时间</th>
-                                    <th scope="col">变更文件</th>
-                                </tr></thead>
-                                <tbody id="el-commit-body">
-                                    <tr><td colspan="5"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </details>
-                </section>
-                <section id="kb-panel-product" style="display:none" aria-labelledby="kb-tab-product">
-                    <dfx-product-library-page style="display:flex;flex-direction:column;flex:1;min-height:0;min-width:0"></dfx-product-library-page>
-                </section>
+                <dfx-knowledge-library-page style="display:flex;flex-direction:column;flex:1;min-height:0;min-width:0"></dfx-knowledge-library-page>
             </div>
             <!-- 模型库（只读） -->
             <div id="page-model-library" class="page-container">
@@ -1132,13 +1057,7 @@
     </div>
 
 
-            <!-- 产品知识卡详情抽屉由 dfx-product-library-page 渲染（Teleport 到 body） -->
-
-    <!-- 选中文本后浮在鼠标旁的「让 AI 修改」按钮 -->
-    <button id="el-sel-float" class="btn btn-primary"
-        style="display:none;position:fixed;z-index:9998;padding:4px 10px;font-size:12px;
-               box-shadow:0 2px 10px rgba(0,0,0,.18)"
-        onclick="elOpenAiSessionForSelection()">✎ 让 AI 修改</button>
+    <!-- 知识库选中文本浮层按钮由 dfx-knowledge-library-page 渲染（Teleport 到 body） -->
 
     <!-- 会话审批记录弹窗 -->
     <div class="modal" id="perm-records-modal">

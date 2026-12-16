@@ -6,6 +6,7 @@
  * 行为测试在：
  *   - frontend/src/modules/product-library/productLibraryModel.test.ts（纯函数）
  *   - frontend/src/modules/product-library/ProductLibraryPanel.test.ts（组件）
+ *   - frontend/src/modules/knowledge-library/KnowledgeLibraryPage.test.ts（标签与全局桥）
  * 这里守住：页面结构、只读接口、旧 legacy 文件不再被引用。
  */
 const fs = require('fs');
@@ -14,21 +15,27 @@ const path = require('path');
 const ROOT = path.join(__dirname, '../..');
 const VUE = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/product-library/ProductLibraryPanel.vue'), 'utf8');
 const MODEL = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/product-library/productLibraryModel.ts'), 'utf8');
+const PAGE = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/knowledge-library/KnowledgeLibraryPage.vue'), 'utf8');
 const HTML = fs.readFileSync(path.join(ROOT, 'Web_UI/app.html'), 'utf8');
 
-test('产品知识库在 app.html 中以 Vue 组件挂载，旧 product-library.js 已退役', () => {
-    expect(HTML).toContain('id="kb-panel-product"');
-    expect(HTML).toContain('<dfx-product-library-page');
+test('产品知识库随知识库页以 Vue 组件挂载，旧 product-library.js 已退役', () => {
+    expect(HTML).toContain('<dfx-knowledge-library-page');
     expect(HTML).not.toContain('pages/product-library.js');
+    expect(PAGE).toContain('id="kb-panel-product"');
+    expect(PAGE).toContain('ProductLibraryPanel');
     expect(fs.existsSync(path.join(ROOT, 'Web_UI/pages/product-library.js'))).toBe(false);
 });
 
-test('仍保留知识库两个全局桥：switchKbTab / kbRefresh', () => {
-    expect(VUE).toContain('function switchKbTab(');
-    expect(VUE).toContain('function kbRefresh(');
-    expect(VUE).toContain('win.switchKbTab');
-    expect(VUE).toContain('win.kbRefresh');
-    expect(VUE).toContain('destroyProductLibraryPage');
+test('知识库全局桥 switchKbTab / kbRefresh 移到 KnowledgeLibraryPage，产品面板由页驱动', () => {
+    expect(PAGE).toContain('function switchKbTab(');
+    expect(PAGE).toContain('function kbRefresh(');
+    expect(PAGE).toContain('win.switchKbTab = switchKbTab');
+    expect(PAGE).toContain('win.kbRefresh = kbRefresh');
+    expect(PAGE).toContain('win.destroyProductLibraryPage = destroyProductLibraryPage');
+    expect(PAGE).toContain('win.elOpenAiSession = elOpenAiSession');
+    expect(VUE).toContain('defineExpose({ activate, refresh, reset, closeDetail })');
+    expect(VUE).not.toContain('win.switchKbTab');
+    expect(VUE).not.toContain('win.kbRefresh');
 });
 
 test('只读接口与旧的持久化键保持一致', () => {

@@ -25,7 +25,8 @@ const pageModules = {
     'inspection-detail': { init: initInspectionDetail, destroy: destroyInspectionDetail },
     'pipeline-inspection': { init: initPipelineInspection, destroy: destroyPipelineInspection },
     'testclaw-detail': { init: initTestclawDetail, destroy: destroyTestclawDetail },
-    'experience-library': { init: initExperienceLibraryPage, destroy: destroyExperienceLibraryPage },
+    // 知识库已迁移为 Vue（<dfx-knowledge-library-page>），这里只派发进入/离开事件
+    'experience-library': { init: initExperienceLibrary, destroy: destroyExperienceLibrary },
     'model-library': { init: initModelLibrary },
     'special-check': { init: initSpecialCheck, destroy: destroySpecialCheck },
     'pipeline-detail': { init: initPipelineDetail, destroy: destroyPipelineDetail },
@@ -235,6 +236,18 @@ function initModelLibrary() {
     // 模型库已迁到 Vue（<dfx-model-library-page>）：进入页面时通知组件加载目录。
     if (document.querySelector('dfx-model-library-page')) {
         window.dispatchEvent(new Event('model-library-activate'));
+    }
+}
+function initExperienceLibrary() {
+    // 知识库已迁到 Vue（<dfx-knowledge-library-page>）：进入页面时刷新经验库数据。
+    if (document.querySelector('dfx-knowledge-library-page')) {
+        window.dispatchEvent(new Event('knowledge-library-activate'));
+    }
+}
+function destroyExperienceLibrary() {
+    // 离开知识库时关闭产品知识库抽屉并重置，下次进入重新初始化。
+    if (document.querySelector('dfx-knowledge-library-page')) {
+        window.dispatchEvent(new Event('knowledge-library-deactivate'));
     }
 }
 function initSpecialCheck() {

@@ -25,5 +25,13 @@ declare global {
     showUpgradeModal(ip: string): void;
     toggleUserMenu(): void;
     logout(): Promise<void>;
+    goBackToPreviousPage?: () => void;
+    showToast?: (message: string, type?: string) => void;
+    formatMessageContent?: (content: string, opts?: { allowRelativeLinks?: boolean }) => string;
+    switchKbTab?: (name: string) => void;
+    kbRefresh?: () => unknown;
+    destroyProductLibraryPage?: () => void;
+    elOpenAiSession?: (selection?: string) => void;
+    elOpenAiSessionForSelection?: () => void;
   }
 }

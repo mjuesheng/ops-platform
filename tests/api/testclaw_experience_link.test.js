@@ -6,14 +6,16 @@
  *  1. 详情弹窗正文里出现经验库登记过的 8 位 ID 时要加链接，
  *     且只认白名单（索引 + 本条异常自带），不能把任意 hex 都标成入口；
  *  2. 点击在新标签页打开 `#experience-library?expId=...`；
- *  3. 经验库页读到 expId 后按 `/ids` 索引定位文件并高亮。
+ *  3. 经验库页（Vue 迁移后）读到 expId 后按 `/ids` 索引定位文件并高亮。
  */
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '../..');
 const detail = fs.readFileSync(path.join(ROOT, 'Web_UI/pages/testclaw-detail.js'), 'utf8');
-const library = fs.readFileSync(path.join(ROOT, 'Web_UI/pages/experience-library.js'), 'utf8');
+const page = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/knowledge-library/KnowledgeLibraryPage.vue'), 'utf8');
+const panel = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/knowledge-library/ExperienceLibraryPanel.vue'), 'utf8');
+const model = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/knowledge-library/knowledgeLibraryModel.ts'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'Web_UI/css/pages.css'), 'utf8');
 
 describe('AI 运维详情记录：经验ID 可点跳转', () => {
@@ -39,24 +41,26 @@ describe('AI 运维详情记录：经验ID 可点跳转', () => {
 });
 
 describe('经验库页：expId 深链定位并高亮', () => {
-    test('初始化读页面参数 expId', () => {
-        expect(library).toContain("params.expId");
-        expect(library).toContain('loadElFileTree().then(() => {');
-        expect(library).toContain('if (expId) elOpenExperienceId(expId);');
+    test('初始化/激活读页面参数 expId 并交给经验库定位', () => {
+        expect(model).toContain('export function readExpIdFromHash(');
+        expect(page).toContain('const expId = readExpIdFromHash(window.location.hash);');
+        expect(page).toContain('void experienceRef.value?.activate(expId);');
+        expect(panel).toContain('async function activate(expId?: string)');
+        expect(panel).toContain('if (wanted) await openExperienceId(wanted);');
     });
 
     test('先查 /ids 索引，查不到再退回全文搜索', () => {
-        expect(library).toContain('function elOpenExperienceId(id)');
-        expect(library).toContain('`${EL_API}/ids`');
-        expect(library).toContain('`${EL_API}/search?q=${encodeURIComponent(expId)}&limit=1`');
-        expect(library).toContain('await openElFile(encodeURIComponent(filePath));');
-        expect(library).toContain('elHighlightExperienceId(expId);');
+        expect(panel).toContain('function loadIdIndex()');
+        expect(panel).toContain('`${KL_API}/ids`');
+        expect(panel).toContain('`${KL_API}/search?q=${encodeURIComponent(expId)}&limit=1`');
+        expect(panel).toContain('await openFile(filePath);');
+        expect(panel).toContain('highlightExperienceId(viewerInner.value, expId);');
     });
 
     test('高亮命中并滚动到第一处', () => {
-        expect(library).toContain('function elHighlightExperienceId(id)');
-        expect(library).toContain("mark.className = 'el-exp-highlight';");
-        expect(library).toContain("first.scrollIntoView({ block: 'center', behavior: 'smooth' })");
+        expect(model).toContain('export function highlightExperienceId(');
+        expect(model).toContain("mark.className = 'el-exp-highlight';");
+        expect(model).toContain("first.scrollIntoView({ block: 'center', behavior: 'smooth' })");
     });
 
     test('样式已定义', () => {

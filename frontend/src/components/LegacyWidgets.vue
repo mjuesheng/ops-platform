@@ -37,8 +37,8 @@ if (!customElements.get('dfx-special-check-page'))
   customElements.define('dfx-special-check-page', class extends WidgetHost {});
 if (!customElements.get('dfx-model-library-page'))
   customElements.define('dfx-model-library-page', class extends WidgetHost {});
-if (!customElements.get('dfx-product-library-page'))
-  customElements.define('dfx-product-library-page', class extends WidgetHost {});
+if (!customElements.get('dfx-knowledge-library-page'))
+  customElements.define('dfx-knowledge-library-page', class extends WidgetHost {});
 if (!customElements.get('dfx-test-plan-page'))
   customElements.define('dfx-test-plan-page', class extends WidgetHost {});
 </script>
@@ -52,7 +52,7 @@ import PersonnelPage from '../modules/personnel/PersonnelPage.vue';
 import DashboardPage from '../modules/dashboard/DashboardPage.vue';
 import SpecialCheckPage from '../modules/special-check/SpecialCheckPage.vue';
 import ModelLibraryPage from '../modules/model-library/ModelLibraryPage.vue';
-import ProductLibraryPanel from '../modules/product-library/ProductLibraryPanel.vue';
+import KnowledgeLibraryPage from '../modules/knowledge-library/KnowledgeLibraryPage.vue';
 import TestPlanPage from '../modules/test-plan/TestPlanPage.vue';
 import { NButton, NCard, NEmpty, NSpin, NStatistic } from 'naive-ui';
 import {
@@ -135,7 +135,7 @@ function typeFor(host: HTMLElement) {
     <DashboardPage v-else-if="host.localName === 'dfx-dashboard-page'" />
     <SpecialCheckPage v-else-if="host.localName === 'dfx-special-check-page'" />
     <ModelLibraryPage v-else-if="host.localName === 'dfx-model-library-page'" />
-    <ProductLibraryPanel v-else-if="host.localName === 'dfx-product-library-page'" />
+    <KnowledgeLibraryPage v-else-if="host.localName === 'dfx-knowledge-library-page'" />
     <TestPlanPage v-else-if="host.localName === 'dfx-test-plan-page'" />
     <SmartTable
       v-else-if="host.localName === 'dfx-smart-table'"

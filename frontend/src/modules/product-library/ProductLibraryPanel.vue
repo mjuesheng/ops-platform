@@ -38,8 +38,8 @@ import {
 /**
  * 产品知识库（只读，原 Web_UI/pages/product-library.js 的 Vue 迁移）。
  *
- * 挂在知识库页的「产品知识库」标签下；标签切换/页头刷新仍由全局
- * switchKbTab / kbRefresh 驱动（这里注册同名 window 函数，保持现有调用点不变）。
+ * 挂在知识库页的「产品知识库」标签下，由 KnowledgeLibraryPage 通过
+ * activate / refresh / reset / closeDetail 驱动（不再自己注册 window 桥）。
  *
  * 旧行为对齐：
  *  - GET overview → 头信息/同步失败提示 → 服务端分页列表 cards（搜索/筛选/排序/分页都在后端）
@@ -67,12 +67,7 @@ interface UnifiedTableState {
 }
 
 type WindowBridge = {
-  switchKbTab?: (name: string) => void;
-  kbRefresh?: () => unknown;
-  destroyProductLibraryPage?: () => void;
-  plCloseDetail?: () => void;
   showToast?: (message: string, type?: string) => void;
-  loadElFileTree?: () => unknown;
 };
 
 /** 可筛选列：产品列不提供筛选/排序（用户要求）。 */
@@ -636,48 +631,25 @@ const knowledgeGaps = computed(() =>
 const rawJson = computed(() =>
   detailCard.value ? JSON.stringify(detailCard.value, null, 2) : '');
 
-// ---------- 与经验库共享的标签/刷新桥 ----------
+// ---------- 供知识库页面驱动的方法 ----------
 
-function switchKbTab(name: string) {
-  const exp = document.getElementById('kb-panel-experience');
-  const prod = document.getElementById('kb-panel-product');
-  if (!exp || !prod) return;
-  const isProduct = name === 'product';
-  exp.style.display = isProduct ? 'none' : '';
-  prod.style.display = isProduct ? '' : 'none';
-  const tabExp = document.getElementById('kb-tab-experience');
-  const tabProd = document.getElementById('kb-tab-product');
-  tabExp?.classList.toggle('active', !isProduct);
-  tabProd?.classList.toggle('active', isProduct);
-  tabExp?.setAttribute('aria-pressed', String(!isProduct));
-  tabProd?.setAttribute('aria-pressed', String(isProduct));
-  if (isProduct) {
-    if (!initialized.value) initProduct();
-    else void refresh();
-  } else {
-    closeDetail();
-  }
+/** 切到产品标签：首次进入走初始化，已初始化则刷新（与旧 switchKbTab 行为一致）。 */
+function activate() {
+  if (!initialized.value) initProduct();
+  else void refresh();
 }
 
-function kbRefresh() {
-  const prod = document.getElementById('kb-panel-product');
-  if (prod && prod.style.display !== 'none') return refresh();
-  if (typeof win.loadElFileTree === 'function') return win.loadElFileTree();
-  return undefined;
-}
-
-function destroyProductLibraryPage() {
+/** 离开页面 / 重置：关闭抽屉并要求下次进入重新初始化。 */
+function reset() {
   closeDetail();
   initialized.value = false;
 }
 
+defineExpose({ activate, refresh, reset, closeDetail });
+
 restoreState();
 
 onMounted(() => {
-  win.switchKbTab = switchKbTab;
-  win.kbRefresh = kbRefresh;
-  win.destroyProductLibraryPage = destroyProductLibraryPage;
-  win.plCloseDetail = closeDetail;
   document.addEventListener('keydown', onEscape);
 });
 
@@ -686,10 +658,6 @@ onBeforeUnmount(() => {
   if (searchTimer) window.clearTimeout(searchTimer);
   metaRequest++;
   listVersion++;
-  if (win.switchKbTab === switchKbTab) delete win.switchKbTab;
-  if (win.kbRefresh === kbRefresh) delete win.kbRefresh;
-  if (win.destroyProductLibraryPage === destroyProductLibraryPage) delete win.destroyProductLibraryPage;
-  if (win.plCloseDetail === closeDetail) delete win.plCloseDetail;
 });
 </script>
 

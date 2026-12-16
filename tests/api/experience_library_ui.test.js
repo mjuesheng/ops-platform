@@ -1,174 +1,98 @@
 'use strict';
 
 /**
- * 技能经验库维护页的**纯前端**逻辑（只读展示 + 跳转 AI 会话）。
+ * 知识库（运维经验库）页面静态检查（Vue 迁移后）。
  *
- * 本页已改为只读：不在这里改经验，而是跳到 AI 会话由经验管理技能改。
- * 这里钉住三件容易回归的事：
- *
- *  1. 预填提示词必须带「经验管理技能」指令 + 文件相对路径；
- *     有选中文本时再带上那段文字帮助定位，没有就不带（不能把空串塞进去）。
- *  2. 经验正文 Markdown 渲染复用 AI 会话那套（`formatMessageContent`），
- *     不再自己写一套；该函数缺失时退回纯文本转义，不能把原始 HTML 注进来。
- *  3. 页面里不应再留任何写入口函数（提交/新建/删除）——它们已删除。
- *
- * 全局 jest 是 node 环境，这里用 vm 从源码里取出纯函数片段执行，
- * 不引入 jsdom（项目也没装）。
+ * 行为测试在：
+ *   - frontend/src/modules/knowledge-library/knowledgeLibraryModel.test.ts（纯函数）
+ *   - frontend/src/modules/knowledge-library/ExperienceLibraryPanel.test.ts（经验库组件）
+ *   - frontend/src/modules/knowledge-library/KnowledgeLibraryPage.test.ts（标签/全局桥）
+ * 这里守住：页面结构、旧 legacy 文件退役、提示词/Markdown/只读约束没有回退。
  */
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
 
-const SRC_PATH = path.join(__dirname, '../../Web_UI/pages/experience-library.js');
-const SRC = fs.readFileSync(SRC_PATH, 'utf8');
+const ROOT = path.join(__dirname, '../..');
+const DIR = path.join(ROOT, 'frontend/src/modules/knowledge-library');
+const PANEL = fs.readFileSync(path.join(DIR, 'ExperienceLibraryPanel.vue'), 'utf8');
+const PAGE = fs.readFileSync(path.join(DIR, 'KnowledgeLibraryPage.vue'), 'utf8');
+const MODEL = fs.readFileSync(path.join(DIR, 'knowledgeLibraryModel.ts'), 'utf8');
+const HTML = fs.readFileSync(path.join(ROOT, 'Web_UI/app.html'), 'utf8');
+const NAV = fs.readFileSync(path.join(ROOT, 'Web_UI/common/nav.js'), 'utf8');
+const ALL = PANEL + PAGE + MODEL;
 
-/** 从源码抓取一个具名函数声明（简单按花括号配平，够用）。 */
-function extractFunction(name) {
-    const start = SRC.indexOf(`function ${name}(`);
-    if (start < 0) throw new Error(`函数未找到: ${name}`);
-    let i = SRC.indexOf('{', start);
-    let depth = 0;
-    for (; i < SRC.length; i++) {
-        if (SRC[i] === '{') depth++;
-        else if (SRC[i] === '}') {
-            depth--;
-            if (depth === 0) return SRC.slice(start, i + 1);
-        }
-    }
-    throw new Error(`函数未闭合: ${name}`);
-}
-
-const escapeHtmlElSrc = extractFunction('escapeHtmlEl');
-
-/** 在独立的 vm 上下文里跑一段拼装好的代码，返回其暴露的对象。 */
-function runInSandbox(body, extraGlobals = {}) {
-    const sandbox = { console, ...extraGlobals };
-    vm.createContext(sandbox);
-    // 先装载源码里的 escapeHtmlEl（经验库页的渲染依赖它）
-    vm.runInContext(escapeHtmlElSrc, sandbox);
-    return vm.runInContext(body, sandbox);
-}
-
-describe('经验库维护页 · 预填提示词', () => {
-    // eLCurrentFile / elBuildPrompt 共享一个上下文，才能模拟"选中某文件后"的行为
-    function buildWith(currentFile) {
-        const body = `
-            let elCurrentFile = ${JSON.stringify(currentFile)};
-            ${extractFunction('elBuildPrompt')}
-            ({ prompt: elBuildPrompt, setFile: f => { elCurrentFile = f; } })
-        `;
-        return runInSandbox(body);
-    }
-
-    test('无文件、无选区：提示词仍要求用经验管理技能，并说明还没选文件', () => {
-        const { prompt } = buildWith(null);
-        const text = prompt();
-        expect(text).toContain('经验管理技能');
-        expect(text).toContain('还没有选中具体文件');
-        expect(text).not.toContain('（相对路径）：'); // 没文件就不拼空路径
-    });
-
-    test('选了文件：提示词带上文件相对路径', () => {
-        const { prompt } = buildWith('00_ops_exp/99_复杂经验库/登录超时排查.md');
-        const text = prompt();
-        expect(text).toContain('经验管理技能');
-        expect(text).toContain('经验文件（相对路径）：00_ops_exp/99_复杂经验库/登录超时排查.md');
-        expect(text).not.toContain('要修改的就是这段文字'); // 没选区不带定位块
-    });
-
-    test('选中一段文字：提示词额外带上该段帮助定位（代码块包起来）', () => {
-        const { prompt } = buildWith('00_ops_exp/99_复杂经验库/登录超时排查.md');
-        const text = prompt('偶发超时，重试后恢复');
-        expect(text).toContain('经验文件（相对路径）：00_ops_exp/99_复杂经验库/登录超时排查.md');
-        expect(text).toContain('要修改的就是这段文字');
-        expect(text).toContain('偶发超时，重试后恢复');
-        expect(text).toContain('```');
-    });
-
-    test('选区两端空白被裁掉；纯空白选区等同没有选区', () => {
-        const { prompt } = buildWith('a/b.md');
-        expect(prompt('  前后有空格  ')).toContain('前后有空格');
-        expect(prompt('   ')).not.toContain('要修改的就是这段文字');
-    });
+test('知识库在 app.html 中以 Vue 组件挂载，旧 experience-library.js 已退役', () => {
+    expect(HTML).toContain('id="page-experience-library"');
+    expect(HTML).toContain('<dfx-knowledge-library-page');
+    expect(HTML).not.toContain('pages/experience-library.js');
+    expect(HTML).not.toContain('id="el-sel-float"');
+    expect(fs.existsSync(path.join(ROOT, 'Web_UI/pages/experience-library.js'))).toBe(false);
 });
 
-describe('经验库维护页 · 相对链接归一', () => {
-    function normalize(curDir, rel) {
-        const body = `${extractFunction('elNormalizeRelPath')}
-            ({ norm: elNormalizeRelPath })`;
-        return runInSandbox(body).norm(curDir, rel);
-    }
-
-    test('同目录文件名直接拼接', () => {
-        expect(normalize('00_ops_exp/99_复杂经验库', '乙.md'))
-            .toBe('00_ops_exp/99_复杂经验库/乙.md');
-    });
-    test('.. 回到上级目录', () => {
-        expect(normalize('00_ops_exp/99_复杂经验库', '../01_x.md'))
-            .toBe('00_ops_exp/01_x.md');
-    });
-    test('越界（.. 超出根）返回 null', () => {
-        expect(normalize('', '../x.md')).toBeNull();
-        expect(normalize('a', '../../x.md')).toBeNull();
-    });
-    test('多余 ./ 与空段被忽略', () => {
-        expect(normalize('a/b', './c/./d.md')).toBe('a/b/c/d.md');
-    });
+test('nav.js 改用进入/离开事件驱动 Vue 经验库，不再引用旧 init/destroy', () => {
+    expect(NAV).toContain("init: initExperienceLibrary, destroy: destroyExperienceLibrary");
+    expect(NAV).toContain("new Event('knowledge-library-activate')");
+    expect(NAV).toContain("new Event('knowledge-library-deactivate')");
+    expect(NAV).not.toContain('initExperienceLibraryPage');
+    expect(NAV).not.toContain('destroyExperienceLibraryPage');
 });
 
-describe('经验库维护页 · Markdown 渲染', () => {
-    function renderWith(hasFormatter) {
-        const globals = hasFormatter
-            ? { formatMessageContent: md => `<RENDERED>${md}</RENDERED>` }
-            : {};
-        const body = `${extractFunction('elRenderMarkdown')}
-            ({ render: elRenderMarkdown })`;
-        return runInSandbox(body, globals);
+test('页头/标签/经验库结构沿用旧 id 与类名，旧脚本函数不再内联在 app.html', () => {
+    for (const id of ['kb-tab-experience', 'kb-tab-product', 'kb-panel-experience', 'kb-panel-product',
+        'el-head', 'el-search-input', 'el-search-clear', 'el-sync-warning', 'el-search-results', 'el-file-tree',
+        'el-editor-title', 'el-view', 'el-stats-note', 'el-stats', 'el-commit-more']) {
+        expect(PAGE + PANEL).toContain(id);
     }
-
-    test('复用了 AI 会话的 formatMessageContent（存在时直接委托）', () => {
-        const { render } = renderWith(true);
-        expect(render('# 标题')).toBe('<RENDERED># 标题</RENDERED>');
-    });
-
-    test('formatMessageContent 不存在时退回纯文本转义，并包成 pre 保留换行', () => {
-        const { render } = renderWith(false);
-        const html = render('a < b & c\n第二行');
-        expect(html).toContain('&lt;');
-        expect(html).toContain('&amp;');
-        expect(html).toContain('<pre');
-        expect(html).toContain('第二行');
-        // 不能把原始标签注入
-        expect(html).not.toContain('<b>');
-    });
-
-    test('恶意内容在兜底路径下被转义，不会形成可执行标签', () => {
-        const { render } = renderWith(false);
-        const html = render('<img src=x onerror=alert(1)>');
-        expect(html).not.toContain('<img');
-        expect(html).toContain('&lt;img');
-    });
+    expect(HTML).not.toContain("onclick=\"switchKbTab(");
+    expect(HTML).not.toContain('onElSearchInput');
+    expect(PAGE).toContain('id="kb-tab-experience"');
+    expect(PAGE).toContain('id="kb-tab-product"');
+    expect(PANEL).toContain('class="el-dir-head"');
+    expect(PANEL).toContain('class="el-file-item"');
+    expect(PANEL).toContain('class="kb-search-hit"');
+    expect(PANEL).toContain('kb-text-action');
 });
 
-describe('经验库维护页 · 写入口已移除', () => {
+test('预填提示词必须带经验管理技能指令与文件相对路径，选区可选', () => {
+    expect(MODEL).toContain('请使用经验管理技能修改技能经验库。');
+    expect(MODEL).toContain('先按下面的相对路径找到经验文件，再动手改：');
+    expect(MODEL).toContain('经验文件（相对路径）：');
+    expect(MODEL).toContain('还没有选中具体文件，请先问我改哪一个文件');
+    expect(MODEL).toContain('要修改的就是这段文字');
+    expect(PANEL).toContain('params.set(\'src\', \'el\')');
+    expect(PANEL).toContain('#ai-assistant?');
+});
+
+test('经验正文 Markdown 复用 formatMessageContent，缺失时纯文本转义兜底', () => {
+    expect(MODEL).toContain('formatMessageContent');
+    expect(MODEL).toContain('allowRelativeLinks: true');
+    expect(MODEL).toContain('<pre style="white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:0">');
+    expect(MODEL).toContain('escapeHtmlEl(md)');
+});
+
+test('页面保持只读：不再有写入口函数，也不发 POST 请求', () => {
     const removed = [
         'submitElUpdate', 'submitElCreate', 'submitElDelete', 'submitElJob',
         'openElCreateModal', 'closeElCreateModal',
         'elFileDeletable', 'refreshElDeleteButton',
     ];
-    test.each(removed)('不再定义 %s（只读页不应保留写入逻辑）', name => {
-        expect(SRC).not.toContain(`function ${name}(`);
-    });
+    for (const name of removed) expect(ALL).not.toContain(name);
+    expect(ALL).not.toMatch(/method:\s*['"]POST['"]/);
+    expect(ALL).not.toContain('el:ai:thread');
+});
 
-    test('不再有对 jobs 写接口的 POST 调用', () => {
-        // 页面只读展示任务列表，不应再 POST /jobs 提交写入
-        expect(SRC).not.toMatch(/method:\s*['"]POST['"]/);
-    });
+test('经验库全局桥由 KnowledgeLibraryPage 注册，并保留 elOpenAiSession 兼容入口', () => {
+    expect(PAGE).toContain('win.elOpenAiSession = elOpenAiSession');
+    expect(PAGE).toContain('win.elOpenAiSessionForSelection = elOpenAiSessionForSelection');
+    expect(PAGE).toContain('function elOpenAiSession(');
+    expect(PANEL).toContain('defineExpose({ activate, refresh, openFile, openExperienceId, openAiSession, openAiSelection })');
+});
 
-    test('保留跳转 AI 会话入口，且不再依赖本地会话键', () => {
-        expect(SRC).toContain('function elOpenAiSession(');
-        expect(SRC).toContain("params.set('src', 'el')");
-        expect(SRC).not.toContain('el:ai:thread');
-        expect(SRC).toContain('#ai-assistant?');
-    });
+test('选中浮层点击/页内锚点改写/单次解码的回归锚点', () => {
+    expect(PANEL).toContain("target.closest?.('#el-sel-float')");
+    expect(PANEL).toContain('anchor.pathname === window.location.pathname && anchor.hash');
+    // 相对链接归一函数不再自己 decode，避免组件解码后又解一次
+    const resolve = MODEL.slice(MODEL.indexOf('export function elResolveRelativeFile('));
+    const block = resolve.slice(0, resolve.indexOf('\n}'));
+    expect(block).not.toContain('decodeURIComponent');
 });

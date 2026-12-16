@@ -211,7 +211,7 @@ test('产品知识库：列表、搜索、筛选、排序、列设置、翻页�
 
   // 页头刷新：产品标签下重新拉取 overview + 列表
   const before = overviewCalls;
-  await kb.locator("dfx-button[onclick='kbRefresh()']").click();
+  await kb.getByRole('button', { name: '刷新', exact: true }).click();
   await expect.poll(() => overviewCalls).toBe(before + 1);
 
   // 抽屉打开状态下切换标签（等价于页面脚本/导航调用 switchKbTab）：抽屉自动关闭、产品面板隐藏

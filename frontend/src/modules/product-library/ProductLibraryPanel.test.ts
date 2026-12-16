@@ -158,7 +158,7 @@ async function mountPanel() {
 }
 
 async function activateProduct(w: VueWrapper) {
-  (window as unknown as { switchKbTab: (n: string) => void }).switchKbTab('product');
+  (w.vm as unknown as { activate: () => void }).activate();
   await flushPromises();
   await flushPromises();
   await flushPromises();
@@ -170,20 +170,10 @@ function lastCardsRequest(): URL {
   return new URL('http://x' + url);
 }
 
-describe('ProductLibraryPanel · 标签切换与列表加载', () => {
-  it('switchKbTab("product") 切换标签、加载 overview + cards 并渲染面板', async () => {
+describe('ProductLibraryPanel · 激活与列表加载', () => {
+  it('activate() 触发初始化，加载 overview + cards 并渲染面板', async () => {
     const w = await mountPanel();
-    expect(typeof (window as unknown as { switchKbTab?: unknown }).switchKbTab).toBe('function');
-    expect(typeof (window as unknown as { kbRefresh?: unknown }).kbRefresh).toBe('function');
-    expect(typeof (window as unknown as { destroyProductLibraryPage?: unknown }).destroyProductLibraryPage).toBe('function');
-    expect(typeof (window as unknown as { plCloseDetail?: unknown }).plCloseDetail).toBe('function');
-
     await activateProduct(w);
-    expect(document.getElementById('kb-panel-product')?.style.display).toBe('');
-    expect(document.getElementById('kb-panel-experience')?.style.display).toBe('none');
-    expect(document.getElementById('kb-tab-product')?.classList.contains('active')).toBe(true);
-    expect(document.getElementById('kb-tab-experience')?.classList.contains('active')).toBe(false);
-    expect(document.getElementById('kb-tab-product')?.getAttribute('aria-pressed')).toBe('true');
 
     expect(fetchCalls.map((c) => c.url)).toEqual([
       '/api/testclaw/product-library/overview',
@@ -205,7 +195,7 @@ describe('ProductLibraryPanel · 标签切换与列表加载', () => {
     w.unmount();
   });
 
-  it('再次切到产品标签时刷新（不重复走初始化）；切到经验标签关闭已打开的抽屉', async () => {
+  it('再次 activate 时刷新（不重复走初始化）；closeDetail 关闭已打开的抽屉', async () => {
     const w = await mountPanel();
     await activateProduct(w);
     const before = fetchCalls.length;
@@ -224,18 +214,16 @@ describe('ProductLibraryPanel · 标签切换与列表加载', () => {
     expect(drawer.classList.contains('show')).toBe(true);
     expect(drawer.getAttribute('aria-hidden')).toBe('false');
 
-    // 再切回经验标签 -> 抽屉关闭
-    (window as unknown as { switchKbTab: (n: string) => void }).switchKbTab('experience');
+    // closeDetail 关闭抽屉（保持抽屉打开状态由页面切换标签负责，见 KnowledgeLibraryPage 测试）
+    (w.vm as unknown as { closeDetail: () => void }).closeDetail();
     await flushPromises();
-    expect(document.getElementById('kb-panel-product')?.style.display).toBe('none');
-    expect(document.getElementById('kb-tab-experience')?.classList.contains('active')).toBe(true);
     expect(drawer.classList.contains('show')).toBe(false);
     expect(drawer.getAttribute('aria-hidden')).toBe('true');
     expect(document.getElementById('pl-mask')?.classList.contains('show')).toBe(false);
     w.unmount();
   });
 
-  it('destroyProductLibraryPage() 后再次进入产品标签会重新初始化（overview + cards）', async () => {
+  it('reset() 后再次 activate 会重新初始化（overview + cards）', async () => {
     const showToast = vi.fn();
     (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast = showToast;
     const w = await mountPanel();
@@ -245,7 +233,7 @@ describe('ProductLibraryPanel · 标签切换与列表加载', () => {
     await flushPromises();
     expect(document.getElementById('pl-drawer')?.classList.contains('show')).toBe(true);
 
-    (window as unknown as { destroyProductLibraryPage: () => void }).destroyProductLibraryPage();
+    (w.vm as unknown as { reset: () => void }).reset();
     await flushPromises();
     expect(document.getElementById('pl-drawer')?.classList.contains('show')).toBe(false);
 
@@ -253,10 +241,7 @@ describe('ProductLibraryPanel · 标签切换与列表加载', () => {
     // 若误走 refresh 刷新路径则会 toast 并保留旧列表（用于区分初始化/刷新）。
     overviewResponse = { success: false, detail: '重新初始化失败' };
     const before = fetchCalls.length;
-    (window as unknown as { switchKbTab: (n: string) => void }).switchKbTab('product');
-    await flushPromises();
-    await flushPromises();
-    await flushPromises();
+    await activateProduct(w);
     expect(fetchCalls.slice(before).map((c) => c.url)).toEqual(['/api/testclaw/product-library/overview']);
     expect(w.find('#pl-table').text()).toContain('产品知识库加载失败：重新初始化失败');
     expect(w.findAll('.kb-card-title')).toHaveLength(0);
@@ -264,10 +249,7 @@ describe('ProductLibraryPanel · 标签切换与列表加载', () => {
 
     overviewResponse = OVERVIEW;
     const before2 = fetchCalls.length;
-    (window as unknown as { switchKbTab: (n: string) => void }).switchKbTab('product');
-    await flushPromises();
-    await flushPromises();
-    await flushPromises();
+    await activateProduct(w);
     expect(fetchCalls.slice(before2).map((c) => c.url)).toEqual([
       '/api/testclaw/product-library/overview',
       expect.stringContaining('/api/testclaw/product-library/cards?'),
@@ -465,10 +447,7 @@ describe('ProductLibraryPanel · 分页、排序、筛选、搜索、列设置',
   it('搜索：输入 800ms 后下推搜索词，回车立即提交，“清除筛选”清空搜索/筛选/排序并重新请求', async () => {
     vi.useFakeTimers();
     const w = await mountPanel();
-    (window as unknown as { switchKbTab?: (n: string) => void }).switchKbTab?.('product');
-    await flushPromises();
-    await flushPromises();
-    await flushPromises();
+    await activateProduct(w);
 
     const input = document.querySelector('.pl-search-wrap input') as HTMLInputElement;
     expect(input).toBeTruthy();
@@ -526,21 +505,18 @@ describe('ProductLibraryPanel · 分页、排序、筛选、搜索、列设置',
     w.unmount();
   });
 
-  it('kbRefresh 在经验标签可见时调用 loadElFileTree，在产品标签可见时刷新列表', async () => {
-    const loadElFileTree = vi.fn();
-    (window as unknown as { loadElFileTree?: () => void }).loadElFileTree = loadElFileTree;
+  it('refresh() 重新拉取 overview + cards', async () => {
     const w = await mountPanel();
     await activateProduct(w);
     const before = fetchCalls.length;
-    (window as unknown as { kbRefresh?: () => unknown }).kbRefresh?.();
+    (w.vm as unknown as { refresh: () => unknown }).refresh();
     await flushPromises();
     await flushPromises();
     expect(fetchCalls.length).toBe(before + 2);
-
-    (window as unknown as { switchKbTab?: (n: string) => void }).switchKbTab?.('experience');
-    await flushPromises();
-    (window as unknown as { kbRefresh?: () => unknown }).kbRefresh?.();
-    expect(loadElFileTree).toHaveBeenCalledTimes(1);
+    expect(fetchCalls.slice(before).map((c) => c.url)).toEqual([
+      '/api/testclaw/product-library/overview',
+      expect.stringContaining('/api/testclaw/product-library/cards?'),
+    ]);
     w.unmount();
   });
 });
@@ -623,13 +599,13 @@ describe('ProductLibraryPanel · 错误路径', () => {
     w.unmount();
   });
 
-  it('刷新（kbRefresh）overview 失败时 toast 且保留当前列表', async () => {
+  it('刷新（refresh）overview 失败时 toast 且保留当前列表', async () => {
     const showToast = vi.fn();
     (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast = showToast;
     const w = await mountPanel();
     await activateProduct(w);
     overviewResponse = { success: false, detail: '刷新挂了' };
-    (window as unknown as { kbRefresh?: () => unknown }).kbRefresh?.();
+    (w.vm as unknown as { refresh: () => unknown }).refresh();
     await flushPromises();
     await flushPromises();
     expect(showToast).toHaveBeenCalledWith('刷新产品知识库失败：刷新挂了', 'error');
@@ -680,13 +656,13 @@ describe('ProductLibraryPanel · 过期响应与并发', () => {
   it('overview 过期响应被丢弃：destroy 后重新初始化以新响应为准', async () => {
     deferMode.overview = true;
     const w = await mountPanel();
-    (window as unknown as { switchKbTab: (n: string) => void }).switchKbTab('product');
+    (w.vm as unknown as { activate: () => void }).activate();
     await flushPromises();
     expect(pendingDeferred).toHaveLength(1);
 
-    (window as unknown as { destroyProductLibraryPage: () => void }).destroyProductLibraryPage();
+    (w.vm as unknown as { reset: () => void }).reset();
     await flushPromises();
-    (window as unknown as { switchKbTab: (n: string) => void }).switchKbTab('product');
+    (w.vm as unknown as { activate: () => void }).activate();
     await flushPromises();
     expect(pendingDeferred).toHaveLength(2);
 

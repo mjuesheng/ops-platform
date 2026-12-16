@@ -40,15 +40,11 @@ describe('specialCheckModel · 列定义与持久化', () => {
     expect(SC_PAGE_SIZES).toEqual([20, 50, 100, 200]);
   });
 
-  it('列宽与对齐：短值列居中、长文本列左对齐，列宽总和铺满宽屏', () => {
+  it('列宽与对齐：全部列居中（含名称/描述），列宽总和铺满宽屏', () => {
     const byKey = Object.fromEntries(SC_COLUMN_DEFS.map((c) => [c.key, c]));
-    // 居中列
-    for (const key of ['id', 'envs', 'types', 'deps', 'scope', 'ops'] as const) {
+    // 所有列统一居中（与产品知识库一致）
+    for (const key of ['id', 'name', 'description', 'envs', 'types', 'deps', 'scope', 'ops'] as const) {
       expect(byKey[key].align, key).toBe('center');
-    }
-    // 左对齐列
-    for (const key of ['name', 'description'] as const) {
-      expect(byKey[key].align, key).toBe('left');
     }
     // 宽度分配：序号/操作最窄，描述最宽，名称次之
     expect(byKey.id.width).toBeLessThanOrEqual(80);

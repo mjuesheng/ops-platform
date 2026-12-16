@@ -33,7 +33,7 @@ export interface SpecialCheckMeta {
 
 export type SpecialCheckColumnKey = 'id' | 'name' | 'description' | 'envs' | 'types' | 'deps' | 'scope' | 'ops';
 export type SpecialCheckFilterKind = 'none' | 'select';
-export type SpecialCheckColumnAlign = 'left' | 'center';
+export type SpecialCheckColumnAlign = 'center';
 
 export interface SpecialCheckColumnDef {
   key: SpecialCheckColumnKey;
@@ -49,12 +49,12 @@ export interface SpecialCheckColumnDef {
  * 列定义（用户要求）：
  *  - 序号只排序不筛选；名称/描述不提供表头筛选（用顶部搜索覆盖）；
  *  - 执行范围不提供排序；环境类型/测试类型/工具依赖/执行范围为多选筛选；
- *  - 列宽按内容长度分配，短值列（序号/环境/依赖/范围/操作）居中，长文本列（名称/描述）左对齐。
+ *  - 列宽按内容长度分配；表格内容统一居中（与产品知识库一致），长文本在列内居中换行/省略。
  */
 export const SC_COLUMN_DEFS = [
   { key: 'id', label: '序号', width: 72, align: 'center', sortable: true, filterKind: 'none' },
-  { key: 'name', label: '名称', width: 210, align: 'left', sortable: true, filterKind: 'none' },
-  { key: 'description', label: '描述', width: 310, align: 'left', sortable: false, filterKind: 'none' },
+  { key: 'name', label: '名称', width: 210, align: 'center', sortable: true, filterKind: 'none' },
+  { key: 'description', label: '描述', width: 310, align: 'center', sortable: false, filterKind: 'none' },
   { key: 'envs', label: '环境类型', width: 100, align: 'center', sortable: false, filterKind: 'select' },
   { key: 'types', label: '测试类型', width: 160, align: 'center', sortable: false, filterKind: 'select' },
   { key: 'deps', label: '工具依赖', width: 110, align: 'center', sortable: false, filterKind: 'select' },

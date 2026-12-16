@@ -249,7 +249,8 @@ test('内网加载、已移除的入口与保留的 AI 巡检和采集',async({p
 });
 
 test('专项检查列表按新平台分页，列筛选、排序和每页条数生效', async({page})=>{
-    const items = Array.from({length:46},(_,i)=>({id:'SC-'+String(i+1).padStart(2,'0'),name:'检查项 '+(i+1),description:'本地测试',envs:[i===0?'SCP':'HCI'],types:['稳定性'],deps:[],scope:'节点'}));
+    // 第 1 行描述用长文本验证两行省略下的居中，其余行短文本
+    const items = Array.from({length:46},(_,i)=>({id:'SC-'+String(i+1).padStart(2,'0'),name:'检查项 '+(i+1),description:i===0?'这是一段很长的检查项描述，用来验证居中之后多行文本的显示效果以及两行省略是否正常，应保持居中且不溢出。':'本地测试',envs:[i===0?'SCP':'HCI'],types:['稳定性'],deps:[],scope:'节点'}));
     let listLoads = 0;
     let syncRevision = 'a1b2c3d4';
     await page.route(url => url.pathname === '/api/testclaw/special-checks', async route => {
@@ -289,12 +290,56 @@ test('专项检查列表按新平台分页，列筛选、排序和每页条数�
     expect(pageLayout.tableHeight).toBeGreaterThan(300);
     expect(pageLayout.paginationBottom).toBeLessThanOrEqual(pageLayout.cardBottom + 1);
     expect(Math.abs(pageLayout.metaY - pageLayout.toolbarY)).toBeLessThan(24);
-    // 序号不带 #；列宽与对齐按配置：短值列居中、名称/描述左对齐
+    // 序号不带 #；列宽与对齐按配置：表格内容统一居中（含名称/描述，与产品知识库一致）
     const colLayout = await page.evaluate(() => {
         const ths = [...document.querySelectorAll('#sc-table thead th')];
         const th = (label) => ths.find((el) => el.textContent.trim().startsWith(label));
         const tds = [...document.querySelectorAll('#sc-table tbody tr:first-child td')];
         const w = (el) => Math.round(el.getBoundingClientRect().width);
+        // 名称/描述文本逐行中心相对单元格内容中心的偏移（覆盖块级内部 div，不能只量 td 的 Range 包围盒；
+        // 只量裁剪容器（如 .sc-clamp）可见范围内、未被 -webkit-line-clamp 隐藏的行；
+        // 同一行的若干片段（省略号截断会产生多个 rect）先合并成整行再算中心）
+        const textOffset = (td) => {
+            const r = td.getBoundingClientRect();
+            const cs = getComputedStyle(td);
+            const contentLeft = r.left + parseFloat(cs.paddingLeft);
+            const contentRight = r.right - parseFloat(cs.paddingRight);
+            const center = (contentLeft + contentRight) / 2;
+            const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+            const rects = [];
+            let node;
+            while ((node = walker.nextNode())) {
+                if (!node.textContent.trim()) continue;
+                let clip = null;
+                let el = node.parentElement;
+                while (el && el !== td) {
+                    if (getComputedStyle(el).overflow.match(/hidden|clip/)) { clip = el.getBoundingClientRect(); break; }
+                    el = el.parentElement;
+                }
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                for (const rect of range.getClientRects()) {
+                    if (rect.width <= 0) continue;
+                    if (clip && (rect.top >= clip.bottom - 0.5 || rect.bottom <= clip.top + 0.5)) continue;
+                    rects.push(rect);
+                }
+            }
+            const lines = [];
+            for (const rect of rects) {
+                const line = lines.find((item) => Math.abs(item.top - rect.top) <= 1);
+                if (line) {
+                    line.left = Math.min(line.left, rect.left);
+                    line.right = Math.max(line.right, rect.right);
+                } else {
+                    lines.push({ top: rect.top, left: rect.left, right: rect.right });
+                }
+            }
+            let max = 0;
+            for (const line of lines) {
+                max = Math.max(max, Math.abs((line.left + line.right) / 2 - center));
+            }
+            return Math.round(max * 10) / 10;
+        };
         return {
             idText: tds[0]?.innerText.trim(),
             idThAlign: getComputedStyle(th('序号')).textAlign,
@@ -309,6 +354,13 @@ test('专项检查列表按新平台分页，列筛选、排序和每页条数�
             nameTdAlign: getComputedStyle(tds[1]).textAlign,
             descTdAlign: getComputedStyle(tds[2]).textAlign,
             envTdAlign: getComputedStyle(tds[3]).textAlign,
+            nameOffset: textOffset(tds[1]),
+            descOffset: textOffset(tds[2]),
+            // 首行描述为长文本且被两行省略裁剪（确保几何断言确实覆盖换行/省略场景）
+            descClamped: (() => {
+                const clamp = tds[2]?.querySelector('.sc-clamp');
+                return clamp ? clamp.scrollHeight > clamp.clientHeight + 1 : false;
+            })(),
             envTagsJustify: tds[3]?.querySelector('.sc-tags') ? getComputedStyle(tds[3].querySelector('.sc-tags')).justifyContent : '',
             typesTagsJustify: tds[4]?.querySelector('.sc-tags') ? getComputedStyle(tds[4].querySelector('.sc-tags')).justifyContent : '',
             depsTagsJustify: tds[5]?.querySelector('.sc-tags') ? getComputedStyle(tds[5].querySelector('.sc-tags')).justifyContent : '',
@@ -321,16 +373,17 @@ test('专项检查列表按新平台分页，列筛选、排序和每页条数�
     });
     expect(colLayout.idText).toBe('SC-01');
     expect(colLayout.idText.startsWith('#')).toBe(false);
-    expect(colLayout.idThAlign).toBe('center');
-    expect(colLayout.nameThAlign).toBe('left');
-    expect(colLayout.descThAlign).toBe('left');
-    for (const key of ['envThAlign', 'typesThAlign', 'depsThAlign', 'scopeThAlign', 'opsThAlign']) {
+    for (const key of ['idThAlign', 'nameThAlign', 'descThAlign', 'envThAlign', 'typesThAlign', 'depsThAlign', 'scopeThAlign', 'opsThAlign']) {
         expect(colLayout[key], key).toBe('center');
     }
     expect(colLayout.idTdAlign).toBe('center');
-    expect(colLayout.nameTdAlign).toBe('left');
-    expect(colLayout.descTdAlign).toBe('left');
+    expect(colLayout.nameTdAlign).toBe('center');
+    expect(colLayout.descTdAlign).toBe('center');
     expect(colLayout.envTdAlign).toBe('center');
+    // 名称/描述文本实际居中（文本中心相对单元格内容中心偏移 ≤1px）；长描述两行省略也保持居中
+    expect(colLayout.descClamped).toBe(true);
+    expect(Math.abs(colLayout.nameOffset)).toBeLessThanOrEqual(1);
+    expect(Math.abs(colLayout.descOffset)).toBeLessThanOrEqual(1);
     expect(colLayout.envTagsJustify).toBe('center');
     expect(colLayout.typesTagsJustify).toBe('center');
     expect(colLayout.widths.id).toBeLessThanOrEqual(100);

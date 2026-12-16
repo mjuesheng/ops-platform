@@ -100,3 +100,12 @@ systemctl restart ops-platform-v2-test.service
 - **独立验收**：子 agent `headers-acceptance` **PASS**（两轮；无阻塞项；Medium：ACG 标题到选项卡 36px 已修复为 24px；Low：ACG 刷新转交缺测试、间距范围过宽已补强，第二轮均复验关闭）；记录 `_work\kb\acceptance-headers.md`。
 - **验证**：`vue-tsc` 0；vitest 33/470；jest 136/2929；node 35/35；四项护栏与 check_apis exit 0；本地真实 Chrome 6 个 e2e spec 串行 17 passed；页面标题实测（1440×900）：模型库/知识库/环境升级 h1 24px/600、标题到下一块 24px、页面内边距 21px 26px（升级页与其他页面一致）；截图 `_work\kb\headers\`。
 - **服务**：重建 console-assets（`console.js?v=88229033af`、`console.css?v=0eb9bae6ba`）并重启测试环境（PID 2886215）。
+
+## 专项检查表格内容居中（12-16 21:50）
+- **需求**：专项检查列表与产品知识库统一，表格内容全部居中。
+- **改动**：`specialCheckModel.ts` 的列定义 `name`（名称）、`description`（描述）由 `align: 'left'` 改为 `'center'`（序号/环境类型/测试类型/工具依赖/执行范围/操作原本即居中）；`tableColumns` 的 `align` / `titleAlign` 跟随列定义，标签容器 `.sc-tags` 已 `justify-content:center`，描述 `.sc-clamp` 居中换行并保留两行省略；不修改共享 CSS。
+- **测试**：`specialCheckModel.test.ts` 改为断言 8 列全部居中（无 `left`）；`SpecialCheckPage.test.ts` 改为断言所有表头/单元格 `text-align:center`；`tests/e2e/platform-product-shell.spec.js` 更新专项检查列断言（表头/单元格全居中）并新增几何断言：名称/描述文本中心相对单元格内容中心偏移 ≤1px；新增 `tests/api/special_check_ui.test.js` 静态锚点（列定义全居中、无 `left`）。
+- **注意列表**：第 2 条「表格内容居中」补充专项检查示例。
+- **验证**：`vue-tsc` 0；vitest 33/470；jest 137/2931（新增 `special_check_ui.test.js`）；node 35/35；四项护栏与 check_apis exit 0；本地真实 Chrome 6 个 e2e spec 串行 17 passed；本地实测表头/单元格全部 `text-align:center`，名称/描述文本中心相对单元格内容中心偏移 -0.5px（长名称/长描述在列内居中换行、两行省略正常），截图 `_work\kb\sc\sc-table-centered.png`。
+- **验收修正**：独立验收 Low 要求几何断言覆盖描述块级容器，e2e `textOffset` 改为遍历文本节点逐行量中心（强制左对齐时会测得 -21.5px 等大偏移）；`SpecialCheckColumnAlign` 类型收窄为 `'center'`；changelog 格式（空行/换行）修正；第二轮验收后对 textOffset 增加裁剪容器过滤（忽略被 line-clamp 隐藏的行），e2e fixture 首行描述改为两行长文本并断言 .sc-clamp 确实裁剪，断言长描述居中。
+- **服务**：重建 console-assets（console.js?v=ed4d0e2998、console.css?v=0eb9bae6ba）并重启测试环境（PID 3201572）。

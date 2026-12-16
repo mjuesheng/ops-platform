@@ -92,19 +92,14 @@ describe('SpecialCheckPage · 加载与列表', () => {
     w.unmount();
   });
 
-  it('序号列显示纯序号（无 #），列宽按定义分配，短值列居中、名称/描述左对齐', async () => {
+  it('序号列显示纯序号（无 #），列宽按定义分配，全部列居中（含名称/描述）', async () => {
     const w = await mountPage();
     const ths = [...document.querySelectorAll('#sc-table thead th')] as HTMLElement[];
     const th = (label: string) => ths.find((el) => el.textContent?.trim().startsWith(label)) as HTMLElement;
-    // 表头对齐
-    expect(th('序号').style.textAlign).toBe('center');
-    expect(th('名称').style.textAlign).toBe('left');
-    expect(th('描述').style.textAlign).toBe('left');
-    expect(th('环境类型').style.textAlign).toBe('center');
-    expect(th('测试类型').style.textAlign).toBe('center');
-    expect(th('工具依赖').style.textAlign).toBe('center');
-    expect(th('执行范围').style.textAlign).toBe('center');
-    expect(th('操作').style.textAlign).toBe('center');
+    // 表头对齐：全部居中
+    for (const label of ['序号', '名称', '描述', '环境类型', '测试类型', '工具依赖', '执行范围', '操作']) {
+      expect(th(label).style.textAlign, label).toBe('center');
+    }
 
     // 列宽：按定义渲染到表头 colgroup，序号/操作窄、描述最宽
     const headerTable = (document.querySelector('#sc-table thead') as HTMLElement).closest('table') as HTMLTableElement;
@@ -112,23 +107,20 @@ describe('SpecialCheckPage · 加载与列表', () => {
       .map((col) => (col as HTMLElement).style.width);
     expect(cols).toEqual(['72px', '210px', '310px', '100px', '160px', '110px', '112px', '84px']);
 
-    // 单元格：序号是纯序号（不带 #），对齐与表头一致
+    // 单元格：序号是纯序号（不带 #），所有列对齐与表头一致（居中）
     const row = document.querySelector('#sc-table tbody tr') as HTMLElement;
     const cells = [...row.querySelectorAll('td')] as HTMLElement[];
     expect(cells[0].textContent?.trim()).toBe('SC-01');
     expect(cells[0].textContent?.startsWith('#')).toBe(false);
-    expect(cells[0].style.textAlign).toBe('center');
-    expect(cells[1].style.textAlign).toBe('left');
-    expect(cells[2].style.textAlign).toBe('left');
-    expect(cells[3].style.textAlign).toBe('center');
+    for (let i = 0; i < cells.length; i++) {
+      expect(cells[i].style.textAlign, `列 ${i}`).toBe('center');
+    }
     // 标签链路（环境/测试类型/工具依赖）为 flex 容器，需额外居中；
-    // 描述/名称是纯文本左对齐，不强制不居中
+    // 名称/描述是纯文本，由 td 的 text-align:center 居中
     for (const idx of [3, 4, 5]) {
       const tags = cells[idx].querySelector('.sc-tags') as HTMLElement | null;
       if (tags) expect(tags.style.justifyContent).toBe('center');
     }
-    expect(cells[6].style.textAlign).toBe('center');
-    expect(cells[7].style.textAlign).toBe('center');
     w.unmount();
   });
 

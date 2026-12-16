@@ -59,7 +59,13 @@ describe('SpecialCheckDetail', () => {
     });
     const root = wrapper.find('#sc-detail');
     expect(root.find('.sc-detail-head').exists()).toBe(true);
-    expect(root.find('.sc-id-badge').text()).toBe('#SC-01');
+    const badge = root.find('.sc-id-badge');
+    expect(badge.text()).toBe('序号 SC-01');
+    expect(badge.text().startsWith('#')).toBe(false);
+    // 纯文本序号（naive NText），不再用会显示灰块的 NTag
+    expect(badge.classes()).toContain('n-text');
+    expect(badge.classes()).not.toContain('n-tag');
+    expect(root.find('.n-tag').exists()).toBe(false);
     expect(root.find('.sc-detail-name').text()).toBe('检查项 1');
     expect(root.find('.sc-detail-desc').text()).toBe('本地测试描述');
     expect(root.find('.sc-attributes h3').text()).toBe('适用属性');

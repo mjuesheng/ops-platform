@@ -12,6 +12,7 @@ import {
   scParseVisibleColumns,
   scSelectFilter,
   scSorter,
+  scTableScrollX,
   scUniqueOptions,
   type CheckItem,
 } from './specialCheckModel';
@@ -23,15 +24,46 @@ const ITEMS: CheckItem[] = [
 ];
 
 describe('specialCheckModel · 列定义与持久化', () => {
-  it('列定义：序号只排序不筛选、名称/描述文本筛选、操作列固定右侧', () => {
+  it('列定义：序号只排序不筛选、名称/描述无筛选、执行范围无排序，环境/测试/依赖/范围为多选筛选、操作列固定右侧', () => {
     expect(SC_ALL_KEYS).toEqual(['id', 'name', 'description', 'envs', 'types', 'deps', 'scope', 'ops']);
-    expect(SC_COLUMN_DEFS.find((c) => c.key === 'id')).toMatchObject({ sortable: true, filterKind: 'none' });
-    expect(SC_COLUMN_DEFS.find((c) => c.key === 'name')).toMatchObject({ sortable: true, filterKind: 'text' });
-    expect(SC_COLUMN_DEFS.find((c) => c.key === 'description')).toMatchObject({ sortable: false, filterKind: 'text' });
-    expect(SC_COLUMN_DEFS.find((c) => c.key === 'envs')).toMatchObject({ filterKind: 'select' });
-    expect(SC_COLUMN_DEFS.find((c) => c.key === 'scope')).toMatchObject({ sortable: true, filterKind: 'select' });
-    expect(SC_COLUMN_DEFS.find((c) => c.key === 'ops')).toMatchObject({ filterKind: 'none', fixed: 'right' });
+    // 排序：仅序号、名称可排序；执行范围不再提供排序
+    const sortable = SC_COLUMN_DEFS.filter((c) => c.sortable).map((c) => c.key);
+    expect(sortable).toEqual(['id', 'name']);
+    expect(SC_COLUMN_DEFS.find((c) => c.key === 'scope')).toMatchObject({ sortable: false });
+    // 筛选：仅环境类型/测试类型/工具依赖/执行范围为多选筛选；名称/描述/序号/操作无筛选
+    const filterable = SC_COLUMN_DEFS.filter((c) => c.filterKind === 'select').map((c) => c.key);
+    expect(filterable).toEqual(['envs', 'types', 'deps', 'scope']);
+    for (const key of ['id', 'name', 'description', 'ops'] as const) {
+      expect(SC_COLUMN_DEFS.find((c) => c.key === key)?.filterKind, key).toBe('none');
+    }
+    expect(SC_COLUMN_DEFS.find((c) => c.key === 'ops')).toMatchObject({ fixed: 'right' });
     expect(SC_PAGE_SIZES).toEqual([20, 50, 100, 200]);
+  });
+
+  it('列宽与对齐：短值列居中、长文本列左对齐，列宽总和铺满宽屏', () => {
+    const byKey = Object.fromEntries(SC_COLUMN_DEFS.map((c) => [c.key, c]));
+    // 居中列
+    for (const key of ['id', 'envs', 'types', 'deps', 'scope', 'ops'] as const) {
+      expect(byKey[key].align, key).toBe('center');
+    }
+    // 左对齐列
+    for (const key of ['name', 'description'] as const) {
+      expect(byKey[key].align, key).toBe('left');
+    }
+    // 宽度分配：序号/操作最窄，描述最宽，名称次之
+    expect(byKey.id.width).toBeLessThanOrEqual(80);
+    expect(byKey.ops.width).toBeLessThanOrEqual(90);
+    expect(byKey.description.width).toBeGreaterThan(byKey.name.width);
+    expect(byKey.name.width).toBeGreaterThan(byKey.types.width);
+    expect(byKey.id.width + byKey.ops.width).toBeLessThan(byKey.description.width);
+    expect(SC_COLUMN_DEFS.every((c) => typeof c.width === 'number' && c.width > 0)).toBe(true);
+    // 表格最小宽度 = 可见列宽之和（操作列始终保留）
+    const total = SC_COLUMN_DEFS.reduce((n, c) => n + c.width, 0);
+    expect(scTableScrollX(SC_ALL_KEYS)).toBe(total);
+    expect(scTableScrollX(['name'])).toBe(byKey.ops.width + byKey.name.width);
+    expect(scTableScrollX(['name', 'ops'])).toBe(byKey.ops.width + byKey.name.width);
+    expect(total).toBeGreaterThanOrEqual(1100);
+    expect(total).toBeLessThanOrEqual(1200);
   });
 
   it('列显隐解析：v2 合法值保留，非法/空数据回退全部列', () => {
@@ -45,17 +77,14 @@ describe('specialCheckModel · 列定义与持久化', () => {
 
 describe('specialCheckModel · 搜索与筛选', () => {
   it('顶部搜索按序号/名称/描述/范围/标签匹配（不区分大小写）', () => {
-    expect(scFilterItems(ITEMS, { keyword: 'sc-01' }).map((i) => i.id)).toEqual(['SC-01']);
-    expect(scFilterItems(ITEMS, { keyword: 'master_ip' }).map((i) => i.id)).toEqual(['SC-10']);
-    expect(scFilterItems(ITEMS, { keyword: 'scp' }).map((i) => i.id)).toEqual(['SC-02']);
-    expect(scFilterItems(ITEMS, { keyword: '   ' })).toHaveLength(3);
-  });
-
-  it('名称/描述文本筛选为子串匹配，多个条件叠加', () => {
-    expect(scFilterItems(ITEMS, { name: '2' }).map((i) => i.id)).toEqual(['SC-02']);
-    expect(scFilterItems(ITEMS, { description: '另一个' }).map((i) => i.id)).toEqual(['SC-02']);
-    expect(scFilterItems(ITEMS, { name: '检查项', description: '描述' }).map((i) => i.id)).toEqual(['SC-02', 'SC-01']);
-    expect(scFilterItems(ITEMS, { keyword: '检查项', name: '10' }).map((i) => i.id)).toEqual(['SC-10']);
+    expect(scFilterItems(ITEMS, 'sc-01').map((i) => i.id)).toEqual(['SC-01']);
+    expect(scFilterItems(ITEMS, '检查项 2').map((i) => i.id)).toEqual(['SC-02']);
+    expect(scFilterItems(ITEMS, '另一个描述').map((i) => i.id)).toEqual(['SC-02']);
+    expect(scFilterItems(ITEMS, 'master_ip').map((i) => i.id)).toEqual(['SC-10']);
+    expect(scFilterItems(ITEMS, 'scp').map((i) => i.id)).toEqual(['SC-02']);
+    expect(scFilterItems(ITEMS, '   ')).toHaveLength(3);
+    expect(scFilterItems(ITEMS)).toHaveLength(3);
+    expect(scFilterItems(ITEMS, 'no-such-keyword')).toEqual([]);
   });
 
   it('多选筛选选项去重并按中文数字规则排序', () => {

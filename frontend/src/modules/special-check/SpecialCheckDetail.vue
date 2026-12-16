@@ -10,7 +10,7 @@ import {
   NDescriptionsItem,
   NFlex,
   NSpin,
-  NTag,
+  NText,
 } from 'naive-ui';
 import { scCodeBlocks, scDetailMeta, type CheckItem } from './specialCheckModel';
 
@@ -48,7 +48,7 @@ const title = computed(() => props.item?.name || '(未命名检查项)');
     <template v-else-if="item">
       <NFlex class="sc-detail-head" justify="space-between" align="start" :size="16" wrap>
         <div class="sc-detail-title">
-          <NTag size="small" :bordered="false" class="sc-id-badge">#{{ item.id }}</NTag>
+          <NText class="sc-id-badge">序号 {{ item.id }}</NText>
           <h2 class="sc-detail-name">{{ title }}</h2>
           <p v-if="item.description" class="sc-detail-desc">{{ item.description }}</p>
         </div>
@@ -120,7 +120,10 @@ const title = computed(() => props.item?.name || '(未命名检查项)');
 .sc-id-badge {
   display: inline-block;
   margin-bottom: 6px;
+  color: var(--t2);
   font-family: var(--mono, monospace);
+  font-size: 12px;
+  line-height: 1.4;
 }
 .sc-detail-name {
   margin: 0;

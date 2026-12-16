@@ -83,12 +83,52 @@ describe('SpecialCheckPage · 加载与列表', () => {
     expect(w.find('#sc-meta').text()).toContain('3 项检查');
     expect(w.find('#sc-meta').text()).toContain('e5f6ab1');
     expect(w.find('#sc-meta').text()).toContain('最近同步');
-    expect(w.text()).toContain('#SC-01');
+    expect(w.text()).toContain('SC-01');
     expect(w.text()).toContain('检查项 1');
     expect(w.text()).toContain('本地测试描述');
     expect(w.text()).toContain('HCI');
     expect(w.text()).toContain('稳定性');
     expect(w.text()).toContain('第 1–3 条，共 3 条');
+    w.unmount();
+  });
+
+  it('序号列显示纯序号（无 #），列宽按定义分配，短值列居中、名称/描述左对齐', async () => {
+    const w = await mountPage();
+    const ths = [...document.querySelectorAll('#sc-table thead th')] as HTMLElement[];
+    const th = (label: string) => ths.find((el) => el.textContent?.trim().startsWith(label)) as HTMLElement;
+    // 表头对齐
+    expect(th('序号').style.textAlign).toBe('center');
+    expect(th('名称').style.textAlign).toBe('left');
+    expect(th('描述').style.textAlign).toBe('left');
+    expect(th('环境类型').style.textAlign).toBe('center');
+    expect(th('测试类型').style.textAlign).toBe('center');
+    expect(th('工具依赖').style.textAlign).toBe('center');
+    expect(th('执行范围').style.textAlign).toBe('center');
+    expect(th('操作').style.textAlign).toBe('center');
+
+    // 列宽：按定义渲染到表头 colgroup，序号/操作窄、描述最宽
+    const headerTable = (document.querySelector('#sc-table thead') as HTMLElement).closest('table') as HTMLTableElement;
+    const cols = [...headerTable.querySelectorAll('colgroup col')]
+      .map((col) => (col as HTMLElement).style.width);
+    expect(cols).toEqual(['72px', '210px', '310px', '100px', '160px', '110px', '112px', '84px']);
+
+    // 单元格：序号是纯序号（不带 #），对齐与表头一致
+    const row = document.querySelector('#sc-table tbody tr') as HTMLElement;
+    const cells = [...row.querySelectorAll('td')] as HTMLElement[];
+    expect(cells[0].textContent?.trim()).toBe('SC-01');
+    expect(cells[0].textContent?.startsWith('#')).toBe(false);
+    expect(cells[0].style.textAlign).toBe('center');
+    expect(cells[1].style.textAlign).toBe('left');
+    expect(cells[2].style.textAlign).toBe('left');
+    expect(cells[3].style.textAlign).toBe('center');
+    // 标签链路（环境/测试类型/工具依赖）为 flex 容器，需额外居中；
+    // 描述/名称是纯文本左对齐，不强制不居中
+    for (const idx of [3, 4, 5]) {
+      const tags = cells[idx].querySelector('.sc-tags') as HTMLElement | null;
+      if (tags) expect(tags.style.justifyContent).toBe('center');
+    }
+    expect(cells[6].style.textAlign).toBe('center');
+    expect(cells[7].style.textAlign).toBe('center');
     w.unmount();
   });
 
@@ -108,6 +148,20 @@ describe('SpecialCheckPage · 加载与列表', () => {
     expect(w.text()).toContain('检查项 1');
     expect(w.text()).toContain('检查项 3');
     expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(false);
+
+    // 名称/描述不再有表头筛选，但顶部搜索仍能匹配名称与描述
+    await input.setValue('检查项 3');
+    await flushPromises();
+    expect(w.text()).toContain('检查项 3');
+    expect(w.text()).not.toContain('检查项 1');
+    await input.setValue('另一个描述');
+    await flushPromises();
+    expect(w.text()).toContain('检查项 2');
+    expect(w.text()).not.toContain('检查项 1');
+    await input.setValue('');
+    await flushPromises();
+    expect(w.text()).toContain('检查项 1');
+    expect(w.text()).toContain('检查项 3');
     w.unmount();
   });
 
@@ -145,56 +199,27 @@ describe('SpecialCheckPage · 加载与列表', () => {
     w.unmount();
   });
 
-  it('表头：序号列只排序不筛选；名称/描述为文本筛选，其余为多选筛选', async () => {
+  it('表头：序号/名称/描述无筛选；执行范围无排序；环境/测试类型/工具依赖/执行范围为多选筛选', async () => {
     const w = await mountPage();
     const header = (label: string) => [...document.querySelectorAll('#sc-table thead th')]
       .find((th) => th.textContent?.trim().startsWith(label)) as HTMLElement;
+    // 排序：仅序号、名称可排序；执行范围不再提供升降序
     expect(header('序号').querySelector('.n-data-table-sorter')).toBeTruthy();
-    expect(header('序号').querySelector('.n-data-table-filter')).toBeNull();
     expect(header('名称').querySelector('.n-data-table-sorter')).toBeTruthy();
-    expect(header('名称').querySelector('.n-data-table-filter')).toBeTruthy();
-    expect(header('描述').querySelector('.n-data-table-filter')).toBeTruthy();
-    expect(header('环境类型').querySelector('.n-data-table-filter')).toBeTruthy();
+    expect(header('描述').querySelector('.n-data-table-sorter')).toBeNull();
+    expect(header('执行范围').querySelector('.n-data-table-sorter')).toBeNull();
+    // 筛选：名称/描述不再有表头筛选；环境/测试类型/工具依赖/执行范围为多选
+    expect(header('序号').querySelector('.n-data-table-filter')).toBeNull();
+    expect(header('名称').querySelector('.n-data-table-filter')).toBeNull();
+    expect(header('描述').querySelector('.n-data-table-filter')).toBeNull();
+    for (const label of ['环境类型', '测试类型', '工具依赖', '执行范围']) {
+      expect(header(label).querySelector('.n-data-table-filter'), label).toBeTruthy();
+    }
     expect(header('操作').querySelector('.n-data-table-filter')).toBeNull();
     expect(header('操作').querySelector('.n-data-table-sorter')).toBeNull();
-
-    // 名称文本筛选：子串匹配（旧版 SmartTable 文本筛选行为）
-    const nameFilterBtn = header('名称').querySelector('.n-data-table-filter') as HTMLElement;
-    nameFilterBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    await flushPromises();
-    const filterInput = document.querySelector('input[aria-label="筛选名称"]') as HTMLInputElement;
-    expect(filterInput).toBeTruthy();
-    filterInput.value = '2';
-    filterInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await flushPromises();
-    expect(w.text()).toContain('检查项 2');
-    expect(w.text()).not.toContain('检查项 1');
-    expect(w.text()).not.toContain('检查项 3');
-    expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(true);
-
-    // 清除筛选清空文本筛选并恢复列表
-    const clear = w.findAll('button').find((b) => b.text().includes('清除筛选'))!;
-    await clear.trigger('click');
-    await flushPromises();
-    expect(w.text()).toContain('检查项 1');
-    expect(w.text()).toContain('检查项 3');
-    w.unmount();
-  });
-
-  it('描述列文本筛选按子串匹配', async () => {
-    const w = await mountPage();
-    const descTh = [...document.querySelectorAll('#sc-table thead th')]
-      .find((th) => th.textContent?.trim().startsWith('描述')) as HTMLElement;
-    (descTh.querySelector('.n-data-table-filter') as HTMLElement)
-      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    await flushPromises();
-    const filterInput = document.querySelector('input[aria-label="筛选描述"]') as HTMLInputElement;
-    expect(filterInput).toBeTruthy();
-    filterInput.value = '另一个';
-    filterInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await flushPromises();
-    expect(w.text()).toContain('检查项 2');
-    expect(w.text()).not.toContain('检查项 1');
+    // 旧名称/描述文本筛选输入框已不存在（只剩顶部搜索框一个输入）
+    expect(document.querySelector('input[aria-label="筛选名称"]')).toBeNull();
+    expect(document.querySelector('input[aria-label="筛选描述"]')).toBeNull();
     w.unmount();
   });
 
@@ -207,22 +232,22 @@ describe('SpecialCheckPage · 加载与列表', () => {
 
     sorter.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flushPromises();
-    expect(firstRow()).toContain('#SC-01');
+    expect(firstRow()).toContain('SC-01');
     (idTh.querySelector('.n-data-table-sorter') as HTMLElement)
       .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flushPromises();
-    expect(firstRow()).toContain('#SC-03');
+    expect(firstRow()).toContain('SC-03');
     (idTh.querySelector('.n-data-table-sorter') as HTMLElement)
       .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flushPromises();
-    expect(firstRow()).toContain('#SC-01');
+    expect(firstRow()).toContain('SC-01');
     expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(true);
 
     // 清除筛选取消排序并隐藏按钮
     const clear = w.findAll('button').find((b) => b.text().includes('清除筛选'))!;
     await clear.trigger('click');
     await flushPromises();
-    expect(firstRow()).toContain('#SC-01');
+    expect(firstRow()).toContain('SC-01');
     expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(false);
     w.unmount();
   });
@@ -329,7 +354,7 @@ describe('SpecialCheckPage · 详情与 AI', () => {
     const dialog = document.querySelector('#sc-detail') as HTMLElement;
     expect(dialog).toBeTruthy();
     expect(dialog.getAttribute('role')).toBe('dialog');
-    expect(dialog.textContent).toContain('#SC-01');
+    expect(dialog.textContent).toContain('SC-01');
     expect(dialog.textContent).toContain('检查项 1');
     expect(dialog.textContent).toContain('30 秒');
     expect(dialog.textContent).toContain('核对配置命令');
@@ -338,7 +363,8 @@ describe('SpecialCheckPage · 详情与 AI', () => {
     // 详情由 SpecialCheckDetail 组件渲染：naive NDescriptions 属性表 + NCard 代码块 + NCollapse 原始配置
     expect(dialog.querySelector('.sc-detail-head')).toBeTruthy();
     expect(dialog.querySelector('.sc-detail-title')).toBeTruthy();
-    expect(dialog.querySelector('.sc-id-badge')?.textContent).toBe('#SC-01');
+    expect(dialog.querySelector('.sc-id-badge')?.textContent?.trim()).toBe('序号 SC-01');
+    expect(dialog.querySelector('.n-tag')).toBeNull();
     expect(dialog.querySelector('.sc-detail-name')?.textContent).toBe('检查项 1');
     expect(dialog.querySelectorAll('.n-descriptions-table-header').length).toBe(9);
     expect(dialog.querySelectorAll('.n-descriptions-table-content').length).toBe(9);
@@ -350,7 +376,7 @@ describe('SpecialCheckPage · 详情与 AI', () => {
     await flushPromises();
     expect(dialog.textContent).toContain('"name": "检查项 1"');
     // 当前打开详情的行高亮
-    expect(document.querySelector('#sc-table tbody tr.sc-row-active')?.textContent).toContain('#SC-01');
+    expect(document.querySelector('#sc-table tbody tr.sc-row-active')?.textContent).toContain('SC-01');
     w.unmount();
   });
 

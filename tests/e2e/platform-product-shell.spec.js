@@ -259,6 +259,55 @@ test('专项检查列表按新平台分页，列筛选、排序和每页条数�
     expect(pageLayout.tableHeight).toBeGreaterThan(300);
     expect(pageLayout.paginationBottom).toBeLessThanOrEqual(pageLayout.cardBottom + 1);
     expect(Math.abs(pageLayout.metaY - pageLayout.toolbarY)).toBeLessThan(24);
+    // 序号不带 #；列宽与对齐按配置：短值列居中、名称/描述左对齐
+    const colLayout = await page.evaluate(() => {
+        const ths = [...document.querySelectorAll('#sc-table thead th')];
+        const th = (label) => ths.find((el) => el.textContent.trim().startsWith(label));
+        const tds = [...document.querySelectorAll('#sc-table tbody tr:first-child td')];
+        const w = (el) => Math.round(el.getBoundingClientRect().width);
+        return {
+            idText: tds[0]?.innerText.trim(),
+            idThAlign: getComputedStyle(th('序号')).textAlign,
+            nameThAlign: getComputedStyle(th('名称')).textAlign,
+            descThAlign: getComputedStyle(th('描述')).textAlign,
+            envThAlign: getComputedStyle(th('环境类型')).textAlign,
+            typesThAlign: getComputedStyle(th('测试类型')).textAlign,
+            depsThAlign: getComputedStyle(th('工具依赖')).textAlign,
+            scopeThAlign: getComputedStyle(th('执行范围')).textAlign,
+            opsThAlign: getComputedStyle(th('操作')).textAlign,
+            idTdAlign: getComputedStyle(tds[0]).textAlign,
+            nameTdAlign: getComputedStyle(tds[1]).textAlign,
+            descTdAlign: getComputedStyle(tds[2]).textAlign,
+            envTdAlign: getComputedStyle(tds[3]).textAlign,
+            envTagsJustify: tds[3]?.querySelector('.sc-tags') ? getComputedStyle(tds[3].querySelector('.sc-tags')).justifyContent : '',
+            typesTagsJustify: tds[4]?.querySelector('.sc-tags') ? getComputedStyle(tds[4].querySelector('.sc-tags')).justifyContent : '',
+            depsTagsJustify: tds[5]?.querySelector('.sc-tags') ? getComputedStyle(tds[5].querySelector('.sc-tags')).justifyContent : '',
+            widths: {
+                id: w(th('序号')), name: w(th('名称')), description: w(th('描述')),
+                envs: w(th('环境类型')), types: w(th('测试类型')), deps: w(th('工具依赖')),
+                scope: w(th('执行范围')), ops: w(th('操作')),
+            },
+        };
+    });
+    expect(colLayout.idText).toBe('SC-01');
+    expect(colLayout.idText.startsWith('#')).toBe(false);
+    expect(colLayout.idThAlign).toBe('center');
+    expect(colLayout.nameThAlign).toBe('left');
+    expect(colLayout.descThAlign).toBe('left');
+    for (const key of ['envThAlign', 'typesThAlign', 'depsThAlign', 'scopeThAlign', 'opsThAlign']) {
+        expect(colLayout[key], key).toBe('center');
+    }
+    expect(colLayout.idTdAlign).toBe('center');
+    expect(colLayout.nameTdAlign).toBe('left');
+    expect(colLayout.descTdAlign).toBe('left');
+    expect(colLayout.envTdAlign).toBe('center');
+    expect(colLayout.envTagsJustify).toBe('center');
+    expect(colLayout.typesTagsJustify).toBe('center');
+    expect(colLayout.widths.id).toBeLessThanOrEqual(100);
+    expect(colLayout.widths.ops).toBeLessThanOrEqual(100);
+    expect(colLayout.widths.description).toBeGreaterThan(colLayout.widths.name);
+    expect(colLayout.widths.name).toBeGreaterThan(colLayout.widths.types);
+    expect(colLayout.widths.id + colLayout.widths.ops).toBeLessThan(colLayout.widths.description);
     await expect(page.getByRole('button',{name:'清除筛选'})).toHaveCount(0);
     await pager.locator('.n-pagination-item').filter({hasText:/^2$/}).click();
     await expect(pager).toContainText('第 21–40 条，共 46 条');
@@ -288,18 +337,18 @@ test('专项检查列表按新平台分页，列筛选、排序和每页条数�
     await idTh.locator('.n-data-table-sorter').click();
     await expect(list.locator('tbody tr').first()).toContainText('SC-01');
 
+    // 表头能力：名称/描述不再提供筛选（序号无筛选），执行范围不再提供排序；仅环境/测试类型/工具依赖/执行范围为多选筛选
     const nameTh=list.locator('thead th').filter({hasText:'名称'});
-    await nameTh.locator('.n-data-table-filter').click();
-    const filterMenu=page.locator('.n-popover').filter({hasText:'筛选 名称'});
-    await expect(filterMenu).toBeVisible();
-    const nameFilter=filterMenu.locator('input[aria-label="筛选名称"]');
-    await expect(nameFilter).toBeVisible();
-    await nameFilter.fill('43');
-    await expect(list.locator('tbody tr')).toHaveCount(1);
-    await expect(list.locator('tbody')).toContainText('SC-43');
-    await expect(page.getByRole('button',{name:'清除筛选'})).toHaveCount(1);
-    await page.getByRole('button',{name:'清除筛选'}).click();
-    await expect(list.locator('tbody tr')).toHaveCount(46);
+    const descTh=list.locator('thead th').filter({hasText:'描述'});
+    const scopeTh=list.locator('thead th').filter({hasText:'执行范围'});
+    await expect(nameTh.locator('.n-data-table-filter')).toHaveCount(0);
+    await expect(descTh.locator('.n-data-table-filter')).toHaveCount(0);
+    await expect(nameTh.locator('.n-data-table-sorter')).toHaveCount(1);
+    await expect(scopeTh.locator('.n-data-table-sorter')).toHaveCount(0);
+    await expect(scopeTh.locator('.n-data-table-filter')).toHaveCount(1);
+    for (const label of ['环境类型','测试类型','工具依赖','执行范围']) {
+        await expect(list.locator('thead th').filter({hasText:label}).locator('.n-data-table-filter')).toHaveCount(1);
+    }
 
     // 多选筛选（环境类型 → SCP）：筛选生效并显示按钮，清除后恢复并隐藏按钮
     const envTh=list.locator('thead th').filter({hasText:'环境类型'});
@@ -373,8 +422,11 @@ test('专项检查列表按新平台分页，列筛选、排序和每页条数�
             nameSize: cs(q('.n-drawer .sc-detail-name'))?.fontSize,
             activeBg: cs(active)?.backgroundColor,
             normalBg: cs(normal)?.backgroundColor,
+            badgeText: q('.n-drawer .sc-id-badge')?.innerText?.trim(),
         };
     });
+    expect(detailStyles.badgeText).toBe('序号 SC-46');
+    expect(detailStyles.badgeText.startsWith('#')).toBe(false);
     expect(detailStyles.headDisplay).toBe('flex');
     expect(detailStyles.descTableDisplay).toBe('table');
     expect(detailStyles.descLabelCount).toBe(9);

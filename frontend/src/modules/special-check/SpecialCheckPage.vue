@@ -25,6 +25,7 @@ import {
   scSaveVisibleColumns,
   scSelectFilter,
   scSorter,
+  scTableScrollX,
   scUniqueOptions,
   type CheckItem,
   type SpecialCheckMeta,
@@ -47,8 +48,6 @@ const metaText = ref('');
 const metaError = ref('');
 const tableRef = useTemplateRef<DataTableInst>('scTable');
 const searchText = ref('');
-const nameFilter = ref('');
-const descriptionFilter = ref('');
 const filterState = ref<Record<string, unknown>>({});
 const visibleColumns = ref<string[]>(scLoadVisibleColumns());
 const copiedLabel = ref('');
@@ -68,7 +67,7 @@ let listRequest = 0;
 let detailRequest = 0;
 let copiedTimer: number | undefined;
 
-watch([searchText, nameFilter, descriptionFilter], () => {
+watch(searchText, () => {
   page.value = 1;
 });
 
@@ -102,20 +101,12 @@ async function scFetch(url: string, opts?: RequestInit) {
   return data;
 }
 
-const searchedItems = computed(() => scFilterItems(items.value, {
-  keyword: searchText.value,
-  name: nameFilter.value,
-  description: descriptionFilter.value,
-}));
+const searchedItems = computed(() => scFilterItems(items.value, searchText.value));
 
 /** 是否存在任何筛选/搜索/排序/翻页（旧 SmartTable 只在此时显示“清除筛选”）。 */
 const hasActiveFilters = computed(() => (
   !!searchText.value.trim()
-  || !!nameFilter.value.trim()
-  || !!descriptionFilter.value.trim()
-  || Object.entries(filterState.value).some(([key, value]) => (
-    key !== 'name' && key !== 'description' && Array.isArray(value) && value.length > 0
-  ))
+  || Object.values(filterState.value).some((value) => Array.isArray(value) && value.length > 0)
   || !!sortColumn.value
   || page.value > 1
 ));
@@ -165,30 +156,12 @@ function onVisibleColumnsChange(keys: Array<string | number>) {
   scSaveVisibleColumns(next);
 }
 
-/** 名称/描述列沿用旧版文本筛选（子串匹配），菜单用 naive-ui NInput。 */
-function renderTextFilter(key: 'name' | 'description', label: string) {
-  const value = key === 'name' ? nameFilter.value : descriptionFilter.value;
-  return h('div', { class: 'sc-text-filter' }, [
-    h(NInput, {
-      value,
-      size: 'small',
-      placeholder: `筛选 ${label}…`,
-      clearable: true,
-      inputProps: { 'aria-label': `筛选${label}` },
-      'onUpdate:value': (next: string) => {
-        if (key === 'name') nameFilter.value = next;
-        else descriptionFilter.value = next;
-      },
-    }),
-  ]);
-}
-
 function cellTags(values: string[] | undefined, cls: string, max = 3) {
   const list = (values || []).filter(Boolean);
   if (!list.length) return h('span', { class: 'sc-cell-muted' }, '—');
   const shown = list.slice(0, max);
   const more = list.length - shown.length;
-  return h('span', { class: 'sc-tags', title: list.join('、') }, [
+  return h('span', { class: 'sc-tags', style: 'justify-content:center', title: list.join('、') }, [
     ...shown.map((v) => h('span', { class: ['sc-tag', cls] }, v)),
     ...(more > 0 ? [h('span', { class: 'sc-tag sc-tag-more' }, `+${more}`)] : []),
   ]);
@@ -197,7 +170,7 @@ function cellTags(values: string[] | undefined, cls: string, max = 3) {
 function renderCell(row: CheckItem, key: ColumnKey) {
   switch (key) {
     case 'id':
-      return `#${row.id}`;
+      return row.id;
     case 'name':
       return row.name || '(未命名检查项)';
     case 'description':
@@ -227,7 +200,9 @@ const tableColumns = computed<DataTableColumns<CheckItem>>(() => {
     const column: DataTableColumns<CheckItem>[number] = {
       key: def.key,
       title: def.label,
-      width: 'width' in def ? def.width : undefined,
+      width: def.width,
+      align: def.align,
+      titleAlign: def.align,
       className:
         def.key === 'id' ? 'sc-cell-id'
           : def.key === 'name' ? 'sc-cell-name'
@@ -243,11 +218,6 @@ const tableColumns = computed<DataTableColumns<CheckItem>>(() => {
       column.filter = scSelectFilter(def.key);
       column.filterOptions = scUniqueOptions(items.value, def.key);
       column.filterMultiple = true;
-    } else if (def.filterKind === 'text') {
-      const text = def.key === 'name' ? nameFilter.value : descriptionFilter.value;
-      column.filter = () => true;
-      column.filterOptionValues = text ? [text] : [];
-      column.renderFilterMenu = () => renderTextFilter(def.key as 'name' | 'description', def.label);
     }
     return column;
   });
@@ -257,10 +227,11 @@ function rowProps(row: CheckItem) {
   return { class: row.id === selectedId.value ? 'sc-row-active' : '' };
 }
 
+/** 表格最小宽度随可见列变化，宽屏铺满容器、窄屏出现横向滚动（操作列固定右侧）。 */
+const tableScrollX = computed(() => scTableScrollX(visibleColumns.value));
+
 function clearFilters() {
   searchText.value = '';
-  nameFilter.value = '';
-  descriptionFilter.value = '';
   sortColumn.value = null;
   sortDirection.value = null;
   // naive-ui 的 clearFilters() 不触发 update:filters，这里同步清掉筛选状态，
@@ -510,7 +481,7 @@ onBeforeUnmount(() => {
           :bordered="false"
           :single-line="false"
           size="small"
-          :scroll-x="1000"
+          :scroll-x="tableScrollX"
           flex-height
           @update:sorter="onSorterChange"
           @update:filters="onFiltersChange"
@@ -592,12 +563,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-.sc-text-filter {
-  padding: 4px;
-}
-.sc-text-filter :deep(.n-input) {
-  min-width: 180px;
 }
 /* 当前打开的详情行高亮：naive-ui 单元格自带背景色，需覆盖到 td 才看得见 */
 .special-check-page :deep(.n-data-table-tr.sc-row-active > td) {

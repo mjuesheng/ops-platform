@@ -32,31 +32,46 @@ export interface SpecialCheckMeta {
 }
 
 export type SpecialCheckColumnKey = 'id' | 'name' | 'description' | 'envs' | 'types' | 'deps' | 'scope' | 'ops';
-export type SpecialCheckFilterKind = 'none' | 'text' | 'select';
+export type SpecialCheckFilterKind = 'none' | 'select';
+export type SpecialCheckColumnAlign = 'left' | 'center';
 
 export interface SpecialCheckColumnDef {
   key: SpecialCheckColumnKey;
   label: string;
-  width?: number;
+  width: number;
+  align: SpecialCheckColumnAlign;
   sortable: boolean;
   filterKind: SpecialCheckFilterKind;
   fixed?: 'right';
 }
 
-/** 序号列只排序不筛选（用户要求）；名称/描述沿用旧版文本子串筛选；其余为多选筛选。 */
+/**
+ * 列定义（用户要求）：
+ *  - 序号只排序不筛选；名称/描述不提供表头筛选（用顶部搜索覆盖）；
+ *  - 执行范围不提供排序；环境类型/测试类型/工具依赖/执行范围为多选筛选；
+ *  - 列宽按内容长度分配，短值列（序号/环境/依赖/范围/操作）居中，长文本列（名称/描述）左对齐。
+ */
 export const SC_COLUMN_DEFS = [
-  { key: 'id', label: '序号', width: 84, sortable: true, filterKind: 'none' },
-  { key: 'name', label: '名称', sortable: true, filterKind: 'text' },
-  { key: 'description', label: '描述', sortable: false, filterKind: 'text' },
-  { key: 'envs', label: '环境类型', sortable: false, filterKind: 'select' },
-  { key: 'types', label: '测试类型', sortable: false, filterKind: 'select' },
-  { key: 'deps', label: '工具依赖', sortable: false, filterKind: 'select' },
-  { key: 'scope', label: '执行范围', sortable: true, filterKind: 'select' },
-  { key: 'ops', label: '操作', width: 92, sortable: false, filterKind: 'none', fixed: 'right' },
+  { key: 'id', label: '序号', width: 72, align: 'center', sortable: true, filterKind: 'none' },
+  { key: 'name', label: '名称', width: 210, align: 'left', sortable: true, filterKind: 'none' },
+  { key: 'description', label: '描述', width: 310, align: 'left', sortable: false, filterKind: 'none' },
+  { key: 'envs', label: '环境类型', width: 100, align: 'center', sortable: false, filterKind: 'select' },
+  { key: 'types', label: '测试类型', width: 160, align: 'center', sortable: false, filterKind: 'select' },
+  { key: 'deps', label: '工具依赖', width: 110, align: 'center', sortable: false, filterKind: 'select' },
+  { key: 'scope', label: '执行范围', width: 112, align: 'center', sortable: false, filterKind: 'select' },
+  { key: 'ops', label: '操作', width: 84, align: 'center', sortable: false, filterKind: 'none', fixed: 'right' },
 ] as const satisfies readonly SpecialCheckColumnDef[];
 
 export const SC_ALL_KEYS: string[] = SC_COLUMN_DEFS.map((c) => c.key);
 export const SC_PAGE_SIZES = [20, 50, 100, 200] as const;
+
+/** 表格最小宽度 = 可见列宽之和（操作列始终可见）：宽屏铺满容器，窄屏才出现横向滚动。 */
+export function scTableScrollX(visibleKeys: readonly string[]): number {
+  const visible = new Set([...visibleKeys, 'ops']);
+  return SC_COLUMN_DEFS
+    .filter((def) => visible.has(def.key))
+    .reduce((total, def) => total + def.width, 0);
+}
 
 /** 列显隐持久化格式（v2：{visible, known}）；非法数据回退为全部列。 */
 export function scParseVisibleColumns(raw: string | null): string[] {
@@ -96,22 +111,11 @@ export function scSearchText(item: CheckItem): string {
   ].filter(Boolean).join(' ').toLowerCase();
 }
 
-export interface SpecialCheckFilters {
-  keyword?: string;
-  name?: string;
-  description?: string;
-}
-
-/** 顶部搜索 + 名称/描述文本筛选（旧版均为子串匹配）。 */
-export function scFilterItems(items: CheckItem[], filters: SpecialCheckFilters): CheckItem[] {
-  let list = items;
-  const keyword = (filters.keyword || '').trim().toLowerCase();
-  if (keyword) list = list.filter((item) => scSearchText(item).includes(keyword));
-  const nameKeyword = (filters.name || '').trim().toLowerCase();
-  if (nameKeyword) list = list.filter((item) => String(item.name ?? '').toLowerCase().includes(nameKeyword));
-  const descKeyword = (filters.description || '').trim().toLowerCase();
-  if (descKeyword) list = list.filter((item) => String(item.description ?? '').toLowerCase().includes(descKeyword));
-  return list;
+/** 顶部搜索（覆盖序号/名称/描述/范围/各种标签，子串匹配，不区分大小写）。 */
+export function scFilterItems(items: CheckItem[], keyword = ''): CheckItem[] {
+  const q = keyword.trim().toLowerCase();
+  if (!q) return items;
+  return items.filter((item) => scSearchText(item).includes(q));
 }
 
 export function scUniqueOptions(items: CheckItem[], key: SpecialCheckColumnKey): Array<{ label: string; value: string }> {

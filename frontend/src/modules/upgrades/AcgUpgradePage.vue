@@ -446,6 +446,19 @@ function setTab(value: Tab) {
   else void loadOverview().catch((error) => { errorText.value = apiMessage(error); });
 }
 
+/** 页头刷新：按当前栏目刷新总览与当前列表（标题/按钮由 UpgradePage 统一提供）。 */
+async function refresh() {
+  errorText.value = '';
+  try {
+    await loadOverview();
+    if (tab.value === 'batches') await loadBatches();
+    else if (tab.value === 'records') await loadRecords();
+  } catch (error) {
+    errorText.value = apiMessage(error);
+  }
+}
+defineExpose({ refresh });
+
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let lastBatchPoll = 0;
 async function poll() {
@@ -721,13 +734,13 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
-.acg-upgrade { flex: 1; min-width: 0; overflow: auto; padding: clamp(14px, 2vw, 28px); }
+.acg-upgrade { flex: 1; min-width: 0; overflow: auto; padding: 0; }
 .acg-toolbar, .acg-toolbar-left, .acg-footer, .acg-actions, .acg-job-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .acg-toolbar, .acg-footer { justify-content: space-between; }
 .acg-error { color: var(--red, #c0392b); }
 .acg-muted { color: var(--muted); font-size: 12px; }
 .acg-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
-.acg-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 12px 0 18px; border-bottom: 1px solid var(--border); }
+.acg-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 18px; border-bottom: 1px solid var(--border); }
 .acg-tabs button { background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent; padding: 9px 13px; cursor: pointer; font: inherit; }
 .acg-tabs button:hover { background: var(--hover); color: var(--text); }
 .acg-tabs button[aria-current] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }

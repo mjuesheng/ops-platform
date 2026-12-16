@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 
 const mocks = vi.hoisted(() => ({
   routerPush: vi.fn(),
+  acgRefresh: vi.fn(),
   route: null as unknown as Record<string, unknown>,
 }));
 
@@ -63,7 +64,14 @@ vi.mock('naive-ui', async () => {
 
 vi.mock('./AcgUpgradePage.vue', async () => {
   const { defineComponent, h } = await import('vue');
-  return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-acg-page' }, 'ACG_MOCK') }) };
+  return {
+    default: defineComponent({
+      setup(_, { expose }) {
+        expose({ refresh: mocks.acgRefresh });
+        return () => h('div', { class: 'mock-acg-page' }, 'ACG_MOCK');
+      },
+    }),
+  };
 });
 
 import UpgradePage from './UpgradePage.vue';
@@ -165,6 +173,27 @@ describe('UpgradePage · 基础渲染与权限', () => {
     const w = mount(UpgradePage);
     await flushPromises();
     expect(w.text()).toContain('请先在顶部产品库选择具体产品。');
+    expect(fetchMock).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it('ACG 产品同样显示统一页面标题与刷新按钮，刷新转交 ACG 升级页', async () => {
+    setProduct('acg');
+    mocks.acgRefresh.mockReset().mockResolvedValue(undefined);
+    const w = mount(UpgradePage);
+    await flushPromises();
+    expect(w.find('.mock-acg-page').text()).toBe('ACG_MOCK');
+    // 标题与其他页面一致：放在页面头部，位于 ACG 子页面之前
+    const head = w.find('.upgrade-head');
+    expect(head.exists()).toBe(true);
+    expect(head.find('#upgrade-title').text()).toBe('环境升级');
+    expect(head.text()).toContain('当前产品 · ACG');
+    expect(head.element.compareDocumentPosition(w.find('.mock-acg-page').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const refreshBtn = w.findAll('button').find((b) => b.text() === '刷新');
+    expect(refreshBtn).toBeTruthy();
+    await refreshBtn!.trigger('click');
+    await flushPromises();
+    expect(mocks.acgRefresh).toHaveBeenCalledTimes(1);
     expect(fetchMock).not.toHaveBeenCalled();
     w.unmount();
   });

@@ -932,7 +932,7 @@ defineExpose({ activate, refresh, openFile, openExperienceId, openAiSession, ope
    #el-view 内滚动）并给出与视口对应的下限（展开统计/提交历史时阅读区不被压矮）。 */
 .kb-reading {
   flex: 1 0 0;
-  min-height: max(clamp(420px, 59vh, 740px), calc(100vh - 314px));
+  min-height: max(clamp(420px, 59vh, 740px), calc(100vh - 318px));
   margin-bottom: 14px;
   grid-template-rows: minmax(0, 1fr);
 }

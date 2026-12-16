@@ -95,15 +95,15 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
     expect(reading.foldTop - reading.readingBottom).toBeLessThanOrEqual(16);
     // 默认折叠状态下列表区不产生滚动
     expect(reading.panelScrollHeight).toBeLessThanOrEqual(reading.panelClientHeight + 1);
-    // 标题与下方选项卡保留页面级间距，不贴在一起
+    // 标题与下方选项卡保留统一的页面级间距（24px），不贴在一起；旧值 20px 不允许通过
     const headerGap = await page.evaluate(() => {
         const header = document.querySelector('#page-experience-library .header');
         const tabs = document.querySelector('#page-experience-library .kb-tabs');
         if (!header || !tabs) return -1;
         return tabs.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
     });
-    expect(headerGap).toBeGreaterThanOrEqual(12);
-    expect(headerGap).toBeLessThanOrEqual(24);
+    expect(headerGap).toBeGreaterThanOrEqual(23);
+    expect(headerGap).toBeLessThanOrEqual(28);
     await expect(kb.locator('#el-head')).toHaveText('main @ abcdef98');
     const dir = kb.locator('.el-dir-head');
     await dir.press('Enter');
@@ -197,12 +197,12 @@ test('知识库可查找经验、阅读正文、展开提交和访问产品知�
     expect(largeReading.fileHeight).toBeGreaterThanOrEqual(largeReading.viewport - 320);
     expect(Math.abs(largeReading.fileHeight - largeReading.docHeight)).toBeLessThanOrEqual(1);
 
-    // 收起统计/提交历史后，800×900 下阅读区按可用高度撑到约 610px（若容器未定高只剩 min-height 的 ~586px）
+    // 收起统计/提交历史后，800×900 下阅读区按可用高度撑到约 598px（若容器未定高只剩 min-height 的 ~582px）
     await kb.getByText('经验统计', { exact: true }).click();
     await kb.getByText('提交历史', { exact: true }).click();
     await page.setViewportSize({ width: 800, height: 900 });
     await expect.poll(() => page.evaluate(() => document.querySelector('.kb-file-panel').getBoundingClientRect().height))
-        .toBeGreaterThanOrEqual(600);
+        .toBeGreaterThanOrEqual(590);
 
     await page.setViewportSize({ width: 650, height: 800 });
     await kb.getByRole('button', { name: '运维经验库', exact: true }).click();

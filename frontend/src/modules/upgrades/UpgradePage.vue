@@ -24,6 +24,7 @@ import AcgUpgradePage from './AcgUpgradePage.vue';
 const route = useRoute();
 const router = useRouter();
 const product = window.PlatformProduct.current() || '';
+const acgRef = ref<InstanceType<typeof AcgUpgradePage> | null>(null);
 const sections = {
   batches: '升级批次',
   create: '创建批次',
@@ -205,6 +206,19 @@ function problem(e: unknown) {
   message.value = e instanceof Error ? e.message : String(e);
 }
 async function refresh() {
+  if (product === 'acg') {
+    if (busy.value) return;
+    busy.value = true;
+    message.value = '';
+    try {
+      await acgRef.value?.refresh();
+    } catch (e) {
+      problem(e);
+    } finally {
+      busy.value = false;
+    }
+    return;
+  }
   const epoch = ++generation;
   clearTimeout(timer);
   busy.value = true;
@@ -412,17 +426,17 @@ const openLegacy = (ip: string) => window.showUpgradeModal(ip);
     class="upgrade-page"
     aria-labelledby="upgrade-title"
   >
-    <AcgUpgradePage v-if="product === 'acg'" />
-    <template v-else>
-    <header class="upgrade-head">
+    <header class="header upgrade-head">
       <div>
         <h1 id="upgrade-title">环境升级</h1>
-        <p v-if="product">当前产品 · {{ product.toUpperCase() }}</p>
+        <p v-if="product" class="sub">当前产品 · {{ product.toUpperCase() }}</p>
       </div>
       <NButton v-if="product" :loading="busy" @click="refresh">
         <template #icon><RefreshCw :size="14" /></template>刷新
       </NButton>
     </header>
+    <AcgUpgradePage v-if="product === 'acg'" ref="acgRef" />
+    <template v-else>
     <NAlert v-if="!product" type="info">请先在顶部产品库选择具体产品。</NAlert>
     <NAlert
       v-else-if="message"
@@ -891,7 +905,12 @@ const openLegacy = (ip: string) => window.showUpgradeModal(ip);
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: clamp(14px, 2vw, 28px);
+  padding: 21px 26px;
+}
+@media (max-width: 820px) {
+  .upgrade-page {
+    padding: 14px;
+  }
 }
 .upgrade-head,
 .upgrade-toolbar,
@@ -906,13 +925,19 @@ const openLegacy = (ip: string) => window.showUpgradeModal(ip);
   justify-content: space-between;
 }
 .upgrade-head {
-  margin-bottom: 18px;
+  flex: none;
+  align-items: center;
+  gap: 10px 18px;
+  margin: 0 0 24px;
+  padding: 0;
+  border-bottom: 0;
 }
 .upgrade-head h1 {
-  font-size: clamp(20px, 1.8vw, 26px);
+  margin: 0;
 }
 .upgrade-head p {
   margin-top: 4px;
+  line-height: 1.5;
   color: var(--muted);
 }
 .upgrade-tabs {

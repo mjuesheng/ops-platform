@@ -88,3 +88,15 @@ systemctl restart ops-platform-v2-test.service
 - **注意列表**：新增第 7 条「阅读区/面板高度」及验收检查项。
 - **测试补充**：窄屏 650×800 断言恢复 250/510 高度；大屏 1920×1080 断言阅读区 ≥ 视口高度-320 且左右等高；静态锚点补窄屏高度。
 - **验证**：`vue-tsc` 0；vitest 33/469；jest 136/2929；node 35/35；四项护栏与 check_apis exit 0；本地真实 Chrome 6 个 e2e spec 串行 17 passed（补大屏/窄屏断言后复跑）；独立验收 **PASS**（无阻塞项，Low/Nit 已按建议修正：归因措辞、窄屏/大屏断言、回填验收结果；记录见 `D:\\core3\\_ops-refactor\\_work\\kb\\acceptance-reading.md`）。
+## 页面标题/间距统一（12-16 19:20）
+- **环境升级页缺标题**（所有产品）：ACG 分支只渲染 `AcgUpgradePage`（其内部无 `<h1>`），而标题原本只在非 ACG 分支里。改为：`UpgradePage.vue` 在 `AcgUpgradePage` 之前统一渲染 `<header class="header upgrade-head">`（`<h1 id="upgrade-title">环境升级</h1>` + 副标题 `当前产品 · {PRODUCT}` + 刷新按钮），两个产品共用同一页头；`AcgUpgradePage` 新增 `refresh()` 并 `defineExpose({ refresh })`，`UpgradePage.refresh()` 对 ACG 转交子组件刷新（不再对 ACG 调 `/overview`）。页面 padding 统一为 `.main > .page-container` 的 `21px 26px`（≤820px 为 `14px`），`AcgUpgradePage` 不再叠加 padding；标题 h1 用全局 24px/600。
+- **模型库标题与下方内容间距**：`ModelLibraryPage.vue` scoped `.model-library-page > .header` 由 `margin:0` 改为 `margin: 0 0 24px`（全局 `.business-page > .page-container > .header` 选择器在组件内层不命中），实测标题底到选项卡顶由 0 → 24px。
+- **知识库标题与下方内容间距**：`KnowledgeLibraryPage.vue` scoped `.knowledge-library-page > .header` 由 `margin: 0 0 var(--section-gap,16px)`（1440 下 20px）改为 `margin: 0 0 24px`，与模型库/看板/环境升级统一 24px；`ExperienceLibraryPanel.vue` 阅读区 `min-height` 公式随之下调 4px 补偿（`calc(100vh - 318px)`），1440×900 阅读区 588→584px 仍高于旧 531px。
+- **ACG 子页签间距**：验收发现 `AcgUpgradePage.vue` 的 `.acg-tabs` 带 `margin-top:12px`，与页头 `margin-bottom:24px` 叠加成 36px；改为 `margin: 0 0 18px`，ACG 标题到选项卡也统一 24px，并在 e2e 加间距断言（23–28px）。
+- **测试补强**：`platform-product-shell.spec.js` 的 ACG 页头刷新改为真实点击并断言批次接口请求次数增加（拦截 `defineExpose({ refresh })` 丢失）；间距断言收紧为 23–28px（旧值 20px 不再通过）。
+- **模型库删除汇总副标题**：移除 `#ml-sub`「N 个模型 · N 个类型 · N 个接口」及其 `subText` 逻辑，页头只保留标题；`#ml-count`（类型目录里的「N 个类型」）保留不动。
+- **注意列表**：第 1 条（标题间距）更新为统一 24px 口径（23–28px 检查范围）；新增第 8 条「页面标题与页头统一」（所有产品分支都要有标题、统一页头结构与页面 padding）与验收项第 8 条。
+- **测试**：`UpgradePage.test.ts` 新增 ACG 分支标题/刷新按钮/刷新转交测试（8 条）；`ModelLibraryPage.test.ts` 改为断言 `#ml-sub` 不存在、页头无「个模型」、刷新会重新请求目录；`platform-product-shell.spec.js` 的 ACG 环境升级断言改为标题+副标题+刷新按钮可见（不再写「无旧版标题」），模型库断言 `#ml-sub` 为 0 且标题-选项卡间距 23–28px，HCI 环境升级页也断言标题+副标题；`knowledge-library-layout.spec.js` 标题间距断言改为 23–28px；`tests/api/experience_library_ui.test.js` 静态锚点同步（24px、`calc(100vh - 318px)`）。
+- **独立验收**：子 agent `headers-acceptance` **PASS**（两轮；无阻塞项；Medium：ACG 标题到选项卡 36px 已修复为 24px；Low：ACG 刷新转交缺测试、间距范围过宽已补强，第二轮均复验关闭）；记录 `_work\kb\acceptance-headers.md`。
+- **验证**：`vue-tsc` 0；vitest 33/470；jest 136/2929；node 35/35；四项护栏与 check_apis exit 0；本地真实 Chrome 6 个 e2e spec 串行 17 passed；页面标题实测（1440×900）：模型库/知识库/环境升级 h1 24px/600、标题到下一块 24px、页面内边距 21px 26px（升级页与其他页面一致）；截图 `_work\kb\headers\`。
+- **服务**：重建 console-assets（`console.js?v=88229033af`、`console.css?v=0eb9bae6ba`）并重启测试环境（PID 2886215）。

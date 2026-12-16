@@ -41,7 +41,6 @@ const specError = ref('');
 const specData = shallowRef<MlSpec | null>(null);
 const expandedModels = reactive(new Set<string>());
 const expandedCats = reactive(new Set<string>());
-const subText = ref('按模型与接口查看类型定义');
 
 let catalogRequest = 0;
 let specRequest = 0;
@@ -156,8 +155,6 @@ async function loadCatalog() {
     modelFilter.value = '';
     expandedModels.clear();
     expandedCats.clear();
-    const s = data.summary;
-    subText.value = `${mlNum(s.models)} 个模型 · ${mlNum(s.specs)} 个类型 · ${mlNum(s.interfaces)} 个接口`;
     loadingCatalog.value = false;
     const first = defaultSpecId(data);
     if (first) await openSpec(first);
@@ -285,7 +282,6 @@ onBeforeUnmount(() => {
     <div class="header">
       <div>
         <h1>模型库</h1>
-        <p class="sub" id="ml-sub">{{ subText }}</p>
       </div>
       <div class="btn-group">
         <NButton size="small" @click="goBack">
@@ -510,7 +506,7 @@ onBeforeUnmount(() => {
   flex: none;
   align-items: center;
   gap: 10px 18px;
-  margin: 0;
+  margin: 0 0 24px;
   padding: 0;
   border-bottom: 0;
 }

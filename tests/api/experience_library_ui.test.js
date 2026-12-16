@@ -101,12 +101,13 @@ test('选中浮层点击/页内锚点改写/单次解码的回归锚点', () => 
     expect(PANEL).toContain('height: 100%;');
     expect(PANEL).toContain('flex: 1 0 0;');
     expect(PANEL).toContain('grid-template-rows: minmax(0, 1fr);');
-    expect(PANEL).toContain('min-height: max(clamp(420px, 59vh, 740px), calc(100vh - 314px));');
+    expect(PANEL).toContain('min-height: max(clamp(420px, 59vh, 740px), calc(100vh - 318px));');
     // 窄屏恢复固定高度
     expect(PANEL).toContain('height: 250px;');
     expect(PANEL).toContain('height: 510px;');
-    // 标题与下方选项卡保留页面级间距
-    expect(PAGE).toContain('margin: 0 0 var(--section-gap, 16px);');
+    // 标题与下方选项卡统一 24px 间距
+    expect(PAGE).toContain('margin: 0 0 24px;');
+    expect(PAGE).not.toContain('var(--section-gap');
     // 相对链接归一函数不再自己 decode，避免组件解码后又解一次
     const resolve = MODEL.slice(MODEL.indexOf('export function elResolveRelativeFile('));
     const block = resolve.slice(0, resolve.indexOf('\n}'));

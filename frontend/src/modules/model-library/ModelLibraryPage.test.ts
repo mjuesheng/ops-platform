@@ -155,7 +155,10 @@ describe('ModelLibraryPage · 加载与展示', () => {
 
     expect(fetchMock.mock.calls[0][0]).toBe('/api/testclaw/model-library');
     expect(fetchMock.mock.calls[1][0]).toBe('/api/testclaw/model-library/spec?id=fault%2FCpuBurn');
-    expect(w.find('#ml-sub').text()).toBe('2 个模型 · 4 个类型 · 2 个接口');
+    // 页头只保留标题，不再展示「N 个模型 · N 个类型 · N 个接口」汇总
+    expect(w.find('#ml-sub').exists()).toBe(false);
+    expect(w.find('.header').text()).not.toContain('个模型');
+    expect(w.find('.header h1').text()).toBe('模型库');
     expect(w.find('#ml-count').text()).toBe('4 个类型');
 
     const indexButtons = w.findAll('.ml-index-model');
@@ -211,14 +214,14 @@ describe('ModelLibraryPage · 加载与展示', () => {
     const w = mount(ModelLibraryPage);
     await flushPromises();
     expect(w.find('#ml-index .ml-error').text()).toBe('模型库加载失败：boom');
-    expect(w.find('#ml-sub').text()).toBe('按模型与接口查看类型定义');
+    expect(w.find('#ml-sub').exists()).toBe(false);
     expect(w.find('#ml-count').text()).toBe('');
     expect(w.findAll('.ml-model-head')).toHaveLength(0);
 
     await buttonByText(w, '刷新').trigger('click');
     await flushPromises();
     await flushPromises();
-    expect(w.find('#ml-sub').text()).toBe('2 个模型 · 4 个类型 · 2 个接口');
+    expect(w.find('#ml-count').text()).toBe('4 个类型');
     expect(w.find('#ml-spec-title').text()).toBe('CpuBurn');
     w.unmount();
   });
@@ -336,10 +339,13 @@ describe('ModelLibraryPage · 交互与生命周期', () => {
   it('刷新按钮重新请求目录并恢复到首个类型；返回按钮走 goBackToPreviousPage', async () => {
     const w = await mountPage();
     catalogResponse = { ...CATALOG, summary: { models: 9, specs: 99, interfaces: 88 } };
+    const before = fetchMock.mock.calls.filter((c) => c[0] === '/api/testclaw/model-library').length;
     await buttonByText(w, '刷新').trigger('click');
     await flushPromises();
     await flushPromises();
-    expect(w.find('#ml-sub').text()).toBe('9 个模型 · 99 个类型 · 88 个接口');
+    // 刷新确实重新请求了目录（返回的数据不带汇总文本，页头不再展示旧汇总）
+    expect(fetchMock.mock.calls.filter((c) => c[0] === '/api/testclaw/model-library').length).toBe(before + 1);
+    expect(w.find('#ml-sub').exists()).toBe(false);
     expect(w.find('#ml-spec-title').text()).toBe('CpuBurn');
 
     const backSpy = vi.fn();

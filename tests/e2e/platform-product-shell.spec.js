@@ -5,6 +5,7 @@ const path = require('node:path');
 const products = require('../../Service/api_server/modules/platform-products');
 const ui = path.resolve(__dirname,'../../Web_UI');
 let server, base;
+let upgradeBatchRequests = 0;
 test.beforeAll(async () => {
     const app=express();
     app.use('/api', products.scope);
@@ -13,7 +14,7 @@ test.beforeAll(async () => {
     app.get('/api/qa-product', (req,res)=>res.json({code:req.productCode}));
     // ACG 环境升级页读取真实返回结构（code:0 + data）
     app.get('/api/platform-upgrade/overview', (_req,res)=>res.json({code:0,data:{environments:[],downloads:[],catalog:[],history:[],batches:[],product:'acg',role:'viewer'}}));
-    app.get('/api/platform-upgrade/acg-upgrade/batches', (_req,res)=>res.json({code:0,data:{items:[],total:0}}));
+    app.get('/api/platform-upgrade/acg-upgrade/batches', (_req,res)=>{ upgradeBatchRequests += 1; res.json({code:0,data:{items:[],total:0}}); });
     app.get('/api/platform-upgrade/acg-upgrade/records', (_req,res)=>res.json({code:0,data:{items:[],total:0}}));
     app.use('/api', (_req,res)=>res.json({success:true,data:[],items:[]}));
     app.use(express.static(ui));
@@ -68,7 +69,25 @@ test('原控制台导航、产品切换和深链接保持一致', async ({page,c
     await page.getByRole('dialog',{name:'监控平台接入'}).getByRole('button',{name:'关闭',exact:true}).click();
     const deliveryLinks=page.getByRole('group',{name:'运维与交付'});
     await deliveryLinks.getByRole('link',{name:'环境升级',exact:true}).click();
-    // ACG 环境升级页为独立 Vue 组件（无旧版标题），按页面容器与面包屑验证路由落地
+    // 环境升级页（ACG 与其他产品一致）有页面标题、产品副标题与页头刷新按钮
+    const upgradeHead = page.locator('#page-upgrades .upgrade-head');
+    await expect(upgradeHead.getByRole('heading',{name:'环境升级',exact:true})).toBeVisible();
+    await expect(upgradeHead).toContainText('当前产品 · ACG');
+    const upgradeRefresh = upgradeHead.getByRole('button',{name:'刷新',exact:true});
+    await expect(upgradeRefresh).toBeVisible();
+    // 标题与下方选项卡间距 24px（ACG 与其他页面统一，不再叠加子组件 margin）
+    await expect(page.locator('#page-upgrades .acg-tabs')).toBeVisible();
+    const acgHeaderGap = await page.evaluate(() => {
+        const head = document.querySelector('#page-upgrades .upgrade-head');
+        const tabs = document.querySelector('#page-upgrades .acg-tabs');
+        return tabs.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
+    });
+    expect(acgHeaderGap).toBeGreaterThanOrEqual(23);
+    expect(acgHeaderGap).toBeLessThanOrEqual(28);
+    // 页头刷新转交 ACG 子组件：重新请求批次列表
+    const beforeRefresh = upgradeBatchRequests;
+    await upgradeRefresh.click();
+    await expect.poll(() => upgradeBatchRequests).toBeGreaterThan(beforeRefresh);
     await expect(page.locator('#page-upgrades')).toBeVisible();
     await expect(page.locator('.breadcrumb').getByText('环境升级',{exact:true}).last()).toBeVisible();
     await expect(page).toHaveURL(/platform_product=acg#\/upgrades$/);
@@ -547,6 +566,10 @@ test('环境清单使用页面滚动，行内可进入环境升级，机架详�
     await expect(rowMenu.getByText('升级',{exact:true})).toBeVisible();
     await rowMenu.getByText('升级',{exact:true}).click();
     await expect(page).toHaveURL(/#\/upgrades\?tab=create&env=192\.0\.2\.17$/);
+    // 普通产品（HCI）环境升级页同样有统一页面标题
+    const upgradeHead = page.locator('#page-upgrades .upgrade-head');
+    await expect(upgradeHead.getByRole('heading',{name:'环境升级',exact:true})).toBeVisible();
+    await expect(upgradeHead).toContainText('当前产品 · HCI');
 });
 
 test('监控中心聚合看板、告警、接入与诊断', async ({page}) => {
@@ -834,7 +857,16 @@ test('模型库展示类型目录、搜索筛选、字段表与使用场景页�
     await expect(pageRoot).toBeVisible();
     await expect(pageRoot.getByRole('heading', {name:'模型库', exact:true})).toBeVisible();
     await expect(page.getByRole('heading', {name:'CpuBurn', exact:true})).toBeVisible();
-    await expect(pageRoot.locator('#ml-sub')).toContainText('2 个模型 · 3 个类型 · 1 个接口');
+    // 页头不再显示「N 个模型 · N 个类型 · N 个接口」汇总，标题与下方选项卡保留统一间距
+    await expect(pageRoot.locator('#ml-sub')).toHaveCount(0);
+    await expect(pageRoot.locator('.header')).not.toContainText('个模型');
+    const modelHeaderGap = await page.evaluate(() => {
+        const header = document.querySelector('#page-model-library .header');
+        const tabs = document.querySelector('#page-model-library .ml-tabs');
+        return tabs.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+    });
+    expect(modelHeaderGap).toBeGreaterThanOrEqual(23);
+    expect(modelHeaderGap).toBeLessThanOrEqual(28);
     await expect(pageRoot.locator('#ml-count')).toContainText('3 个类型');
     await expect(pageRoot.locator('#ml-spec-meta')).toContainText('故障模型');
     await expect(pageRoot.locator('#ml-spec-view')).toContainText('CPU 文档');

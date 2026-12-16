@@ -23,7 +23,6 @@ import {
   plDetailMeta,
   plFmtDate,
   plFmtDateTime,
-  plFilterLabels,
   plKindLabel,
   plKindShort,
   plModuleFilterLabels,
@@ -76,6 +75,11 @@ type WindowBridge = {
   loadElFileTree?: () => unknown;
 };
 
+/** 可筛选列：产品列不提供筛选/排序（用户要求）。 */
+type PlFilterKey = 'module' | 'kind';
+/** 支持排序的列：模块/种类也不提供排序。 */
+const PL_SORTABLE_COLUMNS = ['title', 'approved_at'] as const;
+
 const win = window as unknown as WindowBridge;
 
 const meta = ref<ProductLibraryMeta | null>(null);
@@ -120,12 +124,19 @@ function restoreState() {
     };
   }
   filters.value = { ...saved.columnFilters };
+  delete filters.value.product;
   search.value = saved.textSearch;
   searchInput.value = saved.textSearch;
   page.value = saved.currentPage;
   pageSize.value = saved.pageSize;
-  sortColumn.value = saved.sortColumn;
-  sortDirection.value = saved.sortDirection;
+  // 只保留仍支持排序的列；旧持久化里的 product/module/kind 排序直接忽略
+  if (!saved.sortColumn || !(PL_SORTABLE_COLUMNS as readonly string[]).includes(saved.sortColumn)) {
+    sortColumn.value = null;
+    sortDirection.value = null;
+  } else {
+    sortColumn.value = saved.sortColumn;
+    sortDirection.value = saved.sortDirection;
+  }
   try {
     visibleColumns.value = plVisibleColumnsFromStorage(
       localStorage.getItem(PL_VISIBLE_STORAGE_KEY),
@@ -191,20 +202,14 @@ function setSortOrder(key: string): 'ascend' | 'descend' | false {
   return sortDirection.value === 'desc' ? 'descend' : 'ascend';
 }
 
-function filterOptions(key: 'product' | 'module' | 'kind') {
+function filterOptions(key: PlFilterKey) {
   return optionLabels(key);
 }
 
-/** 各列筛选项标签：产品（大写+数量）/ 种类（中文名+数量）/ 模块（层级缩进+含子节点数）。 */
-function optionLabels(key: 'product' | 'module' | 'kind'): Array<{ label: string; value: string }> {
-  const list = key === 'product' ? meta.value?.products
-    : key === 'module' ? meta.value?.modules
-      : meta.value?.kinds;
+/** 各列筛选项标签：种类（中文名+数量）/ 模块（层级缩进+含子节点数）。 */
+function optionLabels(key: PlFilterKey): Array<{ label: string; value: string }> {
+  const list = key === 'module' ? meta.value?.modules : meta.value?.kinds;
   const options = list || [];
-  if (key === 'product') {
-    const labels = plFilterLabels(options);
-    return options.map((item) => ({ label: labels[item.value], value: item.value }));
-  }
   if (key === 'kind') {
     return options.map((item) => ({ label: `${plKindLabel(item.value)}（${item.count ?? 0}）`, value: item.value }));
   }
@@ -262,15 +267,13 @@ const columns = computed<DataTableColumns<ProductLibraryCard>>(() => {
   const list: DataTableColumns<ProductLibraryCard> = [];
   if (visible.has('product')) {
     list.push({
-      key: 'product', title: '产品', width: '9%', sorter: true, sortOrder: setSortOrder('product'),
-      filter: true, filterMultiple: true, filterOptions: filterOptions('product'),
-      filterOptionValues: filters.value.product || [],
+      key: 'product', title: '产品', width: '9%',
       render: (row) => h('span', { class: ['pl-pill', `pl-pill-${row.product_id || ''}`] }, (row.product_id || '').toUpperCase()),
     });
   }
   if (visible.has('module')) {
     list.push({
-      key: 'module', title: '模块', width: '23%', sorter: true, sortOrder: setSortOrder('module'),
+      key: 'module', title: '模块', width: '23%',
       className: 'pl-mod',
       filter: true, filterMultiple: true, filterOptions: filterOptions('module'),
       filterOptionValues: filters.value.module || [],
@@ -288,7 +291,7 @@ const columns = computed<DataTableColumns<ProductLibraryCard>>(() => {
   }
   if (visible.has('kind')) {
     list.push({
-      key: 'kind', title: '种类', width: '11%', sorter: true, sortOrder: setSortOrder('kind'),
+      key: 'kind', title: '种类', width: '11%',
       filter: true, filterMultiple: true, filterOptions: filterOptions('kind'),
       filterOptionValues: filters.value.kind || [],
       render: (row) => renderKind(row),
@@ -345,8 +348,8 @@ const filterCount = computed(() => {
 const showClearFilters = computed(() => filterCount.value > 0 || !!sortColumn.value || page.value > 1);
 
 const filterChips = computed(() => {
-  const chips: Array<{ key: 'product' | 'module' | 'kind'; label: string }> = [];
-  for (const key of ['product', 'module', 'kind'] as const) {
+  const chips: Array<{ key: PlFilterKey; label: string }> = [];
+  for (const key of ['module', 'kind'] as const) {
     const values = filters.value[key] || [];
     if (!values.length) continue;
     const labels: Record<string, string> = {};
@@ -357,7 +360,7 @@ const filterChips = computed(() => {
   return chips;
 });
 
-function removeColumnFilter(key: 'product' | 'module' | 'kind') {
+function removeColumnFilter(key: PlFilterKey) {
   const next = { ...filters.value };
   delete next[key];
   filters.value = next;
@@ -404,7 +407,7 @@ function onSorterChange(sortState: unknown) {
 function onFiltersChange(next: unknown) {
   const result: Record<string, string[]> = {};
   if (next && typeof next === 'object' && !Array.isArray(next)) {
-    for (const key of ['product', 'module', 'kind'] as const) {
+    for (const key of ['module', 'kind'] as const) {
       const raw = (next as Record<string, unknown>)[key];
       if (Array.isArray(raw)) {
         const values = raw.map(String).filter(Boolean);

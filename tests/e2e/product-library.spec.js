@@ -135,26 +135,37 @@ test('产品知识库：列表、搜索、筛选、排序、列设置、翻页�
   await expect.poll(() => cardRequests[cardRequests.length - 1]).toContain('search=' + encodeURIComponent('存储'));
   expect(cardRequests[cardRequests.length - 1]).toContain('page=1');
 
-  // 列筛选：产品 HCI（1）→ filters JSON + chip；点 chip 的 × 移除筛选
+  // 产品列没有排序/筛选；模块/种类列没有排序但保留筛选
   const productTh = page.locator('#kb-panel-product .n-data-table th', { hasText: '产品' });
-  await productTh.locator('.n-data-table-filter').click();
-  const popover = page.locator('.n-popover:visible', { hasText: 'HCI（1）' });
-  await popover.locator('.n-checkbox', { hasText: 'HCI（1）' }).click();
+  await expect(productTh.locator('.n-data-table-sorter')).toHaveCount(0);
+  await expect(productTh.locator('.n-data-table-filter')).toHaveCount(0);
+  const moduleTh = page.locator('#kb-panel-product .n-data-table th', { hasText: '模块' });
+  await expect(moduleTh.locator('.n-data-table-sorter')).toHaveCount(0);
+  await expect(moduleTh.locator('.n-data-table-filter')).toHaveCount(1);
+  const kindTh = page.locator('#kb-panel-product .n-data-table th', { hasText: '种类' });
+  await expect(kindTh.locator('.n-data-table-sorter')).toHaveCount(0);
+  await expect(kindTh.locator('.n-data-table-filter')).toHaveCount(1);
+
+  // 列筛选：种类 配置（1）→ filters JSON + chip；点 chip 的 × 移除筛选
+  await kindTh.locator('.n-data-table-filter').click();
+  const popover = page.locator('.n-popover:visible', { hasText: '配置（1）' });
+  await popover.locator('.n-checkbox', { hasText: '配置（1）' }).click();
   await popover.getByRole('button', { name: /确认|Confirm/i }).click();
   await expect.poll(() => cardRequests[cardRequests.length - 1]).toContain(
-    'filters=' + encodeURIComponent(JSON.stringify({ product: ['hci'] })),
+    'filters=' + encodeURIComponent(JSON.stringify({ kind: ['configuration'] })),
   );
   const chip = page.locator('.pl-filter-chips .n-tag');
-  await expect(chip).toContainText('产品：HCI（1）');
+  await expect(chip).toContainText('种类：配置（1）');
   await chip.locator('.n-tag__close').click();
   await expect.poll(() => cardRequests[cardRequests.length - 1]).not.toContain('filters=');
   await expect(page.locator('.pl-filter-chips')).toHaveCount(0);
 
-  // 排序：点产品列头 asc -> desc
-  await productTh.locator('.n-data-table-sorter').click();
-  await expect.poll(() => cardRequests[cardRequests.length - 1]).toContain('sort=product&order=asc');
-  await productTh.locator('.n-data-table-sorter').click();
-  await expect.poll(() => cardRequests[cardRequests.length - 1]).toContain('sort=product&order=desc');
+  // 排序：点标题列头 asc -> desc
+  const titleTh = page.locator('#kb-panel-product .n-data-table th', { hasText: '标题' });
+  await titleTh.locator('.n-data-table-sorter').click();
+  await expect.poll(() => cardRequests[cardRequests.length - 1]).toContain('sort=title&order=asc');
+  await titleTh.locator('.n-data-table-sorter').click();
+  await expect.poll(() => cardRequests[cardRequests.length - 1]).toContain('sort=title&order=desc');
 
   // 列设置：隐藏「来源」列后表头消失
   await page.locator('#kb-panel-product').getByRole('button', { name: '列设置' }).click();

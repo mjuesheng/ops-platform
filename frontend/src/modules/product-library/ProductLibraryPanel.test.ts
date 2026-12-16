@@ -337,31 +337,82 @@ describe('ProductLibraryPanel · 分页、排序、筛选、搜索、列设置',
     w.unmount();
   });
 
+  it('产品列不提供排序和筛选；模块/种类列不提供排序但保留筛选', async () => {
+    const w = await mountPanel();
+    await activateProduct(w);
+    const headerOf = (label: string) => [...document.querySelectorAll('.n-data-table th')]
+      .find((th) => th.textContent?.trim().startsWith(label)) as HTMLElement;
+    expect(headerOf('产品').querySelector('.n-data-table-sorter')).toBeNull();
+    expect(headerOf('产品').querySelector('.n-data-table-filter')).toBeNull();
+    expect(headerOf('模块').querySelector('.n-data-table-sorter')).toBeNull();
+    expect(headerOf('模块').querySelector('.n-data-table-filter')).toBeTruthy();
+    expect(headerOf('种类').querySelector('.n-data-table-sorter')).toBeNull();
+    expect(headerOf('种类').querySelector('.n-data-table-filter')).toBeTruthy();
+    expect(headerOf('标题').querySelector('.n-data-table-sorter')).toBeTruthy();
+    expect(headerOf('批准时间').querySelector('.n-data-table-sorter')).toBeTruthy();
+    w.unmount();
+  });
+
+  it('旧持久化里的产品筛选/排序会被忽略，只保留支持的筛选与排序', async () => {
+    localStorage.setItem('product_library_columns_state', JSON.stringify({
+      columnFilters: { product: ['hci'], module: ['storage'] },
+      textSearch: '',
+      currentPage: 1,
+      pageSize: 50,
+      sortColumn: 'product',
+      sortDirection: 'desc',
+    }));
+    const w = await mountPanel();
+    await activateProduct(w);
+    expect(lastCardsRequest().searchParams.get('filters')).toBe(JSON.stringify({ module: ['storage'] }));
+    expect(lastCardsRequest().searchParams.get('sort')).toBeNull();
+    const chip = document.querySelector('.pl-filter-chips .n-tag') as HTMLElement;
+    expect(chip?.textContent).toContain('模块：存储（2）');
+    expect(chip?.textContent).not.toContain('产品');
+    w.unmount();
+  });
+
+  it.each(['product', 'module', 'kind'])('旧持久化里的 %s 排序被忽略（不支持排序）', async (sortColumn) => {
+    localStorage.setItem('product_library_columns_state', JSON.stringify({
+      columnFilters: {},
+      textSearch: '',
+      currentPage: 1,
+      pageSize: 50,
+      sortColumn,
+      sortDirection: 'desc',
+    }));
+    const w = await mountPanel();
+    await activateProduct(w);
+    expect(lastCardsRequest().searchParams.get('sort')).toBeNull();
+    expect(lastCardsRequest().searchParams.get('order')).toBeNull();
+    w.unmount();
+  });
+
   it('排序：点击表头切换 asc/desc 并下推服务端', async () => {
     const w = await mountPanel();
     await activateProduct(w);
-    const productTh = [...document.querySelectorAll('.n-data-table th')]
-      .find((th) => th.textContent?.includes('产品')) as HTMLElement;
-    expect(productTh).toBeTruthy();
-    const sorter = productTh.querySelector('.n-data-table-sorter') as HTMLElement;
+    const titleTh = [...document.querySelectorAll('.n-data-table th')]
+      .find((th) => th.textContent?.includes('标题')) as HTMLElement;
+    expect(titleTh).toBeTruthy();
+    const sorter = titleTh.querySelector('.n-data-table-sorter') as HTMLElement;
     expect(sorter).toBeTruthy();
     const sorterClick = vi.spyOn(sorter, 'click');
     sorter.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flushPromises();
     await flushPromises();
     expect(sorterClick).not.toHaveBeenCalled();
-    expect(lastCardsRequest().searchParams.get('sort')).toBe('product');
+    expect(lastCardsRequest().searchParams.get('sort')).toBe('title');
     expect(lastCardsRequest().searchParams.get('order')).toBe('asc');
 
-    const sorter2 = productTh.querySelector('.n-data-table-sorter') as HTMLElement;
+    const sorter2 = titleTh.querySelector('.n-data-table-sorter') as HTMLElement;
     sorter2.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flushPromises();
     await flushPromises();
-    expect(lastCardsRequest().searchParams.get('sort')).toBe('product');
+    expect(lastCardsRequest().searchParams.get('sort')).toBe('title');
     expect(lastCardsRequest().searchParams.get('order')).toBe('desc');
 
     const saved = JSON.parse(localStorage.getItem('product_library_columns_state') || '{}');
-    expect(saved.sortColumn).toBe('product');
+    expect(saved.sortColumn).toBe('title');
     expect(saved.sortDirection).toBe('desc');
     w.unmount();
   });
@@ -369,19 +420,19 @@ describe('ProductLibraryPanel · 分页、排序、筛选、搜索、列设置',
   it('列筛选确认后以 filters JSON 下推服务端并重置页码', async () => {
     const w = await mountPanel();
     await activateProduct(w);
-    const productTh = [...document.querySelectorAll('.n-data-table th')]
-      .find((th) => th.textContent?.includes('产品')) as HTMLElement;
-    const filterBtn = productTh.querySelector('.n-data-table-filter') as HTMLElement;
+    const kindTh = [...document.querySelectorAll('.n-data-table th')]
+      .find((th) => th.textContent?.includes('种类')) as HTMLElement;
+    const filterBtn = kindTh.querySelector('.n-data-table-filter') as HTMLElement;
     expect(filterBtn).toBeTruthy();
     filterBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flushPromises();
 
     const popover = [...document.querySelectorAll('.n-popover')]
       .filter((p) => getComputedStyle(p).display !== 'none')
-      .find((p) => p.textContent?.includes('HCI（1）'));
+      .find((p) => p.textContent?.includes('配置（1）'));
     expect(popover).toBeTruthy();
     const checkbox = [...(popover as HTMLElement).querySelectorAll('.n-checkbox')]
-      .find((c) => c.textContent?.includes('HCI（1）')) as HTMLElement;
+      .find((c) => c.textContent?.includes('配置（1）')) as HTMLElement;
     expect(checkbox).toBeTruthy();
     checkbox.click();
     await flushPromises();
@@ -392,14 +443,14 @@ describe('ProductLibraryPanel · 分页、排序、筛选、搜索、列设置',
     await flushPromises();
     await flushPromises();
 
-    expect(lastCardsRequest().searchParams.get('filters')).toBe(JSON.stringify({ product: ['hci'] }));
+    expect(lastCardsRequest().searchParams.get('filters')).toBe(JSON.stringify({ kind: ['configuration'] }));
     expect(lastCardsRequest().searchParams.get('page')).toBe('1');
     const saved = JSON.parse(localStorage.getItem('product_library_columns_state') || '{}');
-    expect(saved.columnFilters).toEqual({ product: ['hci'] });
+    expect(saved.columnFilters).toEqual({ kind: ['configuration'] });
 
     // 已选筛选 chip：显示「列：标签」；点 × 移除该筛选并重新请求
     const chip = document.querySelector('.pl-filter-chips .n-tag') as HTMLElement;
-    expect(chip?.textContent).toContain('产品：HCI（1）');
+    expect(chip?.textContent).toContain('种类：配置（1）');
     const closeIcon = chip.querySelector('.n-tag__close') as HTMLElement;
     expect(closeIcon).toBeTruthy();
     closeIcon.dispatchEvent(new MouseEvent('click', { bubbles: true }));

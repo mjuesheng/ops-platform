@@ -384,3 +384,15 @@ systemctl restart dfx-ops-console.service
 systemctl status dfx-ops-console.service
 grep ERROR /var/log/dfx-ops-console/dfx-ops-console.log | tail -20
 ```
+
+---
+
+## 十、开发规范
+
+规范正文：`docs/standards/开发规范.md`。
+
+- 所有重构必须符合最佳实践：行为等价、组件与架构复用、现代写法、清晰分层、契约兼容、范围受控、验证完备、代码整洁。
+- 强制项：测试与验收、Vue 3 最佳实践、构建产物护栏、变更边界与备份。
+- 提交信息：`type(scope): 中文描述`；迁移文件：`YYYYMMDD_HHMMSS_<简述>.sql`。
+- 前端类型检查：`vue-tsc --noEmit`；提交前检查：`scripts/review_hook.sh`。
+- 口径冲突以 `docs/standards/开发规范.md` 为准。

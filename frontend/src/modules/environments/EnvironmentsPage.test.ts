@@ -413,6 +413,35 @@ describe('EnvironmentsPage', () => {
     expect(wrapper.find('#env-data-view-container tbody tr.env-row .env-list-identity').exists()).toBe(true);
   });
 
+  it('产品列告警槽位常驻：有/无感叹号的行名称后方占位一致', async () => {
+    fetchEnvListMock.mockReset().mockResolvedValue([
+      makeEnv({ alerts: { offlineNodes: ['节点一'], storageAlerts: [] } }),
+      makeEnv({ cluster_ip: '192.0.2.32', env_key: 'cluster-192.0.2.32' }),
+    ]);
+    const wrapper = mountPage();
+    await flushPromises();
+    const rows = wrapper.findAll('#env-data-view-container tbody tr.env-row');
+    expect(rows).toHaveLength(2);
+    rows.forEach((row) => {
+      const cell = row.find('.env-product-cell');
+      expect(cell.exists()).toBe(true);
+      const children = cell.findAll(':scope > span');
+      expect(children).toHaveLength(2);
+      expect(children[0].classes()).toContain('env-list-product');
+      expect(children[1].classes()).toEqual(
+        expect.arrayContaining([
+          row === rows[0] ? 'env-list-alert' : 'env-list-alert-slot',
+        ]),
+      );
+    });
+    const alert = rows[0].find('.env-list-alert');
+    expect(alert.exists()).toBe(true);
+    expect(alert.attributes('title')).toContain('【节点离线】节点一');
+    expect(alert.find('svg').exists()).toBe(true);
+    expect(rows[0].find('.env-list-alert-slot').exists()).toBe(false);
+    expect(rows[1].find('.env-list-alert').exists()).toBe(false);
+  });
+
   it('状态列按环境状态渲染对应徽标样式（使用中/空闲/异常）', async () => {
     fetchEnvListMock.mockReset().mockResolvedValue([
       makeEnv(),

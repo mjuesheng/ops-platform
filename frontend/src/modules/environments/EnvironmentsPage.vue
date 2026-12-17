@@ -1077,7 +1077,12 @@ function monitorCell(env: EnvRecord): ReturnType<typeof h> {
 
 function productCell(env: EnvRecord): ReturnType<typeof h> {
   const name = normalizeProductName(env.product);
-  const nodes: ReturnType<typeof h>[] = [h('span', { class: 'env-list-product' }, name)];
+  const label = h('span', { class: 'env-list-product' }, name);
+  // 告警槽位常驻：无论是否出现告警图标，产品名称的占位宽度都一致，保证各行文字对齐
+  let slot: ReturnType<typeof h> = h('span', {
+    class: 'env-list-alert-slot',
+    'aria-hidden': 'true',
+  });
   const alerts = env.alerts;
   if (name === 'HCI' && alerts) {
     const offline = Array.isArray(alerts.offlineNodes) ? alerts.offlineNodes : [];
@@ -1086,20 +1091,18 @@ function productCell(env: EnvRecord): ReturnType<typeof h> {
       const tipParts: string[] = [];
       if (offline.length) tipParts.push(`【节点离线】${offline.join('、')}`);
       if (storage.length) tipParts.push(`【存储告警】\n${storage.join('\n')}`);
-      nodes.push(
-        h(
-          'span',
-          {
-            class: 'env-list-alert',
-            title: tipParts.join('\n'),
-            'aria-label': tipParts.join('；'),
-          },
-          [h(AlertTriangle, { size: 14, 'aria-hidden': 'true' })],
-        ),
+      slot = h(
+        'span',
+        {
+          class: 'env-list-alert',
+          title: tipParts.join('\n'),
+          'aria-label': tipParts.join('；'),
+        },
+        [h(AlertTriangle, { size: 14, 'aria-hidden': 'true' })],
       );
     }
   }
-  return h('span', { class: 'env-product-cell' }, nodes);
+  return h('span', { class: 'env-product-cell' }, [label, slot]);
 }
 
 function identityCell(env: EnvRecord): ReturnType<typeof h> {
@@ -2451,8 +2454,20 @@ onBeforeUnmount(() => {
 
 .env-page :deep(.env-list-alert) {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-inline-start: 0;
   color: var(--o);
+}
+
+.env-page :deep(.env-list-alert-slot) {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
 }
 
 .env-page :deep(.env-location) {

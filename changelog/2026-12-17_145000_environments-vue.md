@@ -144,3 +144,25 @@ Vue 迁移后环境列主标题 `.env-list-name` 为 `white-space: nowrap` 且�
 - 本地：`vue-tsc` 0；`vitest run src/modules/environments` 15 文件 / 206 通过；新增 e2e 1 passed；已重建 console 资产（`console.css ed2b3b6f00…`、`console.js c930a5393c…`、源码树 `tree_sha256=7b8e0e83b61d6b3d…`）并盖章 `app.html`（`console.js?v=c930a5393c`、`console.css?v=ed2b3b6f00`）；截图目视确认暗/浅两套下环境列显示省略号、产品列不受影响。
 - 远端（2026-12-17 20:41–20:44，10.84.48.204 `/root/workspace/ops-platform-v2`）：`test:versions` 一致、`test:assets` ok、`check_ui_kit.js` 扫描 4 个新增/改动文件 0 违规（提交前运行）、`check_webui_anchors.sh --quiet` exit 0、`vue-tsc` 0、`vitest` **53 文件 / 732 通过**；`systemctl restart ops-platform-v2-test.service` → active（MainPID 2013458）；`/test/` HTTP 200，引用 `console.js?v=c930a5393c`、`console.css?v=ed2b3b6f00`、`base-path.js?v=a60e31d94b`，含 `<dfx-environments-page>`，无 `pages/environments.js`。
 - 备份：`/root/backups/env-identity-20261217_2040/`（`MANIFEST.sha256` 7 行：`EnvironmentsPage.vue`、`EnvironmentsPage.test.ts`、`console.{js,css}`、`console-assets.manifest.json`、`Web_UI/app.html`、`changelog/2026-12-17_145000_environments-vue.md`；新增文件 `tests/e2e/env-identity-overflow.spec.js` 无需备份）。回滚：按备份还原上述文件并删除新增 e2e 后 `systemctl restart ops-platform-v2-test.service`。
+
+## 产品列告警感叹号对齐修复（2026-12-17 20:50，同日并入）
+
+用户反馈：环境列表「产品」列出现感叹号（HCI 节点离线/存储告警）时，文字和其他行没有对齐。
+
+### 原因
+
+`productCell` 有告警时在「产品名称后方」追加 `.env-list-alert`（14px 图标），无告警的行只有名称；整组在列内居中，导致出现感叹号的行名称左移约 9px。另外旧全局样式 `Web_UI/css/pages.css` 中 `.env-list-alert` 带有 `margin-inline-start: 6px`，叠加后偏移量不一致（有图标行比无图标行宽 6px，中心左移 3px）。
+
+### 改动
+
+1. `EnvironmentsPage.vue` `productCell`：产品名称后方的告警槽位改为**常驻**——无论是否出现告警都固定渲染一个 14px 槽位（有告警时 `.env-list-alert` 内含 `AlertTriangle` 图标，无告警时 `.env-list-alert-slot` 空占位），保证每行「名称 + 4px 间距 + 14px 槽位」的总宽度一致。
+2. 样式（仅环境模块 scoped 样式）：`.env-list-alert` 固定 `width/height: 14px; flex: none; margin-inline-start: 0`（覆盖旧全局的 6px 左边距）；新增 `.env-list-alert-slot { display:inline-flex; flex:none; width:14px; height:14px }`。
+3. 测试：
+   - `EnvironmentsPage.test.ts` 新增 1 个用例「产品列告警槽位常驻：有/无感叹号的行名称后方占位一致」（校验两行子元素均为 `[标签, 槽位]`，有告警行 `.env-list-alert` 含 `svg` 与 `title`，无告警行 `.env-list-alert-slot` 且无 `.env-list-alert`）。
+   - 新增 e2e `tests/e2e/env-product-alert-align.spec.js`：构造 2 行 HCI（一行带 `alerts.offlineNodes`）+ 1 行 ACG，暗/浅两套主题断言两行 HCI 产品名称的左/右边界与中心坐标一致、列中心一致、告警图标与空槽位宽度均为 14px，并保存截图 `_work/env-product-alert/dark.png`、`light.png`。
+
+### 验证
+
+- 本地：`vue-tsc` 0；`vitest run src/modules/environments` 15 文件 / 207 通过；受影响 e2e（新增 `env-product-alert-align` + `env-identity-overflow`、`env-acg-modal`、`env-button-feedback`、`data-view`、`env-import-specific`、`platform-product-shell`，`--workers=1`）**20 passed**；重建产物 `console.css 0e0623a9c3…`、`console.js 0357668450…`（源码树 `tree_sha256=b04c46d49b5f1fd4…`）并盖章 `app.html`（`console.js?v=0357668450`、`console.css?v=0e0623a9c3`）；截图目视确认暗/浅两套下三行产品名称左边界一致。
+- 远端（2026-12-17 20:55–20:58，10.84.48.204 `/root/workspace/ops-platform-v2`）：`test:versions` 一致、`test:assets` ok、`check_ui_kit.js` 扫描 4 个新增/改动文件 0 违规、`check_webui_anchors.sh --quiet` exit 0、`vue-tsc` 0、`vitest run src/modules/environments` 15 文件 / 207 通过；`app.html` 的 `console.js/console.css` 版本已更新为 `0357668450`/`0e0623a9c3`，`base-path.js?v=a60e31d94b` 保持不变。
+- 备份：`/root/backups/env-product-alert-20261217_2058/`（`MANIFEST.sha256` 7 行：`EnvironmentsPage.vue`、`EnvironmentsPage.test.ts`、`Web_UI/console-assets/console.{js,css}`、`console-assets.manifest.json`、`Web_UI/app.html`、`changelog/2026-12-17_145000_environments-vue.md`；新增 `tests/e2e/env-product-alert-align.spec.js` 无需备份）。回滚：按备份还原上述文件并删除新增 e2e 后 `systemctl restart ops-platform-v2-test.service`。

@@ -35,3 +35,13 @@
 
 把备份目录中的文件按原路径还原（含删除 `frontend/src/modules/environments/`、`frontend/src/api/environments.ts`，恢复 `Web_UI/pages/environments.js`、`tests/hardware-nic-display.node.cjs`、旧 `Web_UI/app.html`/`console-assets`），重新 `systemctl restart ops-platform-v2-test.service`。
 
+
+## 交互优化（2026-12-17 16:05，同日并入）
+
+- 环境列左对齐：`EnvironmentsPage.vue` 环境列 `align/titleAlign` 改为 `left` 并加 `env-col-identity` 类，样式 `.env-list-identity` 左对齐；其余列保持居中（注意列表第 2 条）。
+- 批量删除重设计：批量条移至工具栏与表格之间（`.env-batch-bar`：左侧「已选 N 个环境」+ 保留说明，右侧「取消选择 / 批量删除」按钮，带 `#env-batch-clear-btn`；选中行 `.env-row-selected` 高亮）；移除旧的空 `<h2 id="env-list-title">` 与 `.env-list-heading` 包裹。
+- 确认/提示交互统一为 naive-ui `useDialog().warning` + `useMessage()`：单条删除、批量删除、停用监控、释放/删除资源池改为两段式确认弹窗（`env-confirm-body` 全局样式），不再使用 `window.confirm/alert/showToast`；操作结果统一 `message.success/warning/error/info`。
+- 报错/同步提示改为 `NAlert`：`#env-sync-info-result`（success/warning/error + 可关闭）、`#env-load-error`（错误标题 + 重试按钮）、`#env-pool-error`；`openOpsTask` 非 gc 任务改用 `dialog.info`。
+- 测试：`EnvironmentsPage.test.ts` 扩至 **26 用例**（新增左对齐、取消确认、取消选择、选中行样式、同步提示关闭、资源池失败重试等），mock `naive-ui` 的 `useMessage/useDialog`；vitest 全量 **52 文件 / 726 通过**。
+- 验证：本地 `vue-tsc` 0、e2e 3 spec 13 passed、真实 Chrome 截图（`_work/env-accept2/01–08`，含 390 窄屏）console 无报错；远端 `check_ui_kit` 0 违规、`check:stage0` 通过（jest 2934/2934）、`check_webui_anchors.sh --quiet` 0、`vitest` 52/726、`test:node` 通过。
+- 备份：`/root/backups/env-style-20261217_1610/`（`MANIFEST.sha256` 含被替换的 6 个文件）；改动文件：`EnvironmentsPage.vue`、`EnvironmentsPage.test.ts`、`Web_UI/console-assets/console.{js,css}`、`Web_UI/console-assets.manifest.json`、`Web_UI/app.html`（仅 `?v=` 版本号）。

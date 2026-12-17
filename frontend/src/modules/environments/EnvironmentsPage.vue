@@ -54,13 +54,18 @@
       </div>
     </header>
 
-    <div
+    <NAlert
+      v-if="syncText"
       id="env-sync-info-result"
-      class="env-import-result"
+      class="env-sync-result"
+      :type="syncAlertType"
+      show-icon
+      closable
       role="status"
       aria-live="polite"
       :data-state="syncState || undefined"
-    >{{ syncText }}</div>
+      @close="dismissSync"
+    >{{ syncText }}</NAlert>
 
     <div id="env-summary" class="summary-row">
       <div
@@ -100,23 +105,6 @@
     </nav>
 
     <div id="env-tab-list" v-show="activeTab === 'list'" class="env-tab-panel">
-      <div class="env-list-heading" v-show="selectedCount > 0">
-        <h2 id="env-list-title" tabindex="-1"></h2>
-        <div class="env-list-heading-actions">
-          <div id="env-batch-bar" class="env-batch-bar">
-            <span id="env-batch-count" class="env-batch-count">已选 {{ selectedCount }} 个环境</span>
-            <NButton
-              id="env-batch-delete-btn"
-              class="env-batch-delete"
-              size="small"
-              type="error"
-              :disabled="batchBusy || selectedCount === 0"
-              @click="deleteSelectedEnvironments"
-            >批量删除</NButton>
-          </div>
-        </div>
-      </div>
-
       <div id="env-ops-bar" class="env-ops-bar" v-show="opsChips.length > 0">
         <span class="env-ops-title">运维动作</span>
         <button
@@ -235,11 +223,57 @@
         </div>
       </div>
 
-      <div id="env-data-view-container" v-show="dataSource === 'local'">
-        <div v-if="loadError" id="env-load-error" class="env-load-error" role="alert">
-          <span>加载失败: {{ loadError }}</span>
-          <NButton size="small" secondary @click="reload">重试</NButton>
+      <div
+        id="env-batch-bar"
+        class="env-batch-bar"
+        role="region"
+        aria-label="批量操作"
+        v-show="selectedCount > 0 && dataSource === 'local'"
+      >
+        <div class="env-batch-info">
+          <span id="env-batch-count" class="env-batch-count">已选 {{ selectedCount }} 个环境</span>
+          <span class="env-batch-hint">仅移除环境记录，历史测试、巡检与升级记录会保留</span>
         </div>
+        <div class="env-batch-actions">
+          <NButton
+            id="env-batch-clear-btn"
+            size="small"
+            quaternary
+            :disabled="batchBusy"
+            @click="clearSelection"
+          >取消选择</NButton>
+          <NButton
+            id="env-batch-delete-btn"
+            class="env-batch-delete"
+            size="small"
+            type="error"
+            :loading="batchBusy"
+            :disabled="batchBusy || selectedCount === 0"
+            @click="deleteSelectedEnvironments"
+          >
+            <template #icon><Trash2 :size="14" aria-hidden="true" /></template>
+            批量删除
+          </NButton>
+        </div>
+      </div>
+
+      <div id="env-data-view-container" v-show="dataSource === 'local'">
+        <NAlert
+          v-if="loadError"
+          id="env-load-error"
+          class="env-alert"
+          type="error"
+          show-icon
+          title="环境列表加载失败"
+        >
+          <div class="env-alert-row">
+            <span class="env-alert-msg">{{ loadError }}</span>
+            <NButton size="tiny" secondary @click="reload">
+              <template #icon><RefreshCw :size="12" aria-hidden="true" /></template>
+              重试
+            </NButton>
+          </div>
+        </NAlert>
         <NDataTable
           v-else
           class="env-table"
@@ -258,10 +292,22 @@
       </div>
 
       <div id="env-pool-view-container" v-show="dataSource === 'pool'">
-        <div v-if="poolError" class="env-load-error" role="alert">
-          <span>资源池加载失败: {{ poolError }}</span>
-          <NButton size="small" secondary @click="loadPoolData">重试</NButton>
-        </div>
+        <NAlert
+          v-if="poolError"
+          id="env-pool-error"
+          class="env-alert"
+          type="error"
+          show-icon
+          title="资源池加载失败"
+        >
+          <div class="env-alert-row">
+            <span class="env-alert-msg">{{ poolError }}</span>
+            <NButton size="tiny" secondary @click="loadPoolData">
+              <template #icon><RefreshCw :size="12" aria-hidden="true" /></template>
+              重试
+            </NButton>
+          </div>
+        </NAlert>
         <NDataTable
           v-else
           class="env-table"
@@ -363,11 +409,14 @@ import {
 } from 'vue';
 import type { HTMLAttributes } from 'vue';
 import {
+  NAlert,
   NButton,
   NCheckbox,
   NDataTable,
   NInput,
   NPopover,
+  useDialog,
+  useMessage,
 } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
@@ -377,6 +426,7 @@ import {
   Server,
   Settings,
   SlidersHorizontal,
+  Trash2,
 } from 'lucide-vue-next';
 import {
   DEFAULT_MONITOR_CAPACITY,
@@ -555,6 +605,9 @@ function pagePrefix(info: { startIndex: number; endIndex: number; itemCount?: nu
   return `第 ${info.startIndex + 1}–${info.endIndex + 1} 条，共 ${total} 条`;
 }
 
+const dialog = useDialog();
+const message = useMessage();
+
 const active = ref(false);
 const acgProduct = ref(isAcgProduct());
 const activeTab = ref<TabId>('list');
@@ -591,6 +644,17 @@ const menuKey = ref<string | null>(null);
 const syncBusy = ref(false);
 const syncText = ref('');
 const syncState = ref<'success' | 'warning' | 'error' | ''>('');
+const syncAlertType = computed<'info' | 'success' | 'warning' | 'error'>(() => {
+  if (syncState.value === 'success') return 'success';
+  if (syncState.value === 'warning') return 'warning';
+  if (syncState.value === 'error') return 'error';
+  return 'info';
+});
+
+function dismissSync(): void {
+  syncText.value = '';
+  syncState.value = '';
+}
 
 const drawerOpen = ref(false);
 const drawerEnv = shallowRef<EnvRecord | null>(null);
@@ -885,8 +949,10 @@ function onEnvRowKeydown(row: EnvRecord, event: KeyboardEvent): void {
 }
 
 function envRowProps(row: EnvRecord): HTMLAttributes {
+  const key = envSelectionKey(row);
+  const selected = key ? selectedKeys.value.has(key) : false;
   const attrs: HTMLAttributes = {
-    class: 'env-row',
+    class: selected ? 'env-row env-row-selected' : 'env-row',
     tabindex: 0,
     'aria-haspopup': 'dialog',
     onClick: (event: MouseEvent) => onEnvRowClick(row, event),
@@ -914,6 +980,11 @@ function toggleSelectAll(checked: boolean): void {
     else next.delete(key);
   }
   selectedKeys.value = next;
+}
+
+function clearSelection(): void {
+  if (batchBusy.value) return;
+  selectedKeys.value = new Set();
 }
 
 function buildMenuEntries(env: EnvRecord): MenuEntry[] {
@@ -1139,7 +1210,14 @@ function buildEnvColumns(): DataTableColumns<EnvRecord> {
       continue;
     }
     if (key === 'cluster_ip') {
-      columns.push({ ...base, title: '环境', render: (row) => identityCell(row) });
+      columns.push({
+        ...base,
+        align: 'left',
+        titleAlign: 'left',
+        className: 'env-col-cluster_ip env-col-identity',
+        title: '环境',
+        render: (row) => identityCell(row),
+      });
       continue;
     }
     if (key === 'product') {
@@ -1483,7 +1561,7 @@ async function reload(): Promise<void> {
     if (linked) {
       const match = list.find((env) => env.cluster_ip === linked || env.manage_ip === linked);
       if (match) openDrawer(match);
-      else window.showToast?.('当前产品下找不到该环境', 'info');
+      else message.info('当前产品下找不到该环境');
     }
   } catch (error) {
     if (seq !== loadSeq) return;
@@ -1611,14 +1689,53 @@ function toggleColumn(key: string, checked: boolean): void {
 
 // ---------------------------------------------------------------- 批量删除/删除
 
-async function deleteSelectedEnvironments(): Promise<void> {
+interface ConfirmActionOptions {
+  title: string;
+  lead: string;
+  detail?: string;
+  positiveText: string;
+  danger?: boolean;
+  onConfirm: () => void;
+}
+
+function confirmAction(options: ConfirmActionOptions): void {
+  dialog.warning({
+    title: options.title,
+    content: () =>
+      h('div', { class: 'env-confirm-body' }, [
+        h('p', { class: 'env-confirm-lead' }, options.lead),
+        ...(options.detail ? [h('p', { class: 'env-confirm-detail' }, options.detail)] : []),
+      ]),
+    positiveText: options.positiveText,
+    negativeText: '取消',
+    positiveButtonProps: options.danger ? { type: 'error' } : undefined,
+    onPositiveClick: options.onConfirm,
+  });
+}
+
+function deleteSelectedEnvironments(): void {
   if (batchBusy.value) return;
   const keys = Array.from(selectedKeys.value);
   if (!keys.length) {
-    window.showToast?.('请先勾选要删除的环境', 'info');
+    message.info('请先勾选要删除的环境');
     return;
   }
-  if (!window.confirm(batchRemoveConfirmText(keys.length, currentProduct()))) return;
+  const count = keys.length;
+  const [lead, detail] = batchRemoveConfirmText(count, currentProduct()).split('\n\n');
+  confirmAction({
+    title: `批量删除 ${count} 个环境`,
+    lead,
+    detail,
+    positiveText: '删除',
+    danger: true,
+    onConfirm: () => {
+      void runBatchDelete(keys);
+    },
+  });
+}
+
+async function runBatchDelete(keys: string[]): Promise<void> {
+  if (batchBusy.value) return;
   batchBusy.value = true;
   try {
     const { removed, failed } = await batchRemoveEnvironments(keys);
@@ -1627,35 +1744,43 @@ async function deleteSelectedEnvironments(): Promise<void> {
       for (const key of keys) next.delete(key);
       selectedKeys.value = next;
     }
-    window.showToast?.(
-      `批量删除完成：已删除 ${removed} 个${failed ? `，失败 ${failed} 个` : ''}`,
-      failed ? 'warning' : 'success',
-    );
+    const text = `批量删除完成：已删除 ${removed} 个${failed ? `，失败 ${failed} 个` : ''}`;
+    if (failed) message.warning(text);
+    else message.success(text);
     await reload();
   } catch (error) {
-    window.showToast?.(`批量删除失败: ${errorText(error)}`, 'error');
+    message.error(`批量删除失败: ${errorText(error)}`);
   } finally {
     batchBusy.value = false;
   }
 }
 
-async function deleteEnv(env: EnvRecord): Promise<void> {
+function deleteEnv(env: EnvRecord): void {
   const key = envSelectionKey(env);
   if (!key) return;
-  const confirmed = window.confirm(
-    `确认删除环境 ${key} 吗？\n\n仅从 env_info 表移除该环境记录，历史测试/巡检/升级记录会保留。`,
-  );
-  if (!confirmed) return;
+  confirmAction({
+    title: '删除环境',
+    lead: `确认删除环境 ${key} 吗？`,
+    detail: '仅从 env_info 表移除该环境记录，历史测试/巡检/升级记录会保留。',
+    positiveText: '删除',
+    danger: true,
+    onConfirm: () => {
+      void runDeleteEnv(key);
+    },
+  });
+}
+
+async function runDeleteEnv(key: string): Promise<void> {
   try {
     const data = await deleteEnvironment(key);
     if (data.success) {
-      window.showToast?.(`已删除环境 ${key}`, 'success');
+      message.success(`已删除环境 ${key}`);
       await reload();
     } else {
-      window.showToast?.(`删除失败: ${data.error || '未知错误'}`, 'error');
+      message.error(`删除失败: ${data.error || '未知错误'}`);
     }
   } catch (error) {
-    window.showToast?.(`请求失败: ${errorText(error)}`, 'error');
+    message.error(`请求失败: ${errorText(error)}`);
   }
 }
 
@@ -1690,17 +1815,17 @@ function onAcgSaved(_envKey?: unknown): void {
 async function probeAcg(env: EnvRecord): Promise<void> {
   const key = envSelectionKey(env);
   if (!key) return;
-  window.showToast?.('正在探活…', 'info');
+  message.info('正在探活…');
   try {
     const item = await probeAcgEnvironment(key);
     if (item.online) {
-      window.showToast?.(`探活成功：${item.arch || '-'} · ${item.node_count ?? 0} 个节点`, 'success');
+      message.success(`探活成功：${item.arch || '-'} · ${item.node_count ?? 0} 个节点`);
       await reload();
     } else {
-      window.showToast?.(`探活失败：${item.probe_error || '未知原因'}`, 'error');
+      message.error(`探活失败：${item.probe_error || '未知原因'}`);
     }
   } catch (error) {
-    window.showToast?.(`探活失败：${errorText(error)}`, 'error');
+    message.error(`探活失败：${errorText(error)}`);
   }
 }
 
@@ -1751,18 +1876,30 @@ function openLogServer(env: EnvRecord): void {
   logServerOpen.value = true;
 }
 
-async function disableMonitorFor(ip: string): Promise<void> {
-  if (!window.confirm('确定要停用该环境的监控吗？')) return;
+function disableMonitorFor(ip: string): void {
+  if (!ip) return;
+  confirmAction({
+    title: '停用监控',
+    lead: '确定要停用该环境的监控吗？',
+    detail: `目标环境：${ip}`,
+    positiveText: '停用',
+    onConfirm: () => {
+      void runDisableMonitor(ip);
+    },
+  });
+}
+
+async function runDisableMonitor(ip: string): Promise<void> {
   try {
     const res = await disableMonitoring(ip);
     if (res.code === 0) {
-      window.showToast?.('监控已停用', 'success');
+      message.success('监控已停用');
       await reload();
     } else {
-      window.showToast?.(res.msg || '停用失败', 'error');
+      message.error(res.msg || '停用失败');
     }
   } catch (error) {
-    window.showToast?.(`停用失败: ${errorText(error)}`, 'error');
+    message.error(`停用失败: ${errorText(error)}`);
   }
 }
 
@@ -1807,7 +1944,7 @@ async function viewPoolDetailByIp(ip: string, product: string): Promise<void> {
     );
   });
   if (!match) {
-    window.showToast?.('资源池视图中未找到该集群（可能未注册或数据未加载完）', 'info');
+    message.info('资源池视图中未找到该集群（可能未注册或数据未加载完）');
     return;
   }
   const resource: Record<string, unknown> = {
@@ -1822,26 +1959,45 @@ async function viewPoolDetailByIp(ip: string, product: string): Promise<void> {
   openResourceDetail(resource);
 }
 
-async function unlockPool(id: string): Promise<void> {
-  if (!window.confirm('确认释放该资源？占用用户将被解除。')) return;
+function unlockPool(id: string): void {
+  if (!id) return;
+  confirmAction({
+    title: '释放资源',
+    lead: '确认释放该资源？占用用户将被解除。',
+    positiveText: '释放',
+    danger: true,
+    onConfirm: () => {
+      void runUnlockPool(id);
+    },
+  });
+}
+
+async function runUnlockPool(id: string): Promise<void> {
   try {
     const data = await unlockResourcePool(id);
-    window.showToast?.(`已释放 ${data.total ?? 0} 个资源`, 'success');
+    message.success(`已释放 ${data.total ?? 0} 个资源`);
     await loadPoolData();
   } catch (error) {
-    window.showToast?.(`释放失败: ${errorText(error)}`, 'error');
+    message.error(`释放失败: ${errorText(error)}`);
   }
 }
 
-async function deletePool(id: string): Promise<void> {
+function deletePool(id: string): void {
+  if (!id) return;
   const shortId = id.slice(0, 8);
-  if (
-    !window.confirm(
-      `确认删除资源 ${shortId}...？\n如果是 HCI 集群，将级联删除关联的 NODE 与 STORAGE。`,
-    )
-  ) {
-    return;
-  }
+  confirmAction({
+    title: '删除资源',
+    lead: `确认删除资源 ${shortId}...？`,
+    detail: '如果是 HCI 集群，将级联删除关联的 NODE 与 STORAGE。',
+    positiveText: '继续',
+    danger: true,
+    onConfirm: () => {
+      void runDeletePoolConfirm(id);
+    },
+  });
+}
+
+async function runDeletePoolConfirm(id: string): Promise<void> {
   try {
     const dry = await deleteResourcePool(id, true);
     const cluster = (dry.cluster || {}) as Record<string, unknown>;
@@ -1853,16 +2009,28 @@ async function deletePool(id: string): Promise<void> {
     }
     if (nodes.length) summary.push(`关联 NODE: ${nodes.length} 个`);
     if (storages.length) summary.push(`关联 STORAGE: ${storages.length} 个`);
-    if (
-      !window.confirm(`将永久删除以下资源：\n\n${summary.join('\n')}\n\n此操作不可撤销，确认继续？`)
-    ) {
-      return;
-    }
+    confirmAction({
+      title: '确认永久删除',
+      lead: '将永久删除以下资源：',
+      detail: `${summary.join('\n')}\n\n此操作不可撤销，确认继续？`,
+      positiveText: '永久删除',
+      danger: true,
+      onConfirm: () => {
+        void runDeletePool(id);
+      },
+    });
+  } catch (error) {
+    message.error(`删除失败: ${errorText(error)}`);
+  }
+}
+
+async function runDeletePool(id: string): Promise<void> {
+  try {
     await deleteResourcePool(id, false);
-    window.showToast?.('删除成功', 'success');
+    message.success('删除成功');
     await loadPoolData();
   } catch (error) {
-    window.showToast?.(`删除失败: ${errorText(error)}`, 'error');
+    message.error(`删除失败: ${errorText(error)}`);
   }
 }
 
@@ -1877,10 +2045,22 @@ function openOpsTask(task: EnvOpsTask): void {
   }
   const timeText = task.finishedAt
     ? new Date(task.finishedAt).toLocaleString('zh-CN', { hour12: false })
-    : task.status === 'running'
-      ? '进行中'
-      : '-';
-  window.alert(`${task.label}\n目标: ${task.target}\n状态: ${task.status}\n时间: ${timeText}\n\n${task.message}`);
+    : '-';
+  const statusText =
+    task.status === 'running' ? '进行中' : task.status === 'success' ? '已完成' : '失败';
+  dialog.info({
+    title: task.label,
+    content: () =>
+      h('div', { class: 'env-confirm-body' }, [
+        h('p', { class: 'env-confirm-detail' }, [
+          `目标：${task.target}`,
+          `状态：${statusText}`,
+          `时间：${timeText}`,
+        ].join('\n')),
+        h('p', { class: 'env-confirm-lead' }, task.message),
+      ]),
+    positiveText: '知道了',
+  });
 }
 
 function clearFinishedOps(): void {
@@ -2027,8 +2207,20 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
-.env-import-result {
+.env-sync-result,
+.env-alert {
   margin-bottom: 12px;
+}
+
+.env-alert-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.env-alert-msg {
+  word-break: break-word;
 }
 
 #env-summary {
@@ -2062,7 +2254,7 @@ onBeforeUnmount(() => {
 .env-cap-track {
   height: 6px;
   margin-top: 6px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-sm, 6px);
   background: var(--surface-2);
   overflow: hidden;
   min-width: 120px;
@@ -2075,22 +2267,45 @@ onBeforeUnmount(() => {
   transition: width 0.3s ease;
 }
 
-.env-list-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.env-list-heading[hidden] {
-  display: none;
-}
-
 .env-batch-bar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  padding: 6px 10px 6px 12px;
+  border: 1px solid var(--bd);
+  border-left: 3px solid var(--c);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--surface-2);
+}
+
+.env-batch-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.env-batch-count {
+  color: var(--t1);
+  font-size: var(--env-list-font);
+  font-weight: var(--fw-semibold, 600);
+  white-space: nowrap;
+}
+
+.env-batch-hint {
+  color: var(--t2);
+  font-size: var(--env-caption-font);
+}
+
+.env-batch-actions {
+  display: flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
 }
 
 .env-toolbar {
@@ -2118,7 +2333,7 @@ onBeforeUnmount(() => {
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--bd);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-sm, 6px);
   background: var(--surface-2);
   color: var(--t);
   font-size: var(--env-list-font);
@@ -2129,15 +2344,6 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   min-width: 140px;
-}
-
-.env-load-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 0;
-  color: var(--r);
-  font-size: var(--env-list-font);
 }
 
 .env-table :deep(th) {
@@ -2164,26 +2370,35 @@ onBeforeUnmount(() => {
   outline-offset: -2px;
 }
 
+.env-table :deep(.env-row-selected td) {
+  background: var(--hover-bg);
+}
+
 .env-page :deep(.env-list-identity) {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 10px;
   min-width: 0;
+  text-align: left;
 }
 
 .env-page :deep(.env-list-icon) {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  color: var(--t2);
-  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--surface-2);
+  color: var(--c);
 }
 
 .env-page :deep(.env-list-main) {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
 }
 
@@ -2292,7 +2507,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 2px 10px;
   border: 1px solid var(--bd);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-sm, 6px);
   background: var(--surface-2);
   color: var(--t);
   font-size: var(--env-caption-font);
@@ -2352,7 +2567,7 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 6px 10px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-sm, 6px);
   background: transparent;
   color: var(--t);
   font-size: var(--env-list-font);
@@ -2367,5 +2582,27 @@ onBeforeUnmount(() => {
 
 .env-action-item.danger {
   color: var(--r);
+}
+
+/* 确认弹窗由 useDialog 渲染在 body 下，同样需要全局样式 */
+.env-confirm-body p {
+  margin: 0;
+}
+
+.env-confirm-body p + p {
+  margin-top: 8px;
+}
+
+.env-confirm-lead {
+  color: var(--t1);
+  font-size: var(--env-list-font, 13px);
+  line-height: 1.6;
+}
+
+.env-confirm-detail {
+  color: var(--t2);
+  font-size: var(--env-caption-font, 12px);
+  line-height: 1.6;
+  white-space: pre-wrap;
 }
 </style>

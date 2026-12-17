@@ -1,8 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MockInstance } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { defineComponent } from 'vue';
 import EnvironmentsPage from './EnvironmentsPage.vue';
+
+const messageMocks = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn(),
+}));
+
+const dialogMocks = vi.hoisted(() => ({
+  warning: vi.fn(),
+  info: vi.fn(),
+  error: vi.fn(),
+  success: vi.fn(),
+}));
+
+vi.mock('naive-ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('naive-ui')>();
+  return {
+    ...actual,
+    useMessage: () => messageMocks,
+    useDialog: () => dialogMocks,
+  };
+});
 
 vi.mock('../../api/environments', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/environments')>();
@@ -159,11 +181,39 @@ const POOL_ROWS: ResourcePoolRecord[] = [
 const DEFAULT_PAGE_PARAMS = {};
 
 let wrappers: VueWrapper[] = [];
-let showToast: ReturnType<typeof vi.fn>;
 let consoleRouterGo: ReturnType<typeof vi.fn>;
 let platformMonitorOpen: ReturnType<typeof vi.fn>;
 let platformUpgradeOpen: ReturnType<typeof vi.fn>;
-let confirmSpy: MockInstance<typeof window.confirm>;
+
+interface DialogContentOptions {
+  title?: string;
+  content?: unknown;
+  positiveText?: string;
+  positiveButtonProps?: { type?: string };
+  onPositiveClick?: () => void;
+}
+
+function textOf(node: unknown): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (typeof node === 'object' && 'children' in (node as Record<string, unknown>)) {
+    return textOf((node as { children?: unknown }).children);
+  }
+  return '';
+}
+
+function dialogContentText(options: DialogContentOptions): string {
+  return typeof options.content === 'function'
+    ? textOf((options.content as () => unknown)())
+    : textOf(options.content);
+}
+
+function lastDialogOptions(): DialogContentOptions {
+  const calls = dialogMocks.warning.mock.calls;
+  const call = calls[calls.length - 1];
+  return (call ? call[0] : {}) as DialogContentOptions;
+}
 
 function clearWindowKey(key: string): void {
   delete (window as unknown as Record<string, unknown>)[key];
@@ -235,12 +285,14 @@ beforeEach(() => {
   batchRemoveMock.mockReset().mockResolvedValue({ removed: 2, failed: 0 });
   deleteEnvMock.mockReset().mockResolvedValue({ success: true });
   probeAcgMock.mockReset().mockResolvedValue({ online: true, arch: 'x86_64', node_count: 3 });
-  showToast = vi.fn();
+  for (const fn of Object.values(messageMocks)) fn.mockReset();
+  for (const fn of Object.values(dialogMocks)) fn.mockReset();
+  dialogMocks.warning.mockImplementation((options: DialogContentOptions) => {
+    options.onPositiveClick?.();
+  });
   consoleRouterGo = vi.fn();
   platformMonitorOpen = vi.fn();
   platformUpgradeOpen = vi.fn();
-  confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-  window.showToast = showToast as unknown as Window['showToast'];
   window.ConsoleRouter = { go: consoleRouterGo, replaceTab: vi.fn() } as unknown as Window['ConsoleRouter'];
   window.PlatformProduct = {
     current: () => 'hci',
@@ -268,7 +320,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
   for (const key of [
-    'showToast',
     'ConsoleRouter',
     'PlatformProduct',
     'PlatformMonitor',
@@ -287,7 +338,6 @@ afterEach(() => {
   ]) {
     clearWindowKey(key);
   }
-  confirmSpy.mockRestore();
 });
 
 describe('EnvironmentsPage', () => {
@@ -495,9 +545,13 @@ describe('EnvironmentsPage', () => {
     await openMoreMenu(wrapper, 0);
     vi.mocked(disableMonitoring).mockResolvedValue({ code: 0 } as never);
     await clickMenuEntry('停用监控');
-    expect(confirmSpy).toHaveBeenCalledWith('确定要停用该环境的监控吗？');
+    expect(dialogMocks.warning).toHaveBeenCalledTimes(1);
+    const options = lastDialogOptions();
+    expect(options.title).toBe('停用监控');
+    expect(options.positiveText).toBe('停用');
+    expect(dialogContentText(options)).toContain('确定要停用该环境的监控吗？');
     await flushPromises();
-    expect(showToast).toHaveBeenCalledWith('监控已停用', 'success');
+    expect(messageMocks.success).toHaveBeenCalledWith('监控已停用');
   });
 
   it('删除环境调用接口并刷新列表', async () => {
@@ -506,34 +560,86 @@ describe('EnvironmentsPage', () => {
 
     await openMoreMenu(wrapper, 0);
     await clickMenuEntry('删除环境');
-    expect(confirmSpy).toHaveBeenCalledWith(
-      '确认删除环境 cluster-192.0.2.31 吗？\n\n仅从 env_info 表移除该环境记录，历史测试/巡检/升级记录会保留。',
-    );
-    expect(deleteEnvMock).toHaveBeenCalledWith('cluster-192.0.2.31');
+    expect(dialogMocks.warning).toHaveBeenCalledTimes(1);
+    const options = lastDialogOptions();
+    expect(options.title).toBe('删除环境');
+    expect(options.positiveText).toBe('删除');
+    expect(options.positiveButtonProps).toEqual({ type: 'error' });
+    const body = dialogContentText(options);
+    expect(body).toContain('确认删除环境 cluster-192.0.2.31 吗？');
+    expect(body).toContain('仅从 env_info 表移除该环境记录，历史测试/巡检/升级记录会保留。');
     await flushPromises();
-    expect(showToast).toHaveBeenCalledWith('已删除环境 cluster-192.0.2.31', 'success');
+    expect(deleteEnvMock).toHaveBeenCalledWith('cluster-192.0.2.31');
+    expect(messageMocks.success).toHaveBeenCalledWith('已删除环境 cluster-192.0.2.31');
     expect(fetchEnvListMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('取消删除确认后不调用删除接口', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    dialogMocks.warning.mockImplementationOnce(() => undefined);
+
+    await openMoreMenu(wrapper, 0);
+    await clickMenuEntry('删除环境');
+    expect(dialogMocks.warning).toHaveBeenCalledTimes(1);
+    await flushPromises();
+    expect(deleteEnvMock).not.toHaveBeenCalled();
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(1);
   });
 
   it('勾选环境后显示批量条并批量删除', async () => {
     const wrapper = mountPage();
     await flushPromises();
+    expect(wrapper.find('#env-batch-bar').isVisible()).toBe(false);
 
     await selectRowCheckbox(wrapper, 0);
     await flushPromises();
     expect(wrapper.find('#env-batch-count').text()).toBe('已选 1 个环境');
+    expect(wrapper.find('#env-batch-bar').isVisible()).toBe(true);
     await selectRowCheckbox(wrapper, 1);
     await flushPromises();
     expect(wrapper.find('#env-batch-count').text()).toBe('已选 2 个环境');
 
     await wrapper.find('#env-batch-delete-btn').trigger('click');
     await flushPromises();
-    expect(confirmSpy).toHaveBeenCalledWith(
-      expect.stringContaining('确认批量删除选中的 2 个HCI 环境吗？'),
-    );
+    expect(dialogMocks.warning).toHaveBeenCalledTimes(1);
+    const options = lastDialogOptions();
+    expect(options.title).toBe('批量删除 2 个环境');
+    expect(options.positiveText).toBe('删除');
+    expect(options.positiveButtonProps).toEqual({ type: 'error' });
+    const body = dialogContentText(options);
+    expect(body).toContain('确认批量删除选中的 2 个HCI 环境吗？');
+    expect(body).toContain('仅从当前产品的 env_info 表移除环境记录，历史测试/巡检/升级记录会保留。');
     expect(batchRemoveMock).toHaveBeenCalledWith(['cluster-192.0.2.31', 'cluster-192.0.2.32']);
-    expect(showToast).toHaveBeenCalledWith('批量删除完成：已删除 2 个', 'success');
+    expect(messageMocks.success).toHaveBeenCalledWith('批量删除完成：已删除 2 个');
     expect(fetchEnvListMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('取消选择清空勾选并隐藏批量条', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    await selectRowCheckbox(wrapper, 0);
+    await selectRowCheckbox(wrapper, 1);
+    await flushPromises();
+    expect(wrapper.find('#env-batch-bar').isVisible()).toBe(true);
+
+    await wrapper.find('#env-batch-clear-btn').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('#env-batch-bar').isVisible()).toBe(false);
+    expect(wrapper.find('#env-batch-count').text()).toBe('已选 0 个环境');
+    expect(batchRemoveMock).not.toHaveBeenCalled();
+  });
+
+  it('选中的环境行带有高亮类', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    const rows = wrapper.findAll('#env-data-view-container tbody tr.env-row');
+    expect(rows[0].classes()).not.toContain('env-row-selected');
+    await selectRowCheckbox(wrapper, 0);
+    await flushPromises();
+    expect(wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].classes()).toContain(
+      'env-row-selected',
+    );
   });
 
   it('同步信息写入结果区并重新加载', async () => {
@@ -589,7 +695,7 @@ describe('EnvironmentsPage', () => {
     window.getPageParams = vi.fn(() => ({ envIp: '192.0.2.99' })) as unknown as Window['getPageParams'];
     mountPage();
     await flushPromises();
-    expect(showToast).toHaveBeenCalledWith('当前产品下找不到该环境', 'info');
+    expect(messageMocks.info).toHaveBeenCalledWith('当前产品下找不到该环境');
   });
 
   it('外部调用 loadEnvData 与 refreshEnvironmentsPage 触发重新加载', async () => {
@@ -632,6 +738,58 @@ describe('EnvironmentsPage', () => {
     expect(rowTexts(wrapper)).toHaveLength(2);
   });
 
+  it('环境列左对齐，其余数据列保持居中', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    const headers = wrapper.findAll('#env-data-view-container thead th');
+    const headerClasses = headers.map((th) => th.classes());
+    const envHeaderIndex = headerClasses.findIndex((classes) => classes.includes('env-col-cluster_ip'));
+    expect(envHeaderIndex).toBeGreaterThanOrEqual(0);
+    expect(headers[envHeaderIndex].attributes('style') || '').toContain('text-align: left');
+    const firstRowCells = wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].findAll('td');
+    expect(firstRowCells[envHeaderIndex].attributes('style') || '').toContain('text-align: left');
+    expect(firstRowCells[envHeaderIndex].find('.env-list-identity').exists()).toBe(true);
+
+    const productIndex = headerClasses.findIndex((classes) => classes.includes('env-col-product'));
+    expect(productIndex).toBeGreaterThanOrEqual(0);
+    expect(headers[productIndex].attributes('style') || '').toContain('text-align: center');
+    expect(firstRowCells[productIndex].attributes('style') || '').toContain('text-align: center');
+  });
+
+  it('资源池加载失败显示错误提示并可重试', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    fetchLocalMatchedMock.mockRejectedValueOnce(new Error('资源池接口失败'));
+
+    await wrapper.findAll('.env-segment button')[1].trigger('click');
+    await flushPromises();
+    const error = wrapper.find('#env-pool-error');
+    expect(error.exists()).toBe(true);
+    expect(error.text()).toContain('资源池接口失败');
+    expect(wrapper.find('#env-pool-error button').exists()).toBe(true);
+
+    fetchLocalMatchedMock.mockResolvedValue(POOL_ROWS);
+    await error.find('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('#env-pool-error').exists()).toBe(false);
+    const poolRows = wrapper.findAll('#env-pool-view-container tbody tr');
+    expect(poolRows[0].text()).toContain('192.0.2.50');
+  });
+
+  it('同步信息提示可关闭并清空', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    await wrapper.find('#env-sync-info-btn').trigger('click');
+    await flushPromises();
+    const result = wrapper.find('#env-sync-info-result');
+    expect(result.exists()).toBe(true);
+    expect(result.classes()).toContain('env-sync-result');
+    expect(result.find('.n-alert__close').exists()).toBe(true);
+    await result.find('.n-alert__close').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('#env-sync-info-result').exists()).toBe(false);
+  });
+
   it('ACG 产品下隐藏导入/同步/配置按钮，仅保留环境列表页签', async () => {
     window.PlatformProduct = {
       current: () => 'acg',
@@ -656,8 +814,9 @@ describe('EnvironmentsPage', () => {
 
     await clickMenuEntry('探活');
     expect(probeAcgMock).toHaveBeenCalledWith('cluster-192.0.2.31');
+    expect(messageMocks.info).toHaveBeenCalledWith('正在探活…');
     await flushPromises();
-    expect(showToast).toHaveBeenCalledWith('探活成功：x86_64 · 3 个节点', 'success');
+    expect(messageMocks.success).toHaveBeenCalledWith('探活成功：x86_64 · 3 个节点');
   });
 
   it('页头按钮调用 legacy 弹窗与切换标签页', async () => {

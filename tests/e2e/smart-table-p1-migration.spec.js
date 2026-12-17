@@ -5,7 +5,7 @@ const { test, expect } = require('@playwright/test');
 /**
  * SmartTable P1 迁移验证测试
  * 验证各页面导航正常，SmartTable 表格渲染正常
- * 参考 app.spec.js 的导航模式
+ * 通过侧栏导航切换页面
  */
 
 const BASE = '/';

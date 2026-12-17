@@ -229,9 +229,7 @@ node database/migrate.js --env=prod --status
 tests/
 ├── setup.js              # 全局 mock（config、export_service、logger 等）
 ├── api/                  # Jest API 回归测试（143 个用例）
-└── e2e/                  # Playwright E2E 测试（18 个用例，18+）
-    ├── app.spec.js       # 应用加载与导航
-    ├── monitor.spec.js   # 监控页面
+└── e2e/                  # Playwright E2E 测试（fixture 套件可用本地 Chrome 独立运行）
     ├── ops.spec.js       # 运维页面
     └── monitor-enable.script.js  # 监控启用流程（脚本模式）
 ```
@@ -255,7 +253,7 @@ npx jest --watch               # 监听模式
 # E2E 测试（需先启动服务）
 systemctl start dfx-ops-console.service
 npx playwright test            # 全部 E2E 测试
-npx playwright test tests/e2e/app.spec.js  # 单个文件
+npx playwright test tests/e2e/platform-product-shell.spec.js  # 单个文件
 ```
 
 ### 测试规范

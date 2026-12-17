@@ -60,7 +60,7 @@ npm start -- --debug
 
 ## 回归入口
 
-在 Node.js 24 上，安装项目依赖后，运行 `node --test tests/*.cjs` 执行增量模块测试。浏览器用例位于 `tests/e2e/platform-product-shell.spec.js` 和 `tests/e2e/platform-monitor-onboarding.spec.js`。线上验收可选两个已有产品，分别核对一条巡检结果、一次计划导出及一个环境，再核对各自监控接入和升级执行回执。
+在 Node.js 24 上，安装项目依赖后，运行 `node --test tests/*.cjs` 执行增量模块测试。浏览器用例位于 `tests/e2e/platform-product-shell.spec.js`、`tests/e2e/knowledge-library-layout.spec.js`、`tests/e2e/product-library.spec.js`、`tests/e2e/test-plan-grid.spec.js`、`tests/e2e/data-view.spec.js` 和 `tests/e2e/ops-overview-dataview.spec.js`。线上验收可选两个已有产品，分别核对一条巡检结果、一次计划导出及一个环境，再核对各自监控接入和升级执行回执。
 ## 前一版的本地验收记录
 
 - 使用 MySQL Community Server 8.0.44 导入原脱敏样本的表结构，七个增量迁移顺序执行两次成功。验证了五个历史快照触发器存在。向同一环境先后写入两条巡检，其间将环境从 HCI 改为 SCP，旧巡检仍属于 HCI，新巡检属于 SCP。另查询两个产品的环境、巡检、流水线和问题数据。

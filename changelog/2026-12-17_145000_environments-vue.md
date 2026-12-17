@@ -91,7 +91,7 @@
    - 运维条 `.env-ops-chip` 补 hover（边框主题色 + 悬停底色）与按下（`--env-press-bg` + 下沉 1px）；`.env-ops-clear` 补 hover/按下文字色与过渡。
    - 快捷筛选 `.env-quick-select` 补 hover 边框（`--input-border-hover`）与过渡；升级中状态按钮补 hover/按下底色与下沉。
    - 行操作菜单项 `.env-action-item` 补过渡与按下底色（此前 hover 与按下相同）。
-   - 所有原生按钮按下统一 `translateY(1px)`。
+   - 所有原生按钮按下统一 `translateY(1px)`（页签、分段、升级中状态按钮、行操作菜单项、运维条 chip 与“清除已完成”、快捷筛选下拉）。
 2. **弹窗关闭按钮统一图标化并补反馈**（`EnvDialog.vue`）：关闭按钮由文本 `✕` 改为 lucide `X` 图标（16px，28×28 居中点击区），补 `:active`、`:focus-visible` 与过渡——与 `EnvDrawer` 关闭按钮一致；覆盖全部 8 个 `EnvDialog` 弹窗。
 3. **naive-ui 按钮反馈**（仅 `#page-environments`、`.env-dialog`、`#env-detail-drawer` 作用域，不改全局主题）：
    - 统一过渡 `color/background-color/border-color/opacity .2s + transform .08s`；非 disabled 非 loading 按下 `translateY(1px)`。
@@ -104,6 +104,18 @@
 
 ### 验证（2026-12-17 19:40–19:53）
 
-- 本地：`vue-tsc` 0；`vitest` 全量 **53 文件 / 731 通过**；e2e `env-button-feedback`(2) 与 `data-view`+`env-acg-modal`+`env-import-specific`+`platform-product-shell`(16) 共 **18 passed**；真实 Chrome 截图 22 张（`_work/btn-feedback/shots/`，暗/浅 hover 与按下对比，像素取样确认按下与悬停差 ≥ 20 级）。
+- 本地：`vue-tsc` 0；`vitest` 全量 **53 文件 / 731 通过**；e2e `env-button-feedback`(2) 与 `data-view`+`env-acg-modal`+`env-import-specific`+`platform-product-shell`(16) 共 **18 passed**；真实 Chrome 截图 22 张（`_work/btn-feedback/shots/`，暗/浅 hover 与按下对比，像素取样确认按下与悬停单通道最大差 暗色 21、浅色 19，欧氏距离 ≈ 30）。
 - 远端（10.84.48.204 `/root/workspace/ops-platform-v2`）：`check:stage0` 通过（`test:versions` 一致、`test:assets` ok、`test:ratchet` jest 2934/2934、`test:ui-kit` 扫描 6 个改动文件 0 违规）、`check_webui_anchors.sh --quiet` 0、`vue-tsc` 0、`vitest` **53 文件 / 731 通过**；`systemctl restart ops-platform-v2-test.service` → active（MainPID 1878437）；`/test/` HTTP 200，引用 `console.js?v=fda4b26fd0`、`console.css?v=7e21291a2e`、`base-path.js?v=a60e31d94b`，含 `<dfx-environments-page>`，无 `pages/environments.js`。
 - 备份：`/root/backups/btn-feedback-20261217_1945/`（`MANIFEST.sha256` 7 行，含被替换的 `EnvironmentsPage.vue`、`EnvDrawer.vue`、`EnvDialog.vue`、`Web_UI/app.html`、`console-assets/console.{js,css}`、`console-assets.manifest.json`）。回滚：按备份还原上述文件（并删除新增的 `EnvDialog.test.ts`、`tests/e2e/env-button-feedback.spec.js`）后 `systemctl restart ops-platform-v2-test.service`。
+
+### 验收后修复（2026-12-17 20:05，同日并入）
+
+独立验收子 agent 复核判定「有条件通过」，修复其指出的遗留项：
+
+- 补齐原生控件按下反馈（验收 M1）：`.env-quick-select` 新增 `:active`（边框主题色 + `translateY(1px)`）与 `transform` 过渡；`.env-ops-clear:active`、`.env-action-item:active` 补 `translateY(1px)` 与 `transform` 过渡；此前只有页签/分段/升级中按钮/运维条 chip 有下沉。
+- e2e 断言补强（验收 M1）：`tests/e2e/env-button-feedback.spec.js` 新增运维条 chip（悬停边框主题色 + 悬停底色、按下 `--env-press-bg` + 下沉）、“清除已完成”（悬停/按下文字色 + 下沉）、快捷筛选下拉（悬停边框高亮、CDP 强制 `:active` 读按下边框主题色 + 下沉，避免弹出系统下拉菜单）、行菜单项与“取消选择”按钮的按下下沉断言；`openHciPage` 通过 `addInitScript` 预置本地运维任务（`env_ops_tasks_v1`）以渲染运维条。踩坑：强制伪类后需等 250ms 过渡再读样式（否则读到起始值）。
+- 文案修正（验收 L2/L3）：验证段的像素差改为“单通道最大差 暗色 21、浅色 19（欧氏距离 ≈ 30）”；改动段“所有原生按钮按下统一 `translateY(1px)`”补充列出页签、分段、升级中状态按钮、行操作菜单项、运维条 chip 与“清除已完成”、快捷筛选下拉。
+- 备份补漏（验收 N1）：修正前一轮备份目录 `/root/backups/btn-feedback-20261217_1945/` 漏记被修改的 `changelog/2026-12-17_145000_environments-vue.md` 原版（15133 字节），补入并刷新该目录 `MANIFEST.sha256`。
+- 本地复验：`vue-tsc` 0；`vitest` 全量 **53 文件 / 731 通过**；e2e `data-view`+`env-acg-modal`+`env-button-feedback`+`env-import-specific`+`platform-product-shell` **18 passed**；`check_console_assets.js` ok、`stamp_asset_versions.js --check` 一致。
+- 远端复验（2026-12-17 20:13–20:15，10.84.48.204 `/root/workspace/ops-platform-v2`）：`test:versions` 一致、`test:assets` ok、`check_ui_kit.js` 扫描 3 个新增/改动文件 0 违规（提交前运行）、`check_webui_anchors.sh --quiet` exit 0、`vue-tsc` 0、`vitest` 53 文件 / 731 通过；`systemctl restart ops-platform-v2-test.service` → active（MainPID 1942515）；`/test/` HTTP 200，引用 `console.js?v=5d0404ba1e`、`console.css?v=6df5a39cb8`、`base-path.js?v=a60e31d94b`，含 `<dfx-environments-page>`，无 `pages/environments.js`。
+- 备份：`/root/backups/btn-feedback-20261217_2015/`（`MANIFEST.sha256` 7 行：`EnvironmentsPage.vue`、`env-button-feedback.spec.js`、`console.{js,css}`、`console-assets.manifest.json`、`Web_UI/app.html`、`changelog/2026-12-17_145000_environments-vue.md`）；并已将原版 changelog（15133 字节）补入 `/root/backups/btn-feedback-20261217_1945/` 并刷新其 `MANIFEST.sha256`（8 行）。回滚：按备份还原对应文件后 `systemctl restart ops-platform-v2-test.service`。

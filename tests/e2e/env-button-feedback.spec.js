@@ -116,10 +116,57 @@ async function pressStyle(page, locator, releaseTarget) {
 
 async function openHciPage(page) {
     await page.setViewportSize({ width: 1440, height: 900 });
+    // 预置本地运维任务，渲染运维条（chip 与“清除已完成”按钮）
+    await page.addInitScript(() => {
+        try {
+            const now = Date.now();
+            localStorage.setItem('env_ops_tasks_v1', JSON.stringify([
+                {
+                    id: 'op-running', kind: 'gc', label: '存储垃圾处理', product: 'hci',
+                    target: '192.0.2.31', status: 'running', message: '已处理 1/2', done: 1, total: 2,
+                    taskId: null, items: null, startedAt: now, finishedAt: null,
+                },
+                {
+                    id: 'op-done', kind: 'log_server', label: '部署日志服务器', product: 'hci',
+                    target: '192.0.2.32', status: 'success', message: '2 个节点已启用 vst_log_upload',
+                    done: 0, total: 0, taskId: null, items: null, startedAt: now - 5000, finishedAt: now - 1000,
+                },
+            ]));
+        } catch { /* 忽略存储不可用 */ }
+    });
     await page.goto(base + '/app.html?platform_product=hci#/environments');
     const container = page.locator('#env-data-view-container');
     await expect(container.getByRole('row').filter({ hasText: '192.0.2.31' })).toBeVisible();
     return container;
+}
+
+// 原生下拉按下会弹出系统下拉菜单，用 CDP 强制 :active 后读取按下样式
+async function forcedActiveStyle(page, selector) {
+    const cdp = await page.context().newCDPSession(page);
+    try {
+        await cdp.send('DOM.enable');
+        await cdp.send('CSS.enable');
+        const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
+        const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+        if (!nodeId) throw new Error('未找到元素：' + selector);
+        await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['active'] });
+        // 等过渡（border-color .15s / transform .1s）走完再读取，否则读到起始值
+        await page.waitForTimeout(250);
+        const style = await page.locator(selector).first().evaluate((el) => {
+            const cs = getComputedStyle(el);
+            return {
+                background: cs.backgroundColor,
+                color: cs.color,
+                borderColor: cs.borderTopColor,
+                transform: cs.transform,
+                transition: cs.transition,
+            };
+        });
+        await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+        return style;
+    } finally {
+        await cdp.detach();
+    }
 }
 
 test('列表页按钮具备悬停与按下反馈（暗色）', async ({ page }) => {
@@ -135,6 +182,28 @@ test('列表页按钮具备悬停与按下反馈（暗色）', async ({ page }) 
     // 按下底色必须明显区别于悬停底色（暗色下 --active 与 --hover 仅差 3 级，肉眼不可辨）
     expect(pressBg).not.toBe(hover);
     expect(nbPressed).not.toBe(nbHover);
+
+    // 运维动作条：chip 悬停（边框主题色+悬停底色）/按下（--env-press-bg+下沉）；清除已完成按钮文字色与下沉
+    const chip = page.locator('.env-ops-chip').first();
+    await expect(chip).toBeVisible();
+    const chipBase = await styleOf(chip);
+    expect(chipBase.transition).toContain('transform');
+    const chipHover = await hoverStyle(page, chip);
+    expect(chipHover.borderColor).toBe(await tokenRgb(page, '--c'));
+    expect(chipHover.background).toBe(hover);
+    const chipPressed = await pressStyle(page, chip);
+    expect(chipPressed.background).toBe(pressBg);
+    expect(chipPressed.transform).toBe('matrix(1, 0, 0, 1, 0, 1)');
+
+    const opsClear = page.locator('.env-ops-clear');
+    await expect(opsClear).toBeVisible();
+    const opsClearBase = await styleOf(opsClear);
+    expect(opsClearBase.transition).toContain('transform');
+    const opsClearHover = await hoverStyle(page, opsClear);
+    expect(opsClearHover.color).toBe(await tokenRgb(page, '--t1'));
+    const opsClearPressed = await pressStyle(page, opsClear);
+    expect(opsClearPressed.color).toBe(await tokenRgb(page, '--c'));
+    expect(opsClearPressed.transform).toBe('matrix(1, 0, 0, 1, 0, 1)');
 
     // 未选中页签：悬停出现底色，按下用 --env-press-bg 并下沉 1px
     const idleTab = page.locator('.env-tabs .env-tab-btn:not(.active)').first();
@@ -176,6 +245,18 @@ test('列表页按钮具备悬停与按下反馈（暗色）', async ({ page }) 
     expect(segActivePressed.background).toBe(activeTabPressed);
     expect(segActivePressed.transform).toBe('matrix(1, 0, 0, 1, 0, 1)');
 
+    // 快捷筛选下拉：悬停边框高亮、按按下沉（CDP 强制 :active，避免弹出系统下拉菜单）
+    const quickSelect = page.locator('.env-quick-select').first();
+    const selectBase = await styleOf(quickSelect);
+    expect(selectBase.transition).toContain('transform');
+    const selectHover = await hoverStyle(page, quickSelect);
+    expect(selectHover.borderColor).toBe(await tokenRgb(page, '--input-border-hover'));
+    expect(selectHover.borderColor).not.toBe(selectBase.borderColor);
+    await page.mouse.move(0, 0);
+    const selectActive = await forcedActiveStyle(page, '.env-quick-select');
+    expect(selectActive.borderColor).toBe(await tokenRgb(page, '--c'));
+    expect(selectActive.transform).toBe('matrix(1, 0, 0, 1, 0, 1)');
+
     // 页头次要按钮（NButton secondary）：悬停/按下走统一文字色叠加层，按下更深一档并下沉
     const refreshButton = page.getByRole('button', { name: '刷新', exact: true });
     const refreshBase = await styleOf(refreshButton);
@@ -200,6 +281,7 @@ test('列表页按钮具备悬停与按下反馈（暗色）', async ({ page }) 
     const itemPressed = await pressStyle(page, menuItem);
     expect(itemPressed.background).toBe(pressBg);
     expect(itemPressed.background).not.toBe(itemHover.background);
+    expect(itemPressed.transform).toBe('matrix(1, 0, 0, 1, 0, 1)');
     await page.keyboard.press('Escape');
 
     // 批量删除按钮（NButton error）：悬停与按下底色不同，按下下沉
@@ -220,6 +302,7 @@ test('列表页按钮具备悬停与按下反馈（暗色）', async ({ page }) 
     expect(clearHover.background).toBe(nbHover);
     const clearPressed = await pressStyle(page, batchClear);
     expect(clearPressed.background).toBe(nbPressed);
+    expect(clearPressed.transform).toBe('matrix(1, 0, 0, 1, 0, 1)');
 
     expect(pageErrors).toEqual([]);
 });

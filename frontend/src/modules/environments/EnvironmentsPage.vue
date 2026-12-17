@@ -2337,11 +2337,16 @@ onBeforeUnmount(() => {
   background: var(--surface-2);
   color: var(--t);
   font-size: var(--env-list-font);
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
 }
 
 .env-quick-select:hover {
   border-color: var(--input-border-hover);
+}
+
+.env-quick-select:active {
+  border-color: var(--c);
+  transform: translateY(1px);
 }
 
 .env-col-picker {
@@ -2573,7 +2578,7 @@ onBeforeUnmount(() => {
   font-size: var(--env-caption-font);
   cursor: pointer;
   text-decoration: underline;
-  transition: color 0.15s ease;
+  transition: color 0.15s ease, transform 0.1s ease;
 }
 
 .env-ops-clear:hover {
@@ -2582,6 +2587,7 @@ onBeforeUnmount(() => {
 
 .env-ops-clear:active {
   color: var(--c);
+  transform: translateY(1px);
 }
 
 /* 按钮反馈：过渡、悬停与按下状态（仅环境页作用域，不改公共样式） */
@@ -2659,7 +2665,7 @@ onBeforeUnmount(() => {
   font-size: var(--env-list-font);
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
 }
 
 .env-action-item:hover,
@@ -2669,6 +2675,7 @@ onBeforeUnmount(() => {
 
 .env-action-item:active {
   background: var(--env-press-bg);
+  transform: translateY(1px);
 }
 
 .env-action-item.danger {

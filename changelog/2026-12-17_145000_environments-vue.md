@@ -64,7 +64,7 @@
    - `:root:not([data-theme='light'])` 下把控件底色设为 `var(--surface-2)`，使暗色输入框与弹窗/页面背景有可分辨层次。
 3. **抽屉关闭按钮**（`EnvDrawer.vue`）：原 `NButton quaternary circle size="small"` 内图标被压成 4px 宽（暗/浅色下几乎不可见、难以点击）。改为原生 `<button type="button" class="env-drawer-close" aria-label="关闭"><X :size="16" /></button>`，28×28 居中、hover/focus 走令牌样式。
 4. **4 组合全量截图检查**（暗/浅 × HCI/ACG，本地真实 Chrome 51 张 + DOM 探针）：列表、行菜单、批量条与确认弹窗、抽屉、存储、硬件配件、机房/设备弹窗、资源池（列表/关联/更新/详情/注册）、GC（选择/进度）、日志服务器、升级弹窗、同步信息结果均正常；ACG 状态列红色徽标与旧实现一致（保留 parity）。
-5. **测试**：`EnvDrawer.test.ts` 关闭按钮用例补充断言原生 button + `env-drawer-close` 类 + 内含 svg；`AcgOnboardModal.test.ts` 默认表单用例补充断言三节标题依次为 连接信息 / XASSOS 平台 / 环境信息 且每节含 `.acg-grid`。
+5. **测试**：`EnvDrawer.test.ts` 关闭按钮用例补充断言原生 button + `env-drawer-close` 类 + 内含 svg；`AcgOnboardModal.test.ts` 默认表单用例补充断言三节标题依次为 连接信息 / XASSOS 平台 / 环境信息 且每节含 `.acg-grid`；新增 e2e `tests/e2e/env-acg-modal.spec.js`（ACG 弹窗三节三列对齐与 600/480 宽度自适应、暗/浅色输入框边框可见且颜色随令牌变化、抽屉关闭按钮 28×28 与 16×16 图标并可关闭）。
 
 ### 验证（远端 10.84.48.204 `/root/workspace/ops-platform-v2`，2026-12-17 18:18–18:20）
 

@@ -119,3 +119,28 @@
 - 本地复验：`vue-tsc` 0；`vitest` 全量 **53 文件 / 731 通过**；e2e `data-view`+`env-acg-modal`+`env-button-feedback`+`env-import-specific`+`platform-product-shell` **18 passed**；`check_console_assets.js` ok、`stamp_asset_versions.js --check` 一致。
 - 远端复验（2026-12-17 20:13–20:15，10.84.48.204 `/root/workspace/ops-platform-v2`）：`test:versions` 一致、`test:assets` ok、`check_ui_kit.js` 扫描 3 个新增/改动文件 0 违规（提交前运行）、`check_webui_anchors.sh --quiet` exit 0、`vue-tsc` 0、`vitest` 53 文件 / 731 通过；`systemctl restart ops-platform-v2-test.service` → active（MainPID 1942515）；`/test/` HTTP 200，引用 `console.js?v=5d0404ba1e`、`console.css?v=6df5a39cb8`、`base-path.js?v=a60e31d94b`，含 `<dfx-environments-page>`，无 `pages/environments.js`。
 - 备份：`/root/backups/btn-feedback-20261217_2015/`（`MANIFEST.sha256` 7 行：`EnvironmentsPage.vue`、`env-button-feedback.spec.js`、`console.{js,css}`、`console-assets.manifest.json`、`Web_UI/app.html`、`changelog/2026-12-17_145000_environments-vue.md`）；并已将原版 changelog（15133 字节）补入 `/root/backups/btn-feedback-20261217_1945/` 并刷新其 `MANIFEST.sha256`（8 行）。回滚：按备份还原对应文件后 `systemctl restart ops-platform-v2-test.service`。
+
+## 环境列超长文字截断修复（2026-12-17 20:40，同日并入）
+
+用户反馈：环境列表中环境列的文字超出了列宽，覆盖到了产品列。
+
+### 原因
+
+Vue 迁移后环境列主标题 `.env-list-name` 为 `white-space: nowrap` 且无 `overflow: hidden`/省略号；旧页面靠 `component-alignment.css` 的 `#env-tab-list .env-list-name` 省略号规则兜底，新表格结构不再命中该选择器。同时 `.env-list-main` 未设置 `flex` 收缩与裁剪，长环境名称直接溢出到产品列。
+
+### 改动
+
+1. `EnvironmentsPage.vue`（仅环境模块 scoped 样式）：
+   - `.env-list-identity` 增加 `width: 100%; max-width: 100%; overflow: hidden`；
+   - `.env-list-main` 增加 `flex: 1 1 0; max-width: 100%; overflow: hidden`；
+   - `.env-list-name` / `.env-list-address` 增加 `max-width: 100%; overflow: hidden; text-overflow: ellipsis`（保持 `white-space: nowrap`）。
+2. `EnvironmentsPage.vue` `identityCell`：地址副标题补 `title` 属性，与主标题一致，截断后悬停可看完整文本。
+3. 测试：
+   - `EnvironmentsPage.test.ts` 新增 1 个用例「环境列主副标题保留完整名称并带悬停 title 提示」（模块单测增至 15 文件 / 206 通过）；
+   - 新增 e2e `tests/e2e/env-identity-overflow.spec.js`：构造超长环境名称，暗/浅两套主题断言名称 `overflow: hidden`、`text-overflow: ellipsis`、`white-space: nowrap`、`scrollWidth > clientWidth`、`title` 为完整名称、名称/地址右边界不越过环境列单元格且不覆盖产品列、产品列中心命中元素属于产品列、`td.env-col-cluster_ip` 无横向滚动溢出；并保存暗/浅截图到 `_work/env-identity/dark.png`、`light.png`。
+
+### 验证
+
+- 本地：`vue-tsc` 0；`vitest run src/modules/environments` 15 文件 / 206 通过；新增 e2e 1 passed；已重建 console 资产（`console.css ed2b3b6f00…`、`console.js c930a5393c…`、源码树 `tree_sha256=7b8e0e83b61d6b3d…`）并盖章 `app.html`（`console.js?v=c930a5393c`、`console.css?v=ed2b3b6f00`）；截图目视确认暗/浅两套下环境列显示省略号、产品列不受影响。
+- 远端（2026-12-17 20:41–20:44，10.84.48.204 `/root/workspace/ops-platform-v2`）：`test:versions` 一致、`test:assets` ok、`check_ui_kit.js` 扫描 4 个新增/改动文件 0 违规（提交前运行）、`check_webui_anchors.sh --quiet` exit 0、`vue-tsc` 0、`vitest` **53 文件 / 732 通过**；`systemctl restart ops-platform-v2-test.service` → active（MainPID 2013458）；`/test/` HTTP 200，引用 `console.js?v=c930a5393c`、`console.css?v=ed2b3b6f00`、`base-path.js?v=a60e31d94b`，含 `<dfx-environments-page>`，无 `pages/environments.js`。
+- 备份：`/root/backups/env-identity-20261217_2040/`（`MANIFEST.sha256` 7 行：`EnvironmentsPage.vue`、`EnvironmentsPage.test.ts`、`console.{js,css}`、`console-assets.manifest.json`、`Web_UI/app.html`、`changelog/2026-12-17_145000_environments-vue.md`；新增文件 `tests/e2e/env-identity-overflow.spec.js` 无需备份）。回滚：按备份还原上述文件并删除新增 e2e 后 `systemctl restart ops-platform-v2-test.service`。

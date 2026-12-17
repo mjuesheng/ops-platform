@@ -1108,7 +1108,7 @@ function identityCell(env: EnvRecord): ReturnType<typeof h> {
     h('span', { class: 'env-list-name', title }, title),
   ];
   if (address && address !== title) {
-    main.push(h('span', { class: 'env-list-address' }, address));
+    main.push(h('span', { class: 'env-list-address', title: address }, address));
   }
   return h('div', { class: 'env-list-identity' }, [
     h('span', { class: 'env-list-icon', 'aria-hidden': 'true' }, [h(Server, { size: 16 })]),
@@ -2389,7 +2389,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
+  overflow: hidden;
   text-align: left;
 }
 
@@ -2407,22 +2410,31 @@ onBeforeUnmount(() => {
 
 .env-page :deep(.env-list-main) {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   align-items: flex-start;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .env-page :deep(.env-list-name) {
   display: block;
+  max-width: 100%;
+  overflow: hidden;
   color: var(--t);
   font-weight: var(--fw-semibold, 600);
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .env-page :deep(.env-list-address) {
   display: block;
+  max-width: 100%;
+  overflow: hidden;
   color: var(--t2);
   white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: var(--env-caption-font);
 }
 

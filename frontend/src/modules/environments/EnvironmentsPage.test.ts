@@ -396,6 +396,23 @@ describe('EnvironmentsPage', () => {
     expect(window.detailAllData?.envs).toEqual(ENVS);
   });
 
+  it('环境列主副标题保留完整名称并带悬停 title 提示', async () => {
+    const longName = '超长环境名称验证环境列文字截断并显示省略号不覆盖产品列（集群生产华东一区业务二部）';
+    fetchEnvListMock.mockReset().mockResolvedValue([makeEnv({ env_name: longName })]);
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const name = wrapper.find('#env-data-view-container tbody tr.env-row .env-list-name');
+    const address = wrapper.find('#env-data-view-container tbody tr.env-row .env-list-address');
+    expect(name.exists()).toBe(true);
+    expect(name.text()).toBe(longName);
+    expect(name.attributes('title')).toBe(longName);
+    expect(address.exists()).toBe(true);
+    expect(address.text()).toBe('192.0.2.31');
+    expect(address.attributes('title')).toBe('192.0.2.31');
+    expect(wrapper.find('#env-data-view-container tbody tr.env-row .env-list-identity').exists()).toBe(true);
+  });
+
   it('状态列按环境状态渲染对应徽标样式（使用中/空闲/异常）', async () => {
     fetchEnvListMock.mockReset().mockResolvedValue([
       makeEnv(),

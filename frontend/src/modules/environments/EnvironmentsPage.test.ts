@@ -113,6 +113,7 @@ vi.mock('./LogServerModal.vue', () => ({
 import {
   batchRemoveEnvironments,
   deleteEnvironment,
+  deleteResourcePool,
   disableMonitoring,
   fetchEnvList,
   fetchLocalMatched,
@@ -120,7 +121,9 @@ import {
   fetchRunningUpgradeRecords,
   probeAcgEnvironment,
   syncEnvironmentInfo,
+  unlockResourcePool,
 } from '../../api/environments';
+import { envOpsStart, envOpsTasks } from './envOps';
 import type { EnvRecord, ResourcePoolRecord } from '../../api/environments';
 
 const fetchEnvListMock = vi.mocked(fetchEnvList);
@@ -170,6 +173,7 @@ const POOL_ROWS: ResourcePoolRecord[] = [
   {
     cluster_ip: '192.0.2.50',
     is_registered: true,
+    remote_id: 'rp-1234567890',
     local_version: '7.0.1',
     local_user: '张三',
     product: 'hci',
@@ -608,7 +612,7 @@ describe('EnvironmentsPage', () => {
     expect(options.positiveText).toBe('删除');
     expect(options.positiveButtonProps).toEqual({ type: 'error' });
     const body = dialogContentText(options);
-    expect(body).toContain('确认批量删除选中的 2 个HCI 环境吗？');
+    expect(body).toContain('确认批量删除选中的 2 个 HCI 环境吗？');
     expect(body).toContain('仅从当前产品的 env_info 表移除环境记录，历史测试/巡检/升级记录会保留。');
     expect(batchRemoveMock).toHaveBeenCalledWith(['cluster-192.0.2.31', 'cluster-192.0.2.32']);
     expect(messageMocks.success).toHaveBeenCalledWith('批量删除完成：已删除 2 个');
@@ -817,6 +821,89 @@ describe('EnvironmentsPage', () => {
     expect(messageMocks.info).toHaveBeenCalledWith('正在探活…');
     await flushPromises();
     expect(messageMocks.success).toHaveBeenCalledWith('探活成功：x86_64 · 3 个节点');
+  });
+
+  it('资源池释放资源与删除资源使用确认弹窗（删除为两段式确认）', async () => {
+    const unlockMock = vi.mocked(unlockResourcePool);
+    const deleteMock = vi.mocked(deleteResourcePool);
+    unlockMock.mockReset().mockResolvedValue({ total: 2 });
+    deleteMock
+      .mockReset()
+      .mockResolvedValueOnce({
+        cluster: { cluster_ip: '192.0.2.50', version: '7.0.1' },
+        nodes: [{ id: 1 }, { id: 2 }],
+        storages: [{ id: 1 }, { id: 2 }, { id: 3 }],
+      })
+      .mockResolvedValueOnce({});
+
+    const wrapper = mountPage();
+    await flushPromises();
+    await wrapper.findAll('.env-segment button')[1].trigger('click');
+    await flushPromises();
+    const poolRowText = () => wrapper.find('#env-pool-view-container tbody tr').text();
+    const findPoolButton = (label: string) => {
+      const row = wrapper.find('#env-pool-view-container tbody tr');
+      return row.findAll('button').find((b) => b.text() === label);
+    };
+    expect(poolRowText()).toContain('192.0.2.50');
+
+    await findPoolButton('释放')?.trigger('click');
+    expect(dialogMocks.warning).toHaveBeenCalledTimes(1);
+    const releaseOptions = lastDialogOptions();
+    expect(releaseOptions.title).toBe('释放资源');
+    expect(releaseOptions.positiveText).toBe('释放');
+    expect(releaseOptions.positiveButtonProps).toEqual({ type: 'error' });
+    expect(dialogContentText(releaseOptions)).toContain('确认释放该资源？占用用户将被解除。');
+    await flushPromises();
+    expect(unlockMock).toHaveBeenCalledWith('rp-1234567890');
+    expect(messageMocks.success).toHaveBeenCalledWith('已释放 2 个资源');
+
+    dialogMocks.warning.mockClear();
+    await findPoolButton('删除')?.trigger('click');
+    await flushPromises();
+    expect(dialogMocks.warning).toHaveBeenCalledTimes(2);
+    const firstCall = dialogMocks.warning.mock.calls[0][0] as DialogContentOptions;
+    expect(firstCall.title).toBe('删除资源');
+    expect(firstCall.positiveText).toBe('继续');
+    const firstText = dialogContentText(firstCall);
+    expect(firstText).toContain('确认删除资源 rp-12345...？');
+    expect(firstText).toContain('如果是 HCI 集群，将级联删除关联的 NODE 与 STORAGE。');
+    const secondCall = dialogMocks.warning.mock.calls[1][0] as DialogContentOptions;
+    expect(secondCall.title).toBe('确认永久删除');
+    expect(secondCall.positiveText).toBe('永久删除');
+    expect(secondCall.positiveButtonProps).toEqual({ type: 'error' });
+    const confirmText = dialogContentText(secondCall);
+    expect(confirmText).toContain('将永久删除以下资源：');
+    expect(confirmText).toContain('集群 192.0.2.50 (版本 7.0.1)');
+    expect(confirmText).toContain('关联 NODE: 2 个');
+    expect(confirmText).toContain('关联 STORAGE: 3 个');
+    expect(confirmText).toContain('此操作不可撤销，确认继续？');
+    expect(deleteMock.mock.calls).toEqual([
+      ['rp-1234567890', true],
+      ['rp-1234567890', false],
+    ]);
+    expect(messageMocks.success).toHaveBeenCalledWith('删除成功');
+  });
+
+  it('运维动作条非 gc 任务点击打开 dialog.info 详情', async () => {
+    mountPage();
+    await flushPromises();
+    envOpsStart('log_server', '192.0.2.31');
+    await flushPromises();
+    const chip = document.querySelector<HTMLElement>('.env-ops-chip');
+    expect(chip).toBeTruthy();
+    expect(chip?.textContent).toContain('部署日志服务器');
+    chip?.click();
+    await flushPromises();
+    expect(dialogMocks.info).toHaveBeenCalledTimes(1);
+    const options = dialogMocks.info.mock.calls[0][0] as DialogContentOptions;
+    expect(options.title).toBe('部署日志服务器');
+    expect(options.positiveText).toBe('知道了');
+    const text = dialogContentText(options);
+    expect(text).toContain('目标：192.0.2.31');
+    expect(text).toContain('状态：进行中');
+    expect(text).toContain('已下发，等待执行');
+    envOpsTasks.value = [];
   });
 
   it('页头按钮调用 legacy 弹窗与切换标签页', async () => {

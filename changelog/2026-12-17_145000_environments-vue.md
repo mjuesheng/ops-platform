@@ -45,3 +45,10 @@
 - 测试：`EnvironmentsPage.test.ts` 扩至 **26 用例**（新增左对齐、取消确认、取消选择、选中行样式、同步提示关闭、资源池失败重试等），mock `naive-ui` 的 `useMessage/useDialog`；vitest 全量 **52 文件 / 726 通过**。
 - 验证：本地 `vue-tsc` 0、e2e 3 spec 13 passed、真实 Chrome 截图（`_work/env-accept2/01–08`，含 390 窄屏）console 无报错；远端 `check_ui_kit` 0 违规、`check:stage0` 通过（jest 2934/2934）、`check_webui_anchors.sh --quiet` 0、`vitest` 52/726、`test:node` 通过。
 - 备份：`/root/backups/env-style-20261217_1610/`（`MANIFEST.sha256` 含被替换的 6 个文件）；改动文件：`EnvironmentsPage.vue`、`EnvironmentsPage.test.ts`、`Web_UI/console-assets/console.{js,css}`、`Web_UI/console-assets.manifest.json`、`Web_UI/app.html`（仅 `?v=` 版本号）。
+
+## 验收后补强（2026-12-17 16:45，同日并入）
+
+- 补齐独立验收指出的测试缺口：`EnvironmentsPage.test.ts` 新增 2 个用例——「资源池释放资源与删除资源使用确认弹窗（删除为两段式确认）」（覆盖 `unlockPool`/`deletePool`/`runDeletePoolConfirm`/`runDeletePool`：确认弹窗标题/文案/危险按钮、dry-run 调用 `(id, true)`、二次确认后调用 `(id, false)`、成功提示）与「运维动作条非 gc 任务点击打开 dialog.info 详情」（覆盖 `openOpsTask` 非 gc 分支：标题、目标/状态/时间、消息文案、`知道了` 按钮）。`EnvironmentsPage.test.ts` 共 28 用例。
+- 文案修正：`environmentsModel.ts` 的 `batchRemoveConfirmText` 产品前缀缺空格（旧实现遗留），改为「确认批量删除选中的 2 个 HCI 环境吗？」，测试断言同步更新。
+- 验证：本地 `vue-tsc` 0、`EnvironmentsPage.test.ts` 28 通过、重建后 `console.js` sha `f6d09262b3`；远端 `vitest` 52 文件 / **728 通过**、`check:stage0` 通过（`test:ratchet` jest 2934/2934，`test:ui-kit` 扫描 4 文件 0 违规）、`check_webui_anchors.sh --quiet` 0、`test:node` 45/45、`vue-tsc` 0；`systemctl restart ops-platform-v2-test.service` 后 active（MainPID 1458081），`/test/app.html` 200 且引用 `console.js?v=f6d09262b3`。
+- 备份：`/root/backups/env-style-20261217_1648/`（`MANIFEST.sha256` 含被替换的 `environmentsModel.ts`、`EnvironmentsPage.test.ts`、`console-assets/console.js`、`console-assets.manifest.json`、`Web_UI/app.html`）；`console.css` 本次未变化。回滚：按备份路径还原上述文件后重启 `ops-platform-v2-test.service`。

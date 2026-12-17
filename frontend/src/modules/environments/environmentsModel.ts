@@ -373,7 +373,7 @@ export function buildSyncMessage(result: {
 
 /** 批量删除确认文案。 */
 export function batchRemoveConfirmText(count: number, product: string | null): string {
-  const scope = product ? `${product.toUpperCase()} ` : '';
+  const scope = product ? ` ${product.toUpperCase()} ` : '';
   return `确认批量删除选中的 ${count} 个${scope}环境吗？\n\n仅从当前产品的 env_info 表移除环境记录，历史测试/巡检/升级记录会保留。`;
 }
 

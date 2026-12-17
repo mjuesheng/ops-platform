@@ -4,6 +4,7 @@
  * 行为对齐旧 renderEnvRoomTab：请求序号防竞态、服务端详情缓存、防抖过滤高亮。
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import { X } from 'lucide-vue-next';
 import { fetchFloorTopology, fetchFloors, fetchHardwareServer, fetchStorageTopology } from '../../api/environments';
 import {
   buildRackColumns,
@@ -359,9 +360,14 @@ onBeforeUnmount(() => {
     >
       <header class="room-dialog-head">
         <h2>设备详情</h2>
-        <form method="dialog" @submit.prevent="closeDialog">
-          <button type="submit" class="room-dialog-close" @click.prevent="closeDialog">关闭</button>
-        </form>
+        <button
+          type="button"
+          class="room-dialog-close"
+          aria-label="关闭"
+          @click="closeDialog"
+        >
+          <X :size="16" aria-hidden="true" />
+        </button>
       </header>
       <div id="room-detail-panel" class="room-detail-panel">
         <div v-if="detailKind === 'loading'" class="hardware-loading">加载硬件详情...</div>
@@ -466,6 +472,34 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: var(--room-panel-gap, 12px);
+}
+.room-dialog-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius, 6px);
+  background: transparent;
+  color: var(--t2);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+.room-dialog-close:hover {
+  background: var(--hover-bg);
+  color: var(--t1);
+}
+.room-dialog-close:active {
+  background: var(--env-press-bg);
+  color: var(--t1);
+  transform: translateY(1px);
+}
+.room-dialog-close:focus-visible {
+  outline: 2px solid var(--c);
+  outline-offset: 1px;
 }
 .hardware-detail-panel[hidden] {
   display: none;

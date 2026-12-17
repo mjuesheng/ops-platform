@@ -243,7 +243,10 @@ describe('RoomTab', () => {
     expect(dialogEl().hasAttribute('open')).toBe(true);
     const head = dialogEl().querySelector('.room-dialog-head');
     expect(head?.textContent || '').toContain('设备详情');
-    expect(head?.textContent || '').toContain('关闭');
+    const closeButton = dialogEl().querySelector('.room-dialog-close');
+    expect(closeButton?.getAttribute('aria-label')).toBe('关闭');
+    expect(closeButton?.querySelector('svg')).not.toBeNull();
+    expect((closeButton?.textContent || '').trim()).toBe('');
 
     const panel = dialogEl().querySelector('.hardware-detail-panel');
     expect(panel).not.toBeNull();
@@ -298,7 +301,8 @@ describe('RoomTab', () => {
     expect(dialogEl().hasAttribute('open')).toBe(true);
 
     const closeButton = dialogEl().querySelector('.room-dialog-close') as HTMLButtonElement;
-    expect(closeButton.textContent || '').toContain('关闭');
+    expect(closeButton.getAttribute('aria-label')).toBe('关闭');
+    expect(closeButton.querySelector('svg')).not.toBeNull();
     closeButton.click();
     await flushPromises();
     expect(dialogEl().hasAttribute('open')).toBe(false);

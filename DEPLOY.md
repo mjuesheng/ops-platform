@@ -1,5 +1,7 @@
 # Ops Platform 部署指南
 
+> 本文档为部署与故障排查步骤参考；开发规范、验收规则、变更边界与运维约定以仓库根 [`AGENTS.md`](AGENTS.md) 为唯一事实来源。
+
 本文档供 AI Agent 在指定环境上部署 dfx-ops-console 运维平台。
 
 ---

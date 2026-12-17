@@ -15,9 +15,10 @@
     "test:ratchet:record": "node scripts/check_test_baseline.js --record",
     "test:assets": "node scripts/check_console_assets.js",
     "test:versions": "node scripts/stamp_asset_versions.js --check",
+    "test:ui-kit": "node scripts/check_ui_kit.js",
     "test:e2e": "playwright test",
     "check:webui": "bash scripts/check_webui_anchors.sh",
-    "check:stage0": "npm run test:versions && npm run test:assets && npm run test:ratchet"
+    "check:stage0": "npm run test:versions && npm run test:assets && npm run test:ratchet && npm run test:ui-kit"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.0.0",

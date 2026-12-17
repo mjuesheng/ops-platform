@@ -269,7 +269,7 @@ npx playwright test tests/e2e/platform-product-shell.spec.js  # 单个文件
 ### 强制测试与验收规范（强制，优先级高于本节其它约定）
 
 1. **每个功能改造/缺陷修复/重构都必须生成对应的测试用例**：按功能逐一新增或更新测试用例（单元/组件/API/e2e，按改动面选择），覆盖该功能的正常路径、异常路径、边界条件与回归测试点；没有对应测试用例不得交付。禁止空壳断言（`expect(true)`、只断言不报错）、禁止删除或削弱已有断言来让测试变绿。
-2. **测试必须使用子 agent 执行并验收，覆盖所有测试点**：由独立子 agent 执行测试（实现者不得自证），逐条核对需求的所有测试点，跑全量回归；对关键改动做反驳式/破坏性验证（例如改坏实现确认测试会红，恢复后核对哈希）；输出结构化验收记录（通过/不通过、验证命令与输出、发现的问题）。子 agent 验收不通过不得交付。
+2. **验证按改动层级执行（见 `docs/standards/开发规范.md` 第十二章）**：L0 样式/文案微调只做对应单测 + 1 条针对性 e2e + 浅色/暗色各 1 张截图核对；L1 单模块逻辑修复做该模块测试 + 受影响 e2e 单文件 + `npm run test:ui-kit`；L2 跨模块/核心/大范围重构才做全量回归（vitest + jest + `check:stage0` + 全量 e2e）并由独立子 agent 验收（实现者不得自证）：覆盖全部测试点、逐条核对需求、对关键改动做反驳式/破坏性验证（例如改坏实现确认测试会红，恢复后核对哈希）、输出结构化验收记录（通过/不通过、验证命令与输出、发现的问题），验收不通过不得交付。
 3. **UI 测试必须使用本地工具验收**：UI 相关改动必须在本地用真实浏览器/本地 Playwright（本机 Chrome）或本地浏览器工具实际打开页面，检查页面渲染、按钮/筛选/排序/分页/弹窗等交互、排版与 console 报错，并保留截图或 DOM 证据；不得只跑单测/只看代码，也不得以“远端测试机没有 Chromium”为由跳过。本地运行方法见工作区 `_ops-refactor/_work/ops-platform-v2-local/README-local-e2e.md`（该本地副本的 `base-path.js` 仅本地把 `BASE` 置空用于 fixture，严禁回传测试环境）。
 
 ### 提交前检查流程
@@ -278,10 +278,10 @@ npx playwright test tests/e2e/platform-product-shell.spec.js  # 单个文件
 修改代码
   → 自行审查：node --check 检查语法 + bash scripts/review_hook.sh 扫描问题
   → 新增/更新对应功能测试用例（覆盖正常/异常/边界/回归测试点）
-  → 独立子 agent 执行测试并覆盖所有测试点（不得自证，保留验收记录）
+  → 按改动层级验证（docs/standards/开发规范.md 第十二章）：L0 单测 + 1 条针对性 e2e + 浅/暗各 1 张截图；L1 模块测试 + 受影响 e2e + npm run test:ui-kit；L2 全量回归 + 独立子 agent 验收
   → UI 改动：本地浏览器/本地 Playwright 真实页面验收（截图/DOM/console）
-  → 运行 npm test 验证测试通过
-  → 运行 bash docs/api/check_apis.sh 自检（覆盖率不足补充测试）
+  → 运行 npm test 验证测试通过（L0/L1 可只跑该模块测试）
+  → 运行 bash docs/api/check_apis.sh 自检（改了后端/接口时必跑）
   → 改了 Web_UI/app.html 或前端产物：bash scripts/check_webui_anchors.sh（必须，见下）
   → git commit（自动触发 review_hook.sh 扫描变更文件）
   → 同步 docs/api/ 模块文档
@@ -391,6 +391,7 @@ grep ERROR /var/log/dfx-ops-console/dfx-ops-console.log | tail -20
 
 - 所有重构必须符合最佳实践：行为等价、组件与架构复用、现代写法、清晰分层、契约兼容、范围受控、验证完备、代码整洁。
 - 强制项：测试与验收、Vue 3 最佳实践、构建产物护栏、变更边界与备份。
+- 验证按改动层级执行（第十二章）：L0/L1 不过度加码，L2 才全量回归 + 独立子 agent 验收；流程提效不降低测试与断言质量要求。
 - 提交信息：`type(scope): 中文描述`；迁移文件：`YYYYMMDD_HHMMSS_<简述>.sql`。
 - 前端类型检查：`vue-tsc --noEmit`；提交前检查：`scripts/review_hook.sh`。
 - 口径冲突以 `docs/standards/开发规范.md` 为准。

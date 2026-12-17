@@ -200,9 +200,12 @@ async function copyJson() {
       helper.style.position = 'fixed';
       helper.style.opacity = '0';
       document.body.appendChild(helper);
-      helper.select();
-      ok = document.execCommand('copy');
-      document.body.removeChild(helper);
+      try {
+        helper.select();
+        ok = document.execCommand('copy');
+      } finally {
+        document.body.removeChild(helper);
+      }
     } catch {
       ok = false;
     }

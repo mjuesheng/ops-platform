@@ -1950,34 +1950,43 @@ function deactivate(): void {
 
 // ---------------------------------------------------------------- 全局桥接
 
+function monitorProcesses(clusterIp: string, isEdit = false): void {
+  window.ConsoleRouter?.go('monitor-processes', {
+    clusterIp,
+    isEnable: String(!isEdit),
+  });
+}
+
+function nicModel(nic: Record<string, unknown> | null | undefined): string {
+  return nicModelLabel(nic);
+}
+
+function showUpgrade(ip: string): void {
+  openUpgrade(ip);
+}
+
 function registerGlobals(): void {
   window.initEnvironmentsPage = activate;
   window.destroyEnvironmentsPage = deactivate;
   window.loadEnvData = reload;
-  window.refreshEnvironmentsPage = () => {
-    void reload();
-  };
-  window.goMonitorProcesses = (clusterIp: string, isEdit = false) => {
-    window.ConsoleRouter?.go('monitor-processes', {
-      clusterIp,
-      isEnable: String(!isEdit),
-    });
-  };
-  window.nicModelLabel = (nic: Record<string, unknown> | null | undefined) =>
-    nicModelLabel(nic);
-  window.showUpgradeModal = (ip: string) => openUpgrade(ip);
+  window.refreshEnvironmentsPage = refreshPage;
+  window.goMonitorProcesses = monitorProcesses;
+  window.nicModelLabel = nicModel;
+  window.showUpgradeModal = showUpgrade;
 }
 
 function unregisterGlobals(): void {
   if (window.loadEnvData === reload) window.loadEnvData = undefined;
   if (window.initEnvironmentsPage === activate) window.initEnvironmentsPage = undefined;
   if (window.destroyEnvironmentsPage === deactivate) window.destroyEnvironmentsPage = undefined;
-  window.refreshEnvironmentsPage = undefined;
-  window.goMonitorProcesses = undefined;
-  window.nicModelLabel = undefined;
-  window.showUpgradeModal = () => {
-    /* 环境页已卸载，暂不支持升级弹窗 */
-  };
+  if (window.refreshEnvironmentsPage === refreshPage) window.refreshEnvironmentsPage = undefined;
+  if (window.goMonitorProcesses === monitorProcesses) window.goMonitorProcesses = undefined;
+  if (window.nicModelLabel === nicModel) window.nicModelLabel = undefined;
+  if (window.showUpgradeModal === showUpgrade) {
+    window.showUpgradeModal = () => {
+      /* 环境页已卸载，暂不支持升级弹窗 */
+    };
+  }
 }
 
 onMounted(() => {

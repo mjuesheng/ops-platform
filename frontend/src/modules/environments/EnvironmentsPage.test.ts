@@ -317,6 +317,12 @@ describe('EnvironmentsPage', () => {
     expect(rows[0]).toContain('空闲');
     expect(rows[1]).toContain('192.0.2.32');
     expect(rows[1]).toContain('使用中');
+    const badges = wrapper
+      .findAll('#env-data-view-container tbody tr.env-row')
+      .map((row) => row.find('.st'));
+    expect(badges.map((badge) => badge.text())).toEqual(['空闲', '使用中']);
+    expect(badges[0].classes()).toEqual(expect.arrayContaining(['st', 'idle']));
+    expect(badges[1].classes()).toEqual(expect.arrayContaining(['st', 'running']));
 
     const summary = wrapper.findAll('#env-summary .summary-item');
     expect(summary.map((item) => item.text())).toEqual([
@@ -334,6 +340,24 @@ describe('EnvironmentsPage', () => {
     expect(wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].attributes('tabindex')).toBe('0');
     expect(wrapper.find('.env-list-name').classes()).toContain('env-list-name');
     expect(window.detailAllData?.envs).toEqual(ENVS);
+  });
+
+  it('状态列按环境状态渲染对应徽标样式（使用中/空闲/异常）', async () => {
+    fetchEnvListMock.mockReset().mockResolvedValue([
+      makeEnv(),
+      makeEnv({ cluster_ip: '192.0.2.32', env_key: 'cluster-192.0.2.32', status: '使用中' }),
+      makeEnv({ cluster_ip: '192.0.2.33', env_key: 'cluster-192.0.2.33', status: '异常' }),
+    ]);
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const badges = wrapper
+      .findAll('#env-data-view-container tbody tr.env-row')
+      .map((row) => row.find('.st'));
+    expect(badges.map((badge) => badge.text())).toEqual(['空闲', '使用中', '异常']);
+    expect(badges[0].classes()).toEqual(expect.arrayContaining(['st', 'idle']));
+    expect(badges[1].classes()).toEqual(expect.arrayContaining(['st', 'running']));
+    expect(badges[2].classes()).toEqual(expect.arrayContaining(['st', 'error']));
   });
 
   it('搜索与类型/架构筛选过滤列表并同步汇总', async () => {

@@ -1,4 +1,4 @@
-﻿# 环境管理页完整迁移为 Vue 模块（2026-12-17 14:45）
+# 环境管理页完整迁移为 Vue 模块（2026-12-17 14:45）
 
 - 时间：2026-12-17 12:40–14:45
 - 范围：新增 `frontend/src/api/environments.ts`、`frontend/src/modules/environments/**`（页面、tab、抽屉、弹窗、模型、单测）；修改 `Web_UI/app.html`（环境页块换成 `<dfx-environments-page>`、移除 `pages/environments.js` 引用与 ACG 弹窗标记、移除页内旧抽屉/汇总/批量条标记、更新 console 资产版本号）、`frontend/src/components/LegacyWidgets.vue`（注册 `dfx-environments-page`）、`frontend/src/legacy.d.ts`（环境页 window 桥接声明）、`Web_UI/pages/detail-actions.js`（挂出 `window.detailAllData`）、`Web_UI/console-assets/console.{js,css}` 与 `Web_UI/console-assets.manifest.json`（重建产物）；删除 `Web_UI/pages/environments.js`、`tests/hardware-nic-display.node.cjs`；更新 `tests/api/detail_actions.test.js`、`tests/e2e/{data-view,env-import-specific,platform-product-shell}.spec.js`
@@ -21,7 +21,15 @@
 ## 验证
 
 - 本地：`vue-tsc` 0；`vitest` **52 文件 / 719 通过**；`npm run test:node` **45/45**；`jest tests/api/detail_actions.test.js` **21/21**；e2e `data-view`+`env-import-specific`+`platform-product-shell` **13 passed**，其余标准 5 spec **7 passed**；`npm run test:versions`、`test:assets`、`check_webui_anchors.sh` 通过；本地真实 Chrome 截图（1440×900 与 390×844，列表/菜单/抽屉/资源池/存储/硬件配件/机房/设备弹窗/ACG/ACG 弹窗）console 无报错。
-- 远端：见部署后验证记录（check_ui_kit、check:stage0、anchors、check_apis、服务重启与页面验证）。
+- 远端（10.84.48.204 `/root/workspace/ops-platform-v2`）：`test:versions` 通过、`test:assets` 通过、`check:stage0` 通过（`test:ratchet` jest **138 套件 / 2934 用例全部通过**）、`check_ui_kit` 39 文件 0 违规、`check_webui_anchors.sh --quiet` 0、`docs/api/check_apis.sh` 完成、`test:node` 45/45、`vue-tsc` 0、`vitest` 52 文件/719 通过；`systemctl restart ops-platform-v2-test.service` 后服务 active（端口 18091），`/test/` 页面 200 且含 `<dfx-environments-page>`、新版本 console 资产、无 `pages/environments.js`。
+- 提交/推送：`ff4afaf feat(environments): 环境管理页完整迁移为 Vue 模块并接入组件库`（48 files，+19149/−6535），已推送 `origin/master`。
+- 独立子 agent 验收（只读远端 + 本地破坏性变异）：确认远端提交/文件/锚点/门禁、sha 核对（12/13 一致，`app.html` 仅第 8 行 `base-path.js?v=` 因本地 `base-path.js` 有意不同而不同）、变异 B（抽屉 `aria-label`）与变异 C（同步结果文案）均被单测捕获；指出测试缺口——状态徽标类映射 `envStatusClass` 无断言（medium）、`unregisterGlobals` 对 3 个桥接无条件清空（low）、`ResourceDetailModal` 降级复制 textarea 未 `finally` 清理（nit）。
+
+## 验收后修复（并入本次 changelog）
+
+- `EnvironmentsPage.test.ts`：补状态徽标样式断言（`.st.idle`/`.st.running`/`.st.error` 对应 空闲/使用中/异常），新增用例「状态列按环境状态渲染对应徽标样式（使用中/空闲/异常）」；变异 `envStatusClass('使用中')` → `idle` 已可被 2 个用例捕获（验证后还原，sha 一致）。
+- `EnvironmentsPage.vue`：`registerGlobals/unregisterGlobals` 改为具名包装函数 + 身份判断，避免多实例/重挂时旧实例卸载误清 `refreshEnvironmentsPage/goMonitorProcesses/nicModelLabel/showUpgradeModal`。
+- `ResourceDetailModal.vue`：`copyJson` 降级复制把 `select/execCommand/removeChild` 包进 `try/finally`，异常时不会残留隐藏 textarea。
 
 ## 回滚
 

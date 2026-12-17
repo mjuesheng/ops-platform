@@ -416,7 +416,11 @@ describe('EnvDrawer ACG 环境', () => {
     const wrapper = mountDrawer(acgEnv);
     await flushPromises();
 
-    await wrapper.find('[aria-label="关闭"]').trigger('click');
+    const closeBtn = wrapper.find('button.env-drawer-close[aria-label="关闭"]');
+    expect(closeBtn.exists()).toBe(true);
+    expect(closeBtn.attributes('type')).toBe('button');
+    expect(closeBtn.find('svg').exists()).toBe(true);
+    await closeBtn.trigger('click');
     expect(wrapper.emitted('close')).toHaveLength(1);
 
     await wrapper.find('#env-detail-drawer').trigger('cancel');

@@ -2605,4 +2605,22 @@ onBeforeUnmount(() => {
   line-height: 1.6;
   white-space: pre-wrap;
 }
+
+/* naive-ui 暗色主题默认把输入控件边框设为透明（1px solid #0000），
+   与 --surface-solid 同底色时输入框不可见；环境页与弹窗内统一恢复可见边框。 */
+#page-environments :is(.n-input, .n-base-selection),
+.env-dialog :is(.n-input, .n-base-selection) {
+  --n-border: 1px solid var(--input-border) !important;
+  --n-border-hover: 1px solid var(--input-border-hover) !important;
+  --n-border-focus: 1px solid var(--primary) !important;
+  --n-border-active: 1px solid var(--primary) !important;
+  --n-border-disabled: 1px solid var(--input-border) !important;
+}
+
+:root:not([data-theme='light']) #page-environments :is(.n-input, .n-base-selection),
+:root:not([data-theme='light']) .env-dialog :is(.n-input, .n-base-selection) {
+  --n-color: var(--surface-2) !important;
+  --n-color-hover: var(--surface-2) !important;
+  --n-color-focus: var(--surface-2) !important;
+}
 </style>

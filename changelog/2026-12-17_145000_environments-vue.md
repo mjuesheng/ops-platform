@@ -52,3 +52,26 @@
 - 文案修正：`environmentsModel.ts` 的 `batchRemoveConfirmText` 产品前缀缺空格（旧实现遗留），改为「确认批量删除选中的 2 个 HCI 环境吗？」，测试断言同步更新。
 - 验证：本地 `vue-tsc` 0、`EnvironmentsPage.test.ts` 28 通过、重建后 `console.js` sha `f6d09262b3`；远端 `vitest` 52 文件 / **728 通过**、`check:stage0` 通过（`test:ratchet` jest 2934/2934，`test:ui-kit` 扫描 4 文件 0 违规）、`check_webui_anchors.sh --quiet` 0、`test:node` 45/45、`vue-tsc` 0；`systemctl restart ops-platform-v2-test.service` 后 active（MainPID 1458081），`/test/app.html` 200 且引用 `console.js?v=f6d09262b3`。
 - 备份：`/root/backups/env-style-20261217_1648/`（`MANIFEST.sha256` 含被替换的 `environmentsModel.ts`、`EnvironmentsPage.test.ts`、`console-assets/console.js`、`console-assets.manifest.json`、`Web_UI/app.html`）；`console.css` 本次未变化。回滚：按备份路径还原上述文件后重启 `ops-platform-v2-test.service`。
+## 主题打磨与暗色适配（2026-12-17 18:20，同日并入）
+
+用户反馈（m05306）：「SSH接入的弹出框，样式重新优化，暗色下输入框看不到边框，也没有对齐。检视下所有的改动，浅色和暗色主体是否都正常」
+
+### 改动
+
+1. **ACG 接入/编辑弹窗重设计**（`AcgOnboardModal.vue`）：表单从旧的两列扁平布局改为三节分组（连接信息 / XASSOS 平台 / 环境信息），每节「标题 + 网格」结构；网格列数 3 列（≤760px 2 列、≤520px 1 列）；必填星号与标签固定宽度对齐；弹窗宽度 `min(720px, calc(100vw - 32px))`；所有新增样式走 `var(--...)` 令牌。
+2. **暗色输入框边框不可见**：naive-ui 暗色主题下 `.n-input` / `.n-base-selection` 的默认边框为透明（`1px solid #0000`），与 `--surface-solid` 同底色时看不到。在 `EnvironmentsPage.vue` 末尾新增非 scoped `<style>` 块，仅在 `#page-environments` 与 `.env-dialog` 作用域内覆盖 naive-ui 变量：
+   - `--n-border: 1px solid var(--input-border)`、`--n-border-hover: 1px solid var(--input-border-hover)`、`--n-border-focus/--n-border-active: 1px solid var(--primary)`、`--n-border-disabled: 1px solid var(--input-border)`；亮色/暗色各自从 `--input-border*` 令牌取色，切换主题即时生效；
+   - `:root:not([data-theme='light'])` 下把控件底色设为 `var(--surface-2)`，使暗色输入框与弹窗/页面背景有可分辨层次。
+3. **抽屉关闭按钮**（`EnvDrawer.vue`）：原 `NButton quaternary circle size="small"` 内图标被压成 4px 宽（暗/浅色下几乎不可见、难以点击）。改为原生 `<button type="button" class="env-drawer-close" aria-label="关闭"><X :size="16" /></button>`，28×28 居中、hover/focus 走令牌样式。
+4. **4 组合全量截图检查**（暗/浅 × HCI/ACG，本地真实 Chrome 51 张 + DOM 探针）：列表、行菜单、批量条与确认弹窗、抽屉、存储、硬件配件、机房/设备弹窗、资源池（列表/关联/更新/详情/注册）、GC（选择/进度）、日志服务器、升级弹窗、同步信息结果均正常；ACG 状态列红色徽标与旧实现一致（保留 parity）。
+5. **测试**：`EnvDrawer.test.ts` 关闭按钮用例补充断言原生 button + `env-drawer-close` 类 + 内含 svg；`AcgOnboardModal.test.ts` 默认表单用例补充断言三节标题依次为 连接信息 / XASSOS 平台 / 环境信息 且每节含 `.acg-grid`。
+
+### 验证（远端 10.84.48.204 `/root/workspace/ops-platform-v2`，2026-12-17 18:18–18:20）
+
+- `frontend/npx vue-tsc --noEmit` exit 0；`frontend/npx vitest run --testTimeout=30000` 52 文件 / **728 通过**。
+- `npm run check:stage0`：`test:versions` 一致（36 个资源引用）、`test:assets` ok、`test:ratchet` jest **2934/2934 通过（138 套件）**、`test:ui-kit` 扫描 7 个改动文件 0 违规。
+- `bash scripts/check_webui_anchors.sh --quiet` exit 0；`bash docs/api/check_apis.sh` 自检通过；`npm run test:node` 45 pass / 0 fail。
+- 本地 e2e（Chrome）：`data-view.spec.js` + `env-import-specific.spec.js` + `platform-product-shell.spec.js` 13 passed。
+- 产物：`Web_UI/console-assets/console.js` sha `8c523a4d98`、`console.css` sha `696aa6c709`；`Web_UI/app.html` 引用 `console.js?v=8c523a4d98`、`console.css?v=696aa6c709`、`base-path.js?v=a60e31d94b`。
+- 服务：`systemctl restart ops-platform-v2-test.service` → active，MainPID 1681276；`/test/app.html` HTTP 200 且引用上述新版本。
+- 备份：`/root/backups/env-theme-20261217_1812/`（`MANIFEST.sha256` 11 行，含被替换的 `AcgOnboardModal.vue`、`EnvironmentsPage.vue`、`EnvDrawer.vue`、`EnvDrawer.test.ts`、`AcgOnboardModal.test.ts`、`Web_UI/app.html`、`console-assets/console.{js,css}`、`console-assets.manifest.json`、`changelog/2026-12-17_145000_environments-vue.md`）。回滚：按备份还原上述文件后执行前端构建并重启服务。

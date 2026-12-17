@@ -103,6 +103,13 @@ describe('AcgOnboardModal create 模式', () => {
 
     expect(wrapper.find('.env-dialog-title').text()).toBe('SSH 接入 ACG 环境');
     expect(wrapper.find('.acg-subtitle').text()).toBe('通过 SSH 采集环境信息，接入后自动探活。');
+    const sections = wrapper.findAll('.acg-section');
+    expect(sections.map((item) => item.find('.acg-section-title').text())).toEqual([
+      '连接信息',
+      'XASSOS 平台',
+      '环境信息',
+    ]);
+    for (const section of sections) expect(section.find('.acg-grid').exists()).toBe(true);
     expect(wrapper.find('#acg-onboard-hint').text()).toBe(
       '接入后将校验 SSH 凭据并采集架构、版本与节点信息。',
     );

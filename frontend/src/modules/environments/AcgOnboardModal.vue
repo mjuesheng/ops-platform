@@ -251,148 +251,163 @@ onBeforeUnmount(() => {
   >
     <p class="acg-subtitle">{{ subtitle }}</p>
     <form id="acg-onboard-form" class="acg-form" @submit.prevent="submit">
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-cluster-ip">
-          集群 IP <span class="acg-required">*</span>
-        </label>
-        <NInput
-          v-model:value="form.cluster_ip"
-          :readonly="isEdit"
-          placeholder="例如 10.84.48.100"
-          :input-props="{ id: 'acg-cluster-ip', 'aria-label': '集群 IP', autocomplete: 'off' }"
-        />
-      </div>
+      <section class="acg-section">
+        <h3 class="acg-section-title">连接信息</h3>
+        <div class="acg-grid">
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-cluster-ip">
+              集群 IP <span class="acg-required" aria-hidden="true">*</span>
+            </label>
+            <NInput
+              v-model:value="form.cluster_ip"
+              :readonly="isEdit"
+              placeholder="例如 10.84.48.100"
+              :input-props="{ id: 'acg-cluster-ip', 'aria-label': '集群 IP', autocomplete: 'off' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-env-key">环境标识</label>
-        <NInput
-          v-model:value="form.env_key"
-          :readonly="isEdit"
-          placeholder="留空自动生成，如 acg-10-84-48-100"
-          :input-props="{ id: 'acg-env-key', 'aria-label': '环境标识', autocomplete: 'off' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-env-key">环境标识</label>
+            <NInput
+              v-model:value="form.env_key"
+              :readonly="isEdit"
+              placeholder="留空自动生成，如 acg-10-84-48-100"
+              :input-props="{ id: 'acg-env-key', 'aria-label': '环境标识', autocomplete: 'off' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-env-type">环境类型</label>
-        <NSelect
-          v-model:value="form.env_type"
-          :options="ENV_TYPE_OPTIONS"
-          :disabled="isEdit"
-          :input-props="{ id: 'acg-env-type', 'aria-label': '环境类型' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-env-type">环境类型</label>
+            <NSelect
+              v-model:value="form.env_type"
+              :options="ENV_TYPE_OPTIONS"
+              :disabled="isEdit"
+              :input-props="{ id: 'acg-env-type', 'aria-label': '环境类型' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-ssh-port">SSH 端口</label>
-        <NInputNumber
-          v-model:value="form.ssh_port"
-          :min="1"
-          :max="65535"
-          :input-props="{ id: 'acg-ssh-port', 'aria-label': 'SSH 端口' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-ssh-port">SSH 端口</label>
+            <NInputNumber
+              v-model:value="form.ssh_port"
+              :min="1"
+              :max="65535"
+              :input-props="{ id: 'acg-ssh-port', 'aria-label': 'SSH 端口' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-ssh-user">SSH 用户</label>
-        <NInput
-          v-model:value="form.ssh_user"
-          placeholder="root"
-          :input-props="{ id: 'acg-ssh-user', 'aria-label': 'SSH 用户', autocomplete: 'off' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-ssh-user">SSH 用户</label>
+            <NInput
+              v-model:value="form.ssh_user"
+              placeholder="root"
+              :input-props="{ id: 'acg-ssh-user', 'aria-label': 'SSH 用户', autocomplete: 'off' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-collect-password">
-          SSH 密码 <span class="acg-required">*</span>
-        </label>
-        <NInput
-          v-model:value="form.collect_password"
-          :placeholder="passwordPlaceholder"
-          :input-props="{ id: 'acg-collect-password', 'aria-label': 'SSH 密码', autocomplete: 'off' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-collect-password">
+              SSH 密码 <span class="acg-required" aria-hidden="true">*</span>
+            </label>
+            <NInput
+              v-model:value="form.collect_password"
+              :placeholder="passwordPlaceholder"
+              :input-props="{ id: 'acg-collect-password', 'aria-label': 'SSH 密码', autocomplete: 'off' }"
+            />
+          </div>
+        </div>
+      </section>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-username">XASSOS 账号</label>
-        <NInput
-          v-model:value="form.acg_username"
-          placeholder="admin"
-          :input-props="{ id: 'acg-username', 'aria-label': 'XASSOS 账号', autocomplete: 'off' }"
-        />
-      </div>
+      <section class="acg-section">
+        <h3 class="acg-section-title">XASSOS 平台</h3>
+        <div class="acg-grid">
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-username">XASSOS 账号</label>
+            <NInput
+              v-model:value="form.acg_username"
+              placeholder="admin"
+              :input-props="{ id: 'acg-username', 'aria-label': 'XASSOS 账号', autocomplete: 'off' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-password">
-          XASSOS 密码 <span class="acg-required">*</span>
-        </label>
-        <NInput
-          v-model:value="form.acg_password"
-          :placeholder="passwordPlaceholder"
-          :input-props="{ id: 'acg-password', 'aria-label': 'XASSOS 密码', autocomplete: 'off' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-password">
+              XASSOS 密码 <span class="acg-required" aria-hidden="true">*</span>
+            </label>
+            <NInput
+              v-model:value="form.acg_password"
+              :placeholder="passwordPlaceholder"
+              :input-props="{ id: 'acg-password', 'aria-label': 'XASSOS 密码', autocomplete: 'off' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-front-password">前端密码</label>
-        <NInput
-          v-model:value="form.front_password"
-          placeholder="默认 Admin@123"
-          :input-props="{ id: 'acg-front-password', 'aria-label': '前端密码', autocomplete: 'off' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-front-password">前端密码</label>
+            <NInput
+              v-model:value="form.front_password"
+              placeholder="默认 Admin@123"
+              :input-props="{ id: 'acg-front-password', 'aria-label': '前端密码', autocomplete: 'off' }"
+            />
+          </div>
+        </div>
+      </section>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-product-version">产品版本</label>
-        <NInput
-          v-model:value="form.product_version"
-          placeholder="留空由探活自动读取"
-          :input-props="{ id: 'acg-product-version', 'aria-label': '产品版本', autocomplete: 'off' }"
-        />
-      </div>
+      <section class="acg-section">
+        <h3 class="acg-section-title">环境信息</h3>
+        <div class="acg-grid">
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-env-category">类型</label>
+            <NSelect
+              v-model:value="form.env_category"
+              :options="ENV_CATEGORY_OPTIONS"
+              placeholder="不设置"
+              :input-props="{ id: 'acg-env-category', 'aria-label': '类型' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-env-category">类型</label>
-        <NSelect
-          v-model:value="form.env_category"
-          :options="ENV_CATEGORY_OPTIONS"
-          placeholder="不设置"
-          :input-props="{ id: 'acg-env-category', 'aria-label': '类型' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-env-usage">用途</label>
+            <NInput
+              v-model:value="form.env_usage"
+              placeholder="例如 稳定性测试"
+              :input-props="{ id: 'acg-env-usage', 'aria-label': '用途', autocomplete: 'off' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-env-usage">用途</label>
-        <NInput
-          v-model:value="form.env_usage"
-          placeholder="例如 稳定性测试"
-          :input-props="{ id: 'acg-env-usage', 'aria-label': '用途', autocomplete: 'off' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-env-user">使用人</label>
+            <NInput
+              v-model:value="form.env_user"
+              :input-props="{ id: 'acg-env-user', 'aria-label': '使用人', autocomplete: 'off' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-env-user">使用人</label>
-        <NInput
-          v-model:value="form.env_user"
-          :input-props="{ id: 'acg-env-user', 'aria-label': '使用人', autocomplete: 'off' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-maintainer">维护人</label>
+            <NInput
+              v-model:value="form.maintainer"
+              :input-props="{ id: 'acg-maintainer', 'aria-label': '维护人', autocomplete: 'off' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-maintainer">维护人</label>
-        <NInput
-          v-model:value="form.maintainer"
-          :input-props="{ id: 'acg-maintainer', 'aria-label': '维护人', autocomplete: 'off' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-log-server-ip">日志服务器 IP</label>
+            <NInput
+              v-model:value="form.log_server_ip"
+              :input-props="{ id: 'acg-log-server-ip', 'aria-label': '日志服务器 IP', autocomplete: 'off' }"
+            />
+          </div>
 
-      <div class="acg-field">
-        <label class="acg-field-label" for="acg-log-server-ip">日志服务器 IP</label>
-        <NInput
-          v-model:value="form.log_server_ip"
-          :input-props="{ id: 'acg-log-server-ip', 'aria-label': '日志服务器 IP', autocomplete: 'off' }"
-        />
-      </div>
+          <div class="acg-field">
+            <label class="acg-field-label" for="acg-product-version">产品版本</label>
+            <NInput
+              v-model:value="form.product_version"
+              placeholder="留空由探活自动读取"
+              :input-props="{ id: 'acg-product-version', 'aria-label': '产品版本', autocomplete: 'off' }"
+            />
+          </div>
+        </div>
+      </section>
     </form>
 
     <div
@@ -421,28 +436,56 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .acg-subtitle {
-  margin: 0 0 12px;
+  margin: 0 0 14px;
   color: var(--t2);
-  font-size: var(--env-caption-font, 12px);
+  font-size: var(--env-body-font, 13px);
+  line-height: 1.5;
 }
 .acg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.acg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.acg-section + .acg-section {
+  padding-top: 14px;
+  border-top: 1px solid var(--row-border, var(--bd));
+}
+.acg-section-title {
+  margin: 0;
+  color: var(--t1);
+  font-size: var(--env-caption-font, 12px);
+  font-weight: var(--fw-semibold, 600);
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+}
+.acg-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px 16px;
 }
 .acg-field {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
-  color: var(--t2);
-  font-size: var(--env-caption-font, 12px);
 }
 .acg-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   color: var(--t2);
   font-size: var(--env-caption-font, 12px);
+  line-height: 1.4;
 }
 .acg-required {
   color: var(--r);
+  font-weight: var(--fw-semibold, 600);
 }
 .acg-field :deep(.n-input),
 .acg-field :deep(.n-select),
@@ -450,13 +493,15 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 .env-import-result {
-  margin-top: 12px;
+  margin-top: 14px;
   padding: 8px 12px;
   border: 1px solid var(--bd);
+  border-inline-start: 3px solid var(--bd);
   border-radius: var(--radius-sm, 6px);
   background: var(--surface-2);
   color: var(--t2);
   font-size: var(--env-body-font, 13px);
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .env-import-result:empty {
@@ -464,12 +509,21 @@ onBeforeUnmount(() => {
 }
 .env-import-result[data-state='error'] {
   color: var(--r);
+  border-color: color-mix(in srgb, var(--r) 40%, var(--bd));
+  border-inline-start-color: var(--r);
+  background: color-mix(in srgb, var(--r) 10%, var(--surface-2));
 }
 .env-import-result[data-state='success'] {
   color: var(--g);
+  border-color: color-mix(in srgb, var(--g) 40%, var(--bd));
+  border-inline-start-color: var(--g);
+  background: color-mix(in srgb, var(--g) 10%, var(--surface-2));
 }
 .env-import-result[data-state='warning'] {
   color: var(--y);
+  border-color: color-mix(in srgb, var(--y) 40%, var(--bd));
+  border-inline-start-color: var(--y);
+  background: color-mix(in srgb, var(--y) 10%, var(--surface-2));
 }
 .acg-hint {
   margin-inline-end: auto;
@@ -477,12 +531,12 @@ onBeforeUnmount(() => {
   font-size: var(--env-caption-font, 12px);
 }
 @media (max-width: 760px) {
-  .acg-form {
+  .acg-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 520px) {
-  .acg-form {
+  .acg-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

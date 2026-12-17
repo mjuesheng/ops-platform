@@ -468,9 +468,14 @@ onBeforeUnmount(() => {
           <p id="env-drawer-address">{{ identity.address }}</p>
         </div>
       </div>
-      <NButton quaternary circle size="small" aria-label="关闭" @click="requestClose">
+      <button
+        type="button"
+        class="env-drawer-close"
+        aria-label="关闭"
+        @click="requestClose"
+      >
         <X :size="16" aria-hidden="true" />
-      </NButton>
+      </button>
     </header>
 
     <div class="env-drawer-body">
@@ -632,6 +637,28 @@ onBeforeUnmount(() => {
 }
 .env-drawer-identity-text {
   min-width: 0;
+}
+.env-drawer-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--platform-radius, 6px);
+  background: transparent;
+  color: var(--t2);
+  cursor: pointer;
+}
+.env-drawer-close:hover {
+  background: var(--hover-bg);
+  color: var(--t1);
+}
+.env-drawer-close:focus-visible {
+  outline: 2px solid var(--c);
+  outline-offset: 1px;
 }
 .env-drawer-icon {
   display: grid;

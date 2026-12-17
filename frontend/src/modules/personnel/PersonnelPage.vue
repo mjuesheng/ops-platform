@@ -289,4 +289,26 @@ defineExpose({ load, openOwnerDetail, openSuites });
 .owner-table-wrap {
   min-height: 0;
 }
+/* 人员表格：固定列宽（百分比由 OWNER_COLUMNS 给出）、表头与单元格居中 */
+#detail-owner-table-container :deep(.smart-table-scroll table) {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 900px;
+}
+#detail-owner-table-container :deep(.smart-table-scroll th),
+#detail-owner-table-container :deep(.smart-table-scroll td) {
+  padding-left: 8px;
+  padding-right: 8px;
+  text-align: center;
+}
+#detail-owner-table-container :deep(.smart-table-scroll th .st-column-label),
+#detail-owner-table-container :deep(.smart-table-scroll th .st-sort) {
+  justify-content: center;
+}
+#detail-owner-table-container :deep(.smart-table-scroll td .action-btn) {
+  margin-right: 0;
+}
+#detail-owner-table-container :deep(.smart-table-scroll td .action-btn + .action-btn) {
+  margin-left: 8px;
+}
 </style>

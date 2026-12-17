@@ -83,15 +83,15 @@ export function calcOwnerSummary(owners: OwnerStats[]): OwnerSummary {
     };
 }
 
-/** 页面列定义（与 detail.js 的 OWNER_COLUMNS 完全一致） */
+/** 页面列定义：key、顺序、标签与原 detail.js 一致；列宽按百分比重新分配以适配平台表格并居中 */
 export const OWNER_COLUMNS = [
-    { key: 'name', label: '人员', width: '100px', sortable: true, filterable: true, filterType: 'text' as const },
-    { key: 'envCount', label: '维护环境', width: '80px', sortable: true, filterable: false, filterType: 'text' as const },
-    { key: 'suiteCount', label: '负责测试套', width: '100px', sortable: true, filterable: false, filterType: 'text' as const },
-    { key: 'runningCount', label: '执行中', width: '80px', sortable: true, filterable: false, filterType: 'text' as const },
-    { key: 'pendingIssues', label: '待处理问题', width: '100px', sortable: true, filterable: false, filterType: 'text' as const },
-    { key: 'completedRounds', label: '已完成轮次', width: '100px', sortable: true, filterable: false, filterType: 'text' as const },
-    { key: 'actions', label: '操作', width: '120px', sortable: false, filterable: false, filterType: 'text' as const },
+    { key: 'name', label: '人员', width: '18%', sortable: true, filterable: true, filterType: 'text' as const },
+    { key: 'envCount', label: '维护环境', width: '12%', sortable: true, filterable: false, filterType: 'text' as const },
+    { key: 'suiteCount', label: '负责测试套', width: '14%', sortable: true, filterable: false, filterType: 'text' as const },
+    { key: 'runningCount', label: '执行中', width: '12%', sortable: true, filterable: false, filterType: 'text' as const },
+    { key: 'pendingIssues', label: '待处理问题', width: '15%', sortable: true, filterable: false, filterType: 'text' as const },
+    { key: 'completedRounds', label: '已完成轮次', width: '14%', sortable: true, filterable: false, filterType: 'text' as const },
+    { key: 'actions', label: '操作', width: '15%', sortable: false, filterable: false, filterType: 'text' as const },
 ];
 
 export const OWNER_COLUMNS_DEFAULT = [

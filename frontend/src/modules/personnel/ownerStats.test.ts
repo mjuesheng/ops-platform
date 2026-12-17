@@ -183,4 +183,14 @@ describe('列定义与原页面一致', () => {
   it('默认可见列 = 全部列', () => {
     expect(OWNER_COLUMNS_DEFAULT).toEqual(OWNER_COLUMNS.map((c) => c.key));
   });
+
+  it('各列宽度为百分比且合计 100%，人员/操作列比数字列宽', () => {
+    const widths = OWNER_COLUMNS.map((c) => c.width);
+    for (const width of widths) expect(width).toMatch(/^\d+%$/);
+    expect(widths.reduce((sum, width) => sum + Number.parseInt(width, 10), 0)).toBe(100);
+    const pct = (key: string) => Number.parseInt(OWNER_COLUMNS.find((c) => c.key === key)!.width, 10);
+    expect(pct('name')).toBeGreaterThan(pct('envCount'));
+    expect(pct('actions')).toBeGreaterThan(pct('envCount'));
+    expect(pct('suiteCount')).toBeGreaterThan(pct('runningCount'));
+  });
 });

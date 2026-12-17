@@ -589,10 +589,15 @@ test('环境清单使用页面滚动，行内可进入环境升级，机架详�
     await expect(importAction).toHaveCSS('background-color','rgb(47, 109, 166)');
     await expect(importAction).toHaveCSS('color','rgb(255, 255, 255)');
     for (const name of ['知识库','专项检查','批量操作']) await expect(env.getByRole('button',{name,exact:true})).toHaveCount(0);
-    const list = env.locator('#env-data-view-container .smart-table-scroll');
+    const list = env.locator('#env-data-view-container');
     await expect(list).toBeVisible();
-    await expect(list).toHaveCSS('max-height','none');
-    await expect(list).toHaveCSS('border-top-width','0px');
+    await expect(list.locator('.n-data-table')).toBeVisible();
+    // 表格不设内层高度限制：由页面容器滚动承载整张表
+    await expect.poll(async () => env.evaluate(el => {
+        const page = el.querySelector('.env-page');
+        return Boolean(page) && page.scrollHeight > page.clientHeight + 1;
+    })).toBe(true);
+    await expect(list.locator('.n-data-table-base-table-body')).toHaveCSS('max-height', 'none');
     await env.getByRole('button',{name:'机房位置'}).click();
     const device = env.getByRole('button',{name:/192\.0\.2\.17/});
     await expect(device).toBeVisible();
@@ -615,9 +620,9 @@ test('环境清单使用页面滚动，行内可进入环境升级，机架详�
     await page.waitForTimeout(200);
     await row.getByRole('button',{name:/更多/}).click();
     // 行内「更多」菜单挂到 body，避免被吸顶/层叠上下文遮挡
-    const rowMenu = page.locator('.dropdown-menu.open');
-    await expect(rowMenu.getByText('升级',{exact:true})).toBeVisible();
-    await rowMenu.getByText('升级',{exact:true}).click();
+    const rowMenu = page.locator('.env-action-menu');
+    await expect(rowMenu.getByRole('menuitem',{name:'升级',exact:true})).toBeVisible();
+    await rowMenu.getByRole('menuitem',{name:'升级',exact:true}).click();
     await expect(page).toHaveURL(/#\/upgrades\?tab=create&env=192\.0\.2\.17$/);
     // 普通产品（HCI）环境升级页同样有统一页面标题
     const upgradeHead = page.locator('#page-upgrades .upgrade-head');
@@ -706,8 +711,8 @@ test('环境列表行在右侧抽屉展示环境和导入节点，保留行内�
 
     const more = cluster.getByRole('button',{name:/更多/});
     await more.click();
-    const rowMenu = page.locator('.dropdown-menu.open');
-    await expect(rowMenu.getByText('升级',{exact:true})).toBeVisible();
+    const rowMenu = page.locator('.env-action-menu');
+    await expect(rowMenu.getByRole('menuitem',{name:'升级',exact:true})).toBeVisible();
     await expect(rowMenu.getByText('详情',{exact:true})).toHaveCount(0);
     await expect(drawer).toBeHidden();
     await more.click();

@@ -1,0 +1,657 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { defineComponent } from 'vue';
+import EnvironmentsPage from './EnvironmentsPage.vue';
+
+vi.mock('../../api/environments', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/environments')>();
+  return {
+    ...actual,
+    fetchEnvList: vi.fn(),
+    fetchMonitorCapacity: vi.fn(),
+    fetchRunningUpgradeRecords: vi.fn(),
+    fetchLocalMatched: vi.fn(),
+    syncEnvironmentInfo: vi.fn(),
+    batchRemoveEnvironments: vi.fn(),
+    deleteEnvironment: vi.fn(),
+    disableMonitoring: vi.fn(),
+    probeAcgEnvironment: vi.fn(),
+    unlockResourcePool: vi.fn(),
+    deleteResourcePool: vi.fn(),
+  };
+});
+
+vi.mock('./StorageTab.vue', () => ({
+  default: defineComponent({ name: 'StorageTabStub', template: '<div class="stub-storage" />' }),
+}));
+vi.mock('./HardwareTab.vue', () => ({
+  default: defineComponent({ name: 'HardwareTabStub', template: '<div class="stub-hardware" />' }),
+}));
+vi.mock('./RoomTab.vue', () => ({
+  default: defineComponent({ name: 'RoomTabStub', template: '<div class="stub-room" />' }),
+}));
+vi.mock('./EnvDrawer.vue', () => ({
+  default: defineComponent({
+    name: 'EnvDrawerStub',
+    props: ['open', 'env', 'acgProduct'],
+    emits: ['close', 'edit', 'probe', 'upgrade'],
+    template: '<div class="stub-drawer" :data-open="String(open)" />',
+  }),
+}));
+vi.mock('./AcgOnboardModal.vue', () => ({
+  default: defineComponent({
+    name: 'AcgOnboardModalStub',
+    props: ['open', 'mode', 'env'],
+    emits: ['close', 'saved'],
+    template: '<div class="stub-acg" :data-open="String(open)" />',
+  }),
+}));
+vi.mock('./ResourceDetailModal.vue', () => ({
+  default: defineComponent({ name: 'DetailStub', props: ['open', 'resource'], template: '<div />' }),
+}));
+vi.mock('./UpdateResourcePoolModal.vue', () => ({
+  default: defineComponent({ name: 'UpdateStub', props: ['open', 'clusterIp'], emits: ['close', 'updated'], template: '<div />' }),
+}));
+vi.mock('./RegisterResourcePoolModal.vue', () => ({
+  default: defineComponent({ name: 'RegisterStub', props: ['open', 'ip', 'product'], emits: ['close', 'registered'], template: '<div />' }),
+}));
+vi.mock('./ResourceRelationsModal.vue', () => ({
+  default: defineComponent({ name: 'RelationsStub', props: ['open', 'resourceId'], template: '<div />' }),
+}));
+vi.mock('./UpgradeModal.vue', () => ({
+  default: defineComponent({
+    name: 'UpgradeModalStub',
+    props: ['open', 'clusterIp'],
+    emits: ['close'],
+    setup(_props, { expose }) {
+      expose({ restore: vi.fn() });
+      return {};
+    },
+    template: '<div class="stub-upgrade" :data-open="String(open)" :data-ip="clusterIp" />',
+  }),
+}));
+vi.mock('./GcModal.vue', () => ({
+  default: defineComponent({
+    name: 'GcModalStub',
+    props: ['open', 'clusterIp', 'initialProgress'],
+    emits: ['close'],
+    template: '<div class="stub-gc" :data-open="String(open)" :data-ip="clusterIp" />',
+  }),
+}));
+vi.mock('./LogServerModal.vue', () => ({
+  default: defineComponent({
+    name: 'LogServerModalStub',
+    props: ['open', 'clusterIp', 'logServerIp'],
+    emits: ['close', 'saved'],
+    template: '<div class="stub-log" :data-open="String(open)" />',
+  }),
+}));
+
+import {
+  batchRemoveEnvironments,
+  deleteEnvironment,
+  disableMonitoring,
+  fetchEnvList,
+  fetchLocalMatched,
+  fetchMonitorCapacity,
+  fetchRunningUpgradeRecords,
+  probeAcgEnvironment,
+  syncEnvironmentInfo,
+} from '../../api/environments';
+import type { EnvRecord, ResourcePoolRecord } from '../../api/environments';
+
+const fetchEnvListMock = vi.mocked(fetchEnvList);
+const fetchCapacityMock = vi.mocked(fetchMonitorCapacity);
+const fetchRunningMock = vi.mocked(fetchRunningUpgradeRecords);
+const fetchLocalMatchedMock = vi.mocked(fetchLocalMatched);
+const syncInfoMock = vi.mocked(syncEnvironmentInfo);
+const batchRemoveMock = vi.mocked(batchRemoveEnvironments);
+const deleteEnvMock = vi.mocked(deleteEnvironment);
+const probeAcgMock = vi.mocked(probeAcgEnvironment);
+
+function makeEnv(overrides: Partial<EnvRecord> = {}): EnvRecord {
+  return {
+    cluster_ip: '192.0.2.31',
+    env_key: 'cluster-192.0.2.31',
+    env_type: 'CLUSTER',
+    env_name: '环境甲',
+    product: 'hci',
+    version: '7.0.1',
+    arch: 'x86_64',
+    status: '空闲',
+    group_info: '稳定性',
+    user_info: '测试人甲',
+    purpose: '回归测试',
+    monitor_enabled: 0,
+    monitor_node_count: 0,
+    ...overrides,
+  };
+}
+
+const ENVS: EnvRecord[] = [
+  makeEnv(),
+  makeEnv({
+    cluster_ip: '192.0.2.32',
+    env_key: 'cluster-192.0.2.32',
+    env_name: '环境乙',
+    version: '7.0.2',
+    arch: 'arm64',
+    status: '使用中',
+    user_info: '测试人乙',
+    group_info: '性能',
+    monitor_node_count: 2,
+  }),
+];
+
+const POOL_ROWS: ResourcePoolRecord[] = [
+  {
+    cluster_ip: '192.0.2.50',
+    is_registered: true,
+    local_version: '7.0.1',
+    local_user: '张三',
+    product: 'hci',
+    remote_version: '7.0.1',
+    remote_status: 'using',
+  },
+];
+
+const DEFAULT_PAGE_PARAMS = {};
+
+let wrappers: VueWrapper[] = [];
+let showToast: ReturnType<typeof vi.fn>;
+let consoleRouterGo: ReturnType<typeof vi.fn>;
+let platformMonitorOpen: ReturnType<typeof vi.fn>;
+let platformUpgradeOpen: ReturnType<typeof vi.fn>;
+let confirmSpy: MockInstance<typeof window.confirm>;
+
+function clearWindowKey(key: string): void {
+  delete (window as unknown as Record<string, unknown>)[key];
+}
+
+function mountPage(position: 'body' | 'cache' = 'body'): VueWrapper {
+  document.body.innerHTML =
+    position === 'cache'
+      ? '<div id="page-cache"><div id="page-environments" class="page-container"></div></div><div id="mount-root"></div>'
+      : '<div id="page-environments" class="page-container"></div><div id="mount-root"></div>';
+  const wrapper = mount(EnvironmentsPage, {
+    attachTo: document.getElementById('mount-root') as HTMLElement,
+  });
+  wrappers.push(wrapper);
+  return wrapper;
+}
+
+function drawer(wrapper: VueWrapper) {
+  return wrapper.findComponent({ name: 'EnvDrawerStub' });
+}
+
+function upgradeModal(wrapper: VueWrapper) {
+  return wrapper.findComponent({ name: 'UpgradeModalStub' });
+}
+
+function rowTexts(wrapper: VueWrapper): string[] {
+  return wrapper.findAll('#env-data-view-container tbody tr.env-row').map((row) => row.text());
+}
+
+async function selectRowCheckbox(wrapper: VueWrapper, index: number): Promise<void> {
+  const boxes = wrapper.findAll('#env-data-view-container tbody .n-checkbox');
+  const box = boxes[index];
+  if (!box) throw new Error(`checkbox ${index} not found`);
+  await box.trigger('click');
+}
+
+async function openMoreMenu(wrapper: VueWrapper, rowIndex = 0): Promise<void> {
+  const buttons = wrapper.findAll('#env-data-view-container .env-more-button');
+  const button = buttons[rowIndex];
+  if (!button) throw new Error(`more button ${rowIndex} not found`);
+  await button.trigger('click');
+  await flushPromises();
+}
+
+async function clickMenuEntry(label: string): Promise<void> {
+  const items = [...document.querySelectorAll<HTMLElement>('.env-action-item')];
+  const item = items.find((el) => (el.textContent || '').trim() === label);
+  if (!item) throw new Error(`menu entry not found: ${label} (${items.map((el) => el.textContent).join('|')})`);
+  item.click();
+  await flushPromises();
+}
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ success: true, data: [] })))));
+  fetchEnvListMock.mockReset().mockResolvedValue(ENVS);
+  fetchCapacityMock.mockReset().mockResolvedValue({ code: 0, data: { used: 3, max: 10, remaining: 7, percent: 30 } });
+  fetchRunningMock.mockReset().mockResolvedValue([]);
+  fetchLocalMatchedMock.mockReset().mockImplementation((product) =>
+    Promise.resolve(product === 'hci' ? POOL_ROWS : []),
+  );
+  syncInfoMock.mockReset().mockResolvedValue({
+    success: true,
+    total: 2,
+    synced: 1,
+    updated: 0,
+    missing: ['single-11'],
+    failed: 0,
+  });
+  batchRemoveMock.mockReset().mockResolvedValue({ removed: 2, failed: 0 });
+  deleteEnvMock.mockReset().mockResolvedValue({ success: true });
+  probeAcgMock.mockReset().mockResolvedValue({ online: true, arch: 'x86_64', node_count: 3 });
+  showToast = vi.fn();
+  consoleRouterGo = vi.fn();
+  platformMonitorOpen = vi.fn();
+  platformUpgradeOpen = vi.fn();
+  confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  window.showToast = showToast as unknown as Window['showToast'];
+  window.ConsoleRouter = { go: consoleRouterGo, replaceTab: vi.fn() } as unknown as Window['ConsoleRouter'];
+  window.PlatformProduct = {
+    current: () => 'hci',
+    select: vi.fn(),
+    catalog: vi.fn(),
+    authenticate: vi.fn(),
+  } as unknown as Window['PlatformProduct'];
+  window.PlatformMonitor = { open: platformMonitorOpen } as unknown as Window['PlatformMonitor'];
+  window.PlatformUpgrade = { open: platformUpgradeOpen } as unknown as Window['PlatformUpgrade'];
+  window.getPageParams = vi.fn(() => DEFAULT_PAGE_PARAMS) as unknown as Window['getPageParams'];
+  window.openImportModal = vi.fn();
+  window.openCollectModal = vi.fn();
+  window.detailAllData = {};
+  try {
+    localStorage.clear();
+  } catch {
+    /* jsdom 存储可能不可用 */
+  }
+});
+
+afterEach(() => {
+  for (const wrapper of wrappers) wrapper.unmount();
+  wrappers = [];
+  document.body.innerHTML = '';
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  for (const key of [
+    'showToast',
+    'ConsoleRouter',
+    'PlatformProduct',
+    'PlatformMonitor',
+    'PlatformUpgrade',
+    'getPageParams',
+    'openImportModal',
+    'openCollectModal',
+    'loadEnvData',
+    'initEnvironmentsPage',
+    'destroyEnvironmentsPage',
+    'refreshEnvironmentsPage',
+    'goMonitorProcesses',
+    'nicModelLabel',
+    'showUpgradeModal',
+    'detailAllData',
+  ]) {
+    clearWindowKey(key);
+  }
+  confirmSpy.mockRestore();
+});
+
+describe('EnvironmentsPage', () => {
+  it('位于 #page-cache 时不自动激活，但注册全局桥接；调用 initEnvironmentsPage 后加载数据', async () => {
+    mountPage('cache');
+    await flushPromises();
+    expect(fetchEnvListMock).not.toHaveBeenCalled();
+    expect(typeof window.initEnvironmentsPage).toBe('function');
+    expect(typeof window.destroyEnvironmentsPage).toBe('function');
+    expect(typeof window.loadEnvData).toBe('function');
+
+    window.initEnvironmentsPage?.();
+    await flushPromises();
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(1);
+    expect(fetchCapacityMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('直接挂载时加载环境列表并显示汇总、行与列设置', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(1);
+    const rows = rowTexts(wrapper);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('192.0.2.31');
+    expect(rows[0]).toContain('环境甲');
+    expect(rows[0]).toContain('空闲');
+    expect(rows[1]).toContain('192.0.2.32');
+    expect(rows[1]).toContain('使用中');
+
+    const summary = wrapper.findAll('#env-summary .summary-item');
+    expect(summary.map((item) => item.text())).toEqual([
+      '2环境总数',
+      '1使用中',
+      '1空闲',
+      '0异常',
+      '1已采集',
+      '监控容量 3/10',
+    ]);
+    expect(wrapper.find('#env-summary').text()).toContain('监控容量 3/10');
+
+    expect(wrapper.find('#env-update-time').text()).not.toBe('-');
+    expect(wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].attributes('aria-haspopup')).toBe('dialog');
+    expect(wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].attributes('tabindex')).toBe('0');
+    expect(wrapper.find('.env-list-name').classes()).toContain('env-list-name');
+    expect(window.detailAllData?.envs).toEqual(ENVS);
+  });
+
+  it('搜索与类型/架构筛选过滤列表并同步汇总', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const searchInput = wrapper.find('.env-search input');
+    await searchInput.setValue('环境乙');
+    await flushPromises();
+    let rows = rowTexts(wrapper);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain('192.0.2.32');
+    expect(wrapper.findAll('#env-summary .summary-item')[0].text()).toBe('1环境总数');
+
+    await searchInput.setValue('');
+    await flushPromises();
+    const groupSelect = wrapper.find('select[data-quick-key="group_info"]');
+    await groupSelect.setValue('性能');
+    await flushPromises();
+    rows = rowTexts(wrapper);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain('192.0.2.32');
+
+    const archSelect = wrapper.find('select[data-quick-key="arch"]');
+    await archSelect.setValue('arm64');
+    await flushPromises();
+    expect(rowTexts(wrapper)).toHaveLength(1);
+    expect(rowTexts(wrapper)[0]).toContain('192.0.2.32');
+    await archSelect.setValue('x86_64');
+    await flushPromises();
+    expect(rowTexts(wrapper)).toHaveLength(0);
+    expect(wrapper.find('#env-summary').text()).toContain('0环境总数');
+  });
+
+  it('版本列排序切换升/降序', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    const headers = wrapper.findAll('#env-data-view-container thead th');
+    const versionHeader = headers.find((th) => (th.text() || '').includes('版本'));
+    expect(versionHeader).toBeTruthy();
+    const sorter = versionHeader!.find('.n-data-table-sorter');
+    expect(sorter.exists()).toBe(true);
+    await sorter.trigger('click');
+    await flushPromises();
+    let rows = rowTexts(wrapper);
+    expect(rows[0]).toContain('192.0.2.31');
+    await sorter.trigger('click');
+    await flushPromises();
+    rows = rowTexts(wrapper);
+    expect(rows[0]).toContain('192.0.2.32');
+  });
+
+  it('升级中的环境状态列显示可点击的升级中胶囊并打开升级弹窗', async () => {
+    fetchRunningMock.mockResolvedValue([
+      { id: 99, cluster_ip: '192.0.2.31', status: 'running' },
+    ]);
+    const wrapper = mountPage();
+    await flushPromises();
+    const pending = wrapper.find('.env-upgrading-btn');
+    expect(pending.exists()).toBe(true);
+    expect(pending.text()).toContain('升级中');
+    await pending.trigger('click');
+    await flushPromises();
+    expect(upgradeModal(wrapper).props('open')).toBe(true);
+    expect(upgradeModal(wrapper).props('clusterIp')).toBe('192.0.2.31');
+  });
+
+  it('行点击与 Enter 打开环境详情抽屉，失活后关闭', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    let drawerCmp = drawer(wrapper);
+    expect(drawerCmp.props('open')).toBe(false);
+
+    await wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].trigger('click');
+    await flushPromises();
+    drawerCmp = drawer(wrapper);
+    expect(drawerCmp.props('open')).toBe(true);
+    expect((drawerCmp.props('env') as EnvRecord).cluster_ip).toBe('192.0.2.31');
+
+    await drawerCmp.vm.$emit('close');
+    await flushPromises();
+    expect(drawer(wrapper).props('open')).toBe(false);
+
+    await wrapper.findAll('#env-data-view-container tbody tr.env-row')[1].trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(drawer(wrapper).props('open')).toBe(true);
+    expect((drawer(wrapper).props('env') as EnvRecord).cluster_ip).toBe('192.0.2.32');
+
+    window.destroyEnvironmentsPage?.();
+    await flushPromises();
+    expect(drawer(wrapper).props('open')).toBe(false);
+  });
+
+  it('行内更多菜单含升级与升级/删除操作', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+
+    await openMoreMenu(wrapper, 0);
+    const labels = [...document.querySelectorAll<HTMLElement>('.env-action-item')].map(
+      (el) => (el.textContent || '').trim(),
+    );
+    expect(labels).toContain('升级');
+    expect(labels).toContain('存储垃圾处理');
+    expect(labels).toContain('部署日志服务器');
+    expect(labels).toContain('接入监控');
+    expect(labels).not.toContain('停止监控');
+    expect(labels).not.toContain('停用监控');
+    expect(labels).toContain('删除环境');
+
+    await clickMenuEntry('升级');
+    expect(platformUpgradeOpen).toHaveBeenCalledWith('192.0.2.31');
+    expect(upgradeModal(wrapper).props('open')).toBe(false);
+  });
+
+  it('行内更多菜单中配置监控/接入监控/停用监控按监控状态切换', async () => {
+    const monitored = makeEnv({ monitor_enabled: 1, monitor_node_count: 2 });
+    fetchEnvListMock.mockResolvedValue([monitored]);
+    const wrapper = mountPage();
+    await flushPromises();
+
+    await openMoreMenu(wrapper, 0);
+    const labels = [...document.querySelectorAll<HTMLElement>('.env-action-item')].map(
+      (el) => (el.textContent || '').trim(),
+    );
+    expect(labels).toContain('配置监控');
+    expect(labels).toContain('停用监控');
+    expect(labels).not.toContain('接入监控');
+
+    await clickMenuEntry('配置监控');
+    expect(consoleRouterGo).toHaveBeenCalledWith('monitor-processes', {
+      clusterIp: '192.0.2.31',
+      isEnable: 'false',
+    });
+
+    await openMoreMenu(wrapper, 0);
+    vi.mocked(disableMonitoring).mockResolvedValue({ code: 0 } as never);
+    await clickMenuEntry('停用监控');
+    expect(confirmSpy).toHaveBeenCalledWith('确定要停用该环境的监控吗？');
+    await flushPromises();
+    expect(showToast).toHaveBeenCalledWith('监控已停用', 'success');
+  });
+
+  it('删除环境调用接口并刷新列表', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+
+    await openMoreMenu(wrapper, 0);
+    await clickMenuEntry('删除环境');
+    expect(confirmSpy).toHaveBeenCalledWith(
+      '确认删除环境 cluster-192.0.2.31 吗？\n\n仅从 env_info 表移除该环境记录，历史测试/巡检/升级记录会保留。',
+    );
+    expect(deleteEnvMock).toHaveBeenCalledWith('cluster-192.0.2.31');
+    await flushPromises();
+    expect(showToast).toHaveBeenCalledWith('已删除环境 cluster-192.0.2.31', 'success');
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('勾选环境后显示批量条并批量删除', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+
+    await selectRowCheckbox(wrapper, 0);
+    await flushPromises();
+    expect(wrapper.find('#env-batch-count').text()).toBe('已选 1 个环境');
+    await selectRowCheckbox(wrapper, 1);
+    await flushPromises();
+    expect(wrapper.find('#env-batch-count').text()).toBe('已选 2 个环境');
+
+    await wrapper.find('#env-batch-delete-btn').trigger('click');
+    await flushPromises();
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.stringContaining('确认批量删除选中的 2 个HCI 环境吗？'),
+    );
+    expect(batchRemoveMock).toHaveBeenCalledWith(['cluster-192.0.2.31', 'cluster-192.0.2.32']);
+    expect(showToast).toHaveBeenCalledWith('批量删除完成：已删除 2 个', 'success');
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('同步信息写入结果区并重新加载', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(1);
+
+    await wrapper.find('#env-sync-info-btn').trigger('click');
+    await flushPromises();
+    expect(syncInfoMock).toHaveBeenCalledTimes(1);
+    const result = wrapper.find('#env-sync-info-result');
+    expect(result.text()).toBe('已同步 1 / 2 个环境 · 版本更新 0 个 · 硬件库无记录 1 个');
+    expect(result.attributes('data-state')).toBe('warning');
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('数据源切换到资源池加载本地匹配数据并切换汇总项', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    const segmentButtons = wrapper.findAll('.env-segment button');
+    expect(segmentButtons.map((b) => b.text())).toEqual(['本地环境', '资源池']);
+
+    await segmentButtons[1].trigger('click');
+    await flushPromises();
+    expect(localStorage.getItem('env_data_source')).toBe('pool');
+    expect(fetchLocalMatchedMock).toHaveBeenCalledWith('hci');
+    const poolRows = wrapper.findAll('#env-pool-view-container tbody tr');
+    expect(poolRows[0].text()).toContain('192.0.2.50');
+    expect(poolRows[0].text()).toContain('使用中');
+    expect(wrapper.findAll('#env-summary .summary-item').map((i) => i.text())).toEqual([
+      '1资源总数',
+      '1使用中',
+      '0空闲',
+      '0独占',
+      '0未注册',
+    ]);
+
+    await wrapper.findAll('.env-segment button')[0].trigger('click');
+    await flushPromises();
+    expect(localStorage.getItem('env_data_source')).toBe('local');
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('envIp 查询参数在列表加载后自动打开对应环境抽屉', async () => {
+    window.getPageParams = vi.fn(() => ({ envIp: '192.0.2.32' })) as unknown as Window['getPageParams'];
+    const wrapper = mountPage();
+    await flushPromises();
+    expect(drawer(wrapper).props('open')).toBe(true);
+    expect((drawer(wrapper).props('env') as EnvRecord).cluster_ip).toBe('192.0.2.32');
+  });
+
+  it('envIp 找不到时提示当前产品下找不到该环境', async () => {
+    window.getPageParams = vi.fn(() => ({ envIp: '192.0.2.99' })) as unknown as Window['getPageParams'];
+    mountPage();
+    await flushPromises();
+    expect(showToast).toHaveBeenCalledWith('当前产品下找不到该环境', 'info');
+  });
+
+  it('外部调用 loadEnvData 与 refreshEnvironmentsPage 触发重新加载', async () => {
+    mountPage();
+    await flushPromises();
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(1);
+    await window.loadEnvData?.();
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(2);
+    window.refreshEnvironmentsPage?.();
+    await flushPromises();
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('全局桥接 goMonitorProcesses/nicModelLabel/showUpgradeModal 可用', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    window.goMonitorProcesses?.('192.0.2.31', true);
+    expect(consoleRouterGo).toHaveBeenCalledWith('monitor-processes', {
+      clusterIp: '192.0.2.31',
+      isEnable: 'false',
+    });
+    expect(window.nicModelLabel?.({ model: 'X710' })).toBe('X710');
+    window.showUpgradeModal?.('192.0.2.60');
+    await flushPromises();
+    expect(upgradeModal(wrapper).props('open')).toBe(true);
+    expect(upgradeModal(wrapper).props('clusterIp')).toBe('192.0.2.60');
+  });
+
+  it('加载失败显示错误提示并可重试', async () => {
+    fetchEnvListMock.mockRejectedValueOnce(new Error('环境列表接口失败 (HTTP 500)'));
+    const wrapper = mountPage();
+    await flushPromises();
+    const error = wrapper.find('#env-load-error');
+    expect(error.exists()).toBe(true);
+    expect(error.text()).toContain('环境列表接口失败 (HTTP 500)');
+    await error.find('button').trigger('click');
+    await flushPromises();
+    expect(fetchEnvListMock).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('#env-load-error').exists()).toBe(false);
+    expect(rowTexts(wrapper)).toHaveLength(2);
+  });
+
+  it('ACG 产品下隐藏导入/同步/配置按钮，仅保留环境列表页签', async () => {
+    window.PlatformProduct = {
+      current: () => 'acg',
+      select: vi.fn(),
+      catalog: vi.fn(),
+      authenticate: vi.fn(),
+    } as unknown as Window['PlatformProduct'];
+    const wrapper = mountPage();
+    await flushPromises();
+    expect(wrapper.find('#env-import-btn').exists()).toBe(false);
+    expect(wrapper.find('#env-sync-info-btn').exists()).toBe(false);
+    expect(wrapper.find('#env-config-btn').exists()).toBe(false);
+    expect(wrapper.find('#env-acg-onboard-btn').exists()).toBe(true);
+    const tabs = wrapper.findAll('.env-tab-btn');
+    expect(tabs.map((t) => t.text())).toEqual(['环境列表']);
+
+    await openMoreMenu(wrapper, 0);
+    const labels = [...document.querySelectorAll<HTMLElement>('.env-action-item')].map(
+      (el) => (el.textContent || '').trim(),
+    );
+    expect(labels).toEqual(['编辑环境', '探活', '升级', '删除环境']);
+
+    await clickMenuEntry('探活');
+    expect(probeAcgMock).toHaveBeenCalledWith('cluster-192.0.2.31');
+    await flushPromises();
+    expect(showToast).toHaveBeenCalledWith('探活成功：x86_64 · 3 个节点', 'success');
+  });
+
+  it('页头按钮调用 legacy 弹窗与切换标签页', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    await wrapper.find('#env-import-btn').trigger('click');
+    expect(window.openImportModal).toHaveBeenCalled();
+    await wrapper.find('#env-config-btn').trigger('click');
+    expect(window.openCollectModal).toHaveBeenCalled();
+
+    const tabs = wrapper.findAll('.env-tab-btn');
+    expect(tabs.map((t) => t.text())).toEqual(['环境列表', '存储', '硬件配件', '机房位置']);
+    await tabs[1].trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.stub-storage').exists()).toBe(true);
+    expect(wrapper.find('#env-tab-storage').isVisible()).toBe(true);
+    await tabs[3].trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.stub-room').exists()).toBe(true);
+  });
+});

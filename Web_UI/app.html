@@ -19,8 +19,7 @@
          其中引用的 init/destroy 函数此刻必须已定义，否则抛 ReferenceError 导致全局导航失效 -->
     <script src="common/nav.js?v=41cc3a7c81"></script>
     <script src="pages/test-suite.js?v=1bb2fa87ba"></script>
-    <script src="pages/detail-actions.js?v=e2f2b3acc8"></script>
-    <script src="pages/environments.js?v=b2e3ef6092"></script>
+    <script src="pages/detail-actions.js?v=59bf54d7e8"></script>
     <script src="pages/batch-ops.js?v=89479cb005"></script>
     <script src="pages/monitor.js?v=5d45ab0c9d"></script>
     <script src="pages/monitor-detail.js?v=e289323cb3"></script>
@@ -54,9 +53,9 @@
             animation: tcJumpFade 3s ease-out forwards;
         }
     </style>
-    <link rel="stylesheet" href="console-assets/console.css?v=3a75370565">
+    <link rel="stylesheet" href="console-assets/console.css?v=5af051c784">
     <link rel="stylesheet" href="css/component-alignment.css?v=5ed76871d8">
-    <script type="module" src="console-assets/console.js?v=7e5167c0d1"></script>
+    <script type="module" src="console-assets/console.js?v=1fd48a08ae"></script>
     <link rel="stylesheet" href="css/platform-8191.css?v=7204e27668">
 </head>
 <body>
@@ -214,77 +213,7 @@
 
         <!-- 环境管理页面 -->
             <div id="page-environments" class="page-container">
-                <div class="header">
-                    <div>
-                        <h1>环境管理</h1>
-                        <p class="sub">更新时间 <span id="env-update-time">-</span></p>
-                    </div>
-                    <div class="env-management-actions">
-                        <dfx-button onclick="refreshEnvironmentsPage()" data-label="刷新" data-icon="refresh"></dfx-button>
-                        <dfx-button id="env-config-btn" onclick="openCollectModal()" data-label="环境配置" data-icon="settings"></dfx-button>
-                        <button type="button" id="env-sync-info-btn" class="btn btn-secondary" onclick="syncEnvironmentInformation(this)">
-                            <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/></svg>
-                            同步信息
-                        </button>
-                        <dfx-button id="env-import-btn" onclick="openImportModal()" data-kind="primary" data-label="导入环境" data-icon="download"></dfx-button>
-                        <dfx-button id="env-acg-onboard-btn" hidden onclick="openAcgOnboardModal()" data-kind="primary" data-label="SSH 接入" data-icon="environments"></dfx-button>
-                    </div>
-                </div>
-
-                <div id="env-sync-info-result" class="env-import-result" role="status" aria-live="polite"></div>
-
-                <!-- 环境概览 -->
-                <div class="summary-row" id="env-summary"></div>
-
-                <!-- 环境/存储/硬件 Tab 切换 -->
-                <nav class="env-tabs" aria-label="环境管理栏目">
-                    <button class="tab-btn env-tab-btn active" data-env-tab="list" aria-current="page" onclick="switchEnvTab('list')">环境列表</button>
-                    <button class="tab-btn env-tab-btn" data-env-tab="storage" onclick="switchEnvTab('storage')">存储</button>
-                    <button class="tab-btn env-tab-btn" data-env-tab="hardware" onclick="switchEnvTab('hardware')">硬件配件</button>
-                    <button class="tab-btn env-tab-btn" data-env-tab="room" onclick="switchEnvTab('room')">机房位置</button>
-                </nav>
-
-                <!-- Tab: 环境列表 -->
-                <div id="env-tab-list">
-                    <div class="env-list-heading">
-                        <h2 id="env-list-title" tabindex="-1"></h2>
-                        <div class="env-list-heading-actions">
-                            <div id="env-batch-bar" class="env-batch-bar" hidden>
-                                <span id="env-batch-count" class="env-batch-count">已选 0 个环境</span>
-                                <button type="button" class="btn btn-danger env-batch-delete" id="env-batch-delete-btn" onclick="deleteSelectedEnvironments()">批量删除</button>
-                            </div>
-                        </div>
-                    </div>
-                    <div id="env-data-view-container"></div>
-                    <div id="env-pool-view-container" style="display:none"></div>
-                    <dialog id="env-detail-drawer" aria-label="环境详情">
-                        <div class="env-drawer-frame">
-                            <header class="env-drawer-header">
-                                <div class="env-drawer-identity">
-                                    <span class="env-drawer-icon" aria-hidden="true"></span>
-                                    <div><h2 id="env-drawer-name"></h2><p id="env-drawer-address"></p></div>
-                                </div>
-                                <dfx-button onclick="closeEnvDrawer()" data-label="关闭"></dfx-button>
-                            </header>
-                            <div id="env-drawer-content" class="env-drawer-body"></div>
-                        </div>
-                    </dialog>
-                </div>
-
-                <!-- Tab: 存储 -->
-                <div id="env-tab-storage" style="display:none">
-                    <div id="env-storage-container"></div>
-                </div>
-
-                <!-- Tab: 硬件配件（按导入环境横向对比） -->
-                <div id="env-tab-hardware" style="display:none">
-                    <!-- 由 renderEnvHardwareTab 注入 -->
-                </div>
-
-                <!-- Tab: 机房位置（楼层拓扑 + 存储设备） -->
-                <div id="env-tab-room" style="display:none">
-                    <!-- 由 renderEnvRoomTab 注入 -->
-                </div>
+                <dfx-environments-page style="display:flex;flex-direction:column;height:100%;min-height:0;min-width:0"></dfx-environments-page>
             </div>
 
             <!-- 监控中心 -->
@@ -1458,87 +1387,7 @@
         </div>
     </div>
 
-    <!-- ACG SSH 接入 / 编辑弹窗 -->
-            <dialog id="acg-onboard-dialog" class="env-import-dialog acg-onboard-dialog" aria-labelledby="acg-onboard-title" oncancel="event.preventDefault(); closeAcgOnboardModal()">
-                <header class="env-import-header">
-                    <div>
-                        <h2 id="acg-onboard-title">SSH 接入 ACG 环境</h2>
-                        <p id="acg-onboard-subtitle">通过 SSH 采集环境信息，接入后自动探活。</p>
-                    </div>
-                    <dfx-button onclick="closeAcgOnboardModal()" data-label="关闭"></dfx-button>
-                </header>
-                <div class="env-import-body">
-                    <form id="acg-onboard-form" class="acg-form" onsubmit="event.preventDefault(); submitAcgOnboard()">
-                        <input type="hidden" id="acg-form-mode" value="create">
-                        <input type="hidden" id="acg-form-env-key" value="">
-                        <label><span style="white-space:nowrap">集群 IP <span class="acg-required">*</span></span>
-                            <input id="acg-cluster-ip" class="filter-input" type="text" required placeholder="例如 10.84.48.100" autocomplete="off">
-                        </label>
-                        <label>环境标识
-                            <input id="acg-env-key" class="filter-input" type="text" placeholder="留空自动生成，如 acg-10-84-48-100" autocomplete="off">
-                        </label>
-                        <label>环境类型
-                            <select id="acg-env-type" class="filter-input">
-                                <option value="CLUSTER">集群</option>
-                                <option value="SINGLE">单节点</option>
-                            </select>
-                        </label>
-                        <label>SSH 端口
-                            <input id="acg-ssh-port" class="filter-input" type="number" min="1" max="65535" value="22">
-                        </label>
-                        <label>SSH 用户
-                            <input id="acg-ssh-user" class="filter-input" type="text" value="root" autocomplete="off">
-                        </label>
-                        <label><span style="white-space:nowrap">SSH 密码 <span class="acg-required">*</span></span>
-                            <input id="acg-collect-password" class="filter-input" type="text" required autocomplete="off">
-                        </label>
-                        <label>XASSOS 账号
-                            <input id="acg-username" class="filter-input" type="text" value="admin" autocomplete="off">
-                        </label>
-                        <label><span style="white-space:nowrap">XASSOS 密码 <span class="acg-required">*</span></span>
-                            <input id="acg-password" class="filter-input" type="text" required autocomplete="off">
-                        </label>
-                        <label>前端密码
-                            <input id="acg-front-password" class="filter-input" type="text"
-                                placeholder="默认 Admin@123" autocomplete="off">
-                        </label>
-                        <label>产品版本
-                            <input id="acg-product-version" class="filter-input" type="text" placeholder="留空由探活自动读取" autocomplete="off">
-                        </label>
-                        <label>类型
-                            <select id="acg-env-category" class="filter-input">
-                                <option value="">不设置</option>
-                                <option value="性能">性能</option>
-                                <option value="稳定性">稳定性</option>
-                                <option value="可靠性">可靠性</option>
-                                <option value="其他">其他</option>
-                            </select>
-                        </label>
-                        <label>用途
-                            <input id="acg-env-usage" class="filter-input" type="text" placeholder="例如 稳定性测试" autocomplete="off">
-                        </label>
-                        <label>使用人
-                            <input id="acg-env-user" class="filter-input" type="text" autocomplete="off">
-                        </label>
-                        <label>维护人
-                            <input id="acg-maintainer" class="filter-input" type="text" autocomplete="off">
-                        </label>
-                        <label>日志服务器 IP
-                            <input id="acg-log-server-ip" class="filter-input" type="text" autocomplete="off">
-                        </label>
-                    </form>
-                    <div id="acg-onboard-result" class="env-import-result" role="status" aria-live="polite"></div>
-                </div>
-                <footer class="env-import-footer">
-                    <span id="acg-onboard-hint">接入后将校验 SSH 凭据并采集架构、版本与节点信息。</span>
-                    <div class="btn-group">
-                        <dfx-button onclick="closeAcgOnboardModal()" data-label="取消"></dfx-button>
-                        <button type="submit" form="acg-onboard-form" id="acg-onboard-submit" class="btn btn-primary">接入并探活</button>
-                    </div>
-                </footer>
-            </dialog>
-
-            <!-- 导入环境弹窗 -->
+    <!-- 导入环境弹窗 -->
     <dialog id="import-modal" class="env-import-dialog" aria-labelledby="env-import-title" oncancel="event.preventDefault(); closeImportModal()">
         <header class="env-import-header">
             <div>

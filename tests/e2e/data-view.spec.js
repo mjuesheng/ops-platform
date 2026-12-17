@@ -38,21 +38,20 @@ test.afterAll(async () => {
     if (server) await new Promise((resolve) => server.close(resolve));
 });
 
-test('环境管理 DataView 固定为列表视图，不再提供分组视图切换', async ({ page }) => {
+test('环境管理列表固定为表格视图，不再提供分组视图切换', async ({ page }) => {
     await page.goto(base + '/app.html?platform_product=hci#/environments');
     const container = page.locator('#env-data-view-container');
     await expect(container).toBeVisible();
-    await expect(container.locator('.data-view-list')).toBeVisible();
-    await expect(container.locator('.data-view-group')).toBeHidden();
-    await expect(container.locator('.smart-table-scroll')).toBeVisible();
+    await expect(container.locator('.n-data-table')).toBeVisible();
 
-    // 列表数据渲染出来（固定列表视图）
+    // 列表数据渲染出来（固定表格视图）
     const row = container.getByRole('row').filter({ hasText: '192.0.2.31' });
     await expect(row).toBeVisible();
     await expect(row).toContainText('环境甲');
     await expect(container.getByRole('row').filter({ hasText: '192.0.2.32' })).toBeVisible();
 
-    // 不再有分组/列表视图切换入口，也没有分组维度栏
+    // 不再有分组视图与分组维度栏
+    await expect(container.locator('.data-view-group')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '分组', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '列表', exact: true })).toHaveCount(0);
     await expect(page.locator('.dg-dim-bar')).toHaveCount(0);

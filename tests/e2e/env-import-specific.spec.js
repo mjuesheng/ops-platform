@@ -56,8 +56,8 @@ test('环境导入支持名称筛选、集群节点子集和单节点，信息�
     await dialog.getByRole('button',{name:'导入选中',exact:true}).click();
     await expect(dialog.getByText(/导入完成.*新增 2 个/)).toBeVisible();
     expect(payload.clusters).toEqual([
-        {env_key:'cluster-192.0.2.9',env_id:7,env_type:'CLUSTER',cluster_ip:'192.0.2.9',selected_node_ids:[123]},
-        {env_key:'single-11',env_id:11,env_type:'SINGLE',cluster_ip:null},
+        {env_key:'cluster-192.0.2.9',env_id:7,env_type:'CLUSTER',cluster_ip:'192.0.2.9',selected_node_ids:[123],source_product:'HCI'},
+        {env_key:'single-11',env_id:11,env_type:'SINGLE',cluster_ip:null,source_product:'HCI'},
     ]);
     await expect(dialog.getByText('已导入',{exact:true})).toHaveCount(3);
     await dialog.getByRole('button',{name:'关闭',exact:true}).click();

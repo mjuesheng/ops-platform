@@ -61,6 +61,7 @@ function loadModule() {
     const timers = [];
     const sandbox = {
         console: { log: jest.fn(), error: jest.fn() },
+        window: {},
         document: { getElementById: (id) => elements[id] || null },
         API_BASE: '/test',
         fetch: jest.fn(),
@@ -131,6 +132,8 @@ describe('detail 动作模块 · 全局接口', () => {
         expect(m.run('Array.isArray(detailAllData.envs)')).toBe(true);
         m.run("detailAllData.envs = [{ cluster_ip: '1.2.3.4' }]");
         expect(m.run('detailAllData.envs[0].cluster_ip')).toBe('1.2.3.4');
+        // Vue 环境页通过 window.detailAllData 写入同一对象
+        expect(m.run('window.detailAllData === detailAllData')).toBe(true);
     });
 });
 

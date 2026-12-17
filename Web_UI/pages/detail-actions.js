@@ -12,7 +12,9 @@
  */
 
 // environments.js 会通过 `if (typeof detailAllData !== 'undefined') detailAllData.envs = ...` 写入环境缓存
+// Vue 环境页（EnvironmentsPage.vue）通过 window.detailAllData 写入同一对象
 const detailAllData = { envs: [] };
+if (typeof window !== 'undefined') window.detailAllData = detailAllData;
 
 let pendingGitLabUrl = '';
 

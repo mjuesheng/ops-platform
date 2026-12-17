@@ -41,6 +41,8 @@ if (!customElements.get('dfx-knowledge-library-page'))
   customElements.define('dfx-knowledge-library-page', class extends WidgetHost {});
 if (!customElements.get('dfx-test-plan-page'))
   customElements.define('dfx-test-plan-page', class extends WidgetHost {});
+if (!customElements.get('dfx-environments-page'))
+  customElements.define('dfx-environments-page', class extends WidgetHost {});
 </script>
 <script setup lang="ts">
 import ListPagination from './ListPagination.vue';
@@ -54,6 +56,7 @@ import SpecialCheckPage from '../modules/special-check/SpecialCheckPage.vue';
 import ModelLibraryPage from '../modules/model-library/ModelLibraryPage.vue';
 import KnowledgeLibraryPage from '../modules/knowledge-library/KnowledgeLibraryPage.vue';
 import TestPlanPage from '../modules/test-plan/TestPlanPage.vue';
+import EnvironmentsPage from '../modules/environments/EnvironmentsPage.vue';
 import { NButton, NCard, NEmpty, NSpin, NStatistic } from 'naive-ui';
 import {
   Activity,
@@ -137,6 +140,7 @@ function typeFor(host: HTMLElement) {
     <ModelLibraryPage v-else-if="host.localName === 'dfx-model-library-page'" />
     <KnowledgeLibraryPage v-else-if="host.localName === 'dfx-knowledge-library-page'" />
     <TestPlanPage v-else-if="host.localName === 'dfx-test-plan-page'" />
+    <EnvironmentsPage v-else-if="host.localName === 'dfx-environments-page'" />
     <SmartTable
       v-else-if="host.localName === 'dfx-smart-table'"
       :host="host"

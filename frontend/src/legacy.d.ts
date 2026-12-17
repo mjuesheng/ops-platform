@@ -22,7 +22,7 @@ declare global {
       leave(page: string): void;
       checkUser(): Promise<void>;
     };
-    showUpgradeModal(ip: string): void;
+    showUpgradeModal(ip: string, forced?: boolean): void;
     toggleUserMenu(): void;
     logout(): Promise<void>;
     goBackToPreviousPage?: () => void;
@@ -33,5 +33,19 @@ declare global {
     destroyProductLibraryPage?: () => void;
     elOpenAiSession?: (selection?: string) => void;
     elOpenAiSessionForSelection?: () => void;
+    PlatformUpgrade?: { open(clusterIp?: string): void };
+    PlatformMonitor?: { open(clusterIp?: string): void };
+    getPageParams?: (pageName?: string) => Record<string, string> | undefined;
+    showDetailEnvDetail?: (envIp: string) => void;
+    showNodeHardware?: (esn: string, view?: { content?: HTMLElement | null }) => void;
+    openImportModal?: () => void;
+    openCollectModal?: () => void;
+    loadEnvData?: () => Promise<void>;
+    refreshEnvironmentsPage?: () => void;
+    initEnvironmentsPage?: () => void;
+    destroyEnvironmentsPage?: () => void;
+    goMonitorProcesses?: (clusterIp: string, isEdit?: boolean) => void;
+    nicModelLabel?: (nic: Record<string, unknown> | null | undefined) => string;
+    detailAllData?: { envs?: unknown[] } & Record<string, unknown>;
   }
 }

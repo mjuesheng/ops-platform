@@ -2,7 +2,7 @@
  * hardware_db 适配层 — 与 hardware_db 解耦的对外接口
  *
  * 设计目的：
- *   hardware_db.environment 表结构变动（字段改名/加字段/换主键）时，dfx-ops-console
+ *   hardware_db.environment 表结构/数据源变动（字段改名/加字段/换主键/换 API）时，dfx-ops-console
  *   业务层（platform_db.js / env.js / ops.js）不动，只改本文件。
  *
  * 对外暴露的 envKey 概念：
@@ -10,7 +10,7 @@
  *   - 单节点环境：envKey = 'single-{environment.id}'，envType = 'SINGLE'
  *   调用方只用 envKey，不直接引用 hardware_db 字段名。
  *
- * 当前实现：
+ * 当前实现（数据源为硬件信息平台 REST API，经 hardware_db 暴露的环境/节点记录）：
  *   - listEnvs：返回所有环境（含单节点），统一带 envKey/envType/clusterIp/displayName
  *   - getEnvByKey：按 envKey 查单个环境
  *   - getBatchByKeys：按 envKey 列表批量查
@@ -25,9 +25,42 @@ const hardwareDb = require('./hardware_db');
 const CLUSTER_PREFIX = 'cluster-';
 const SINGLE_PREFIX = 'single-';
 
+const ARCH_MAP = { X86: 'x86_64', ARM: 'arm', C86: 'c86' };
+const GROUP_MAP = {
+  DFX_STABILITY: '稳定性', DFX_PERFORMANCE: '性能', DFX_RELIABILITY: '可靠性',
+  DFX_LARGE_CLUSTER: '大集群', AUTOMATION: '自动化', PLATFORM: '计算&平台', DFX_SCC: '兼容性'
+};
+
+function idKey(value) {
+  return value === null || value === undefined ? null : String(value);
+}
+
+function mapArch(arch) {
+  if (!arch) return null;
+  return ARCH_MAP[arch] || String(arch).toLowerCase();
+}
+
+function mapStatus(status) {
+  return typeof hardwareDb.mapStatusNewToOld === 'function' ? hardwareDb.mapStatusNewToOld(status) : status;
+}
+
+function buildUserInfoOf(r) {
+  return r.username || r.user_name ? `${r.user_name || ''}${r.username || ''}` : '';
+}
+
+function compareEnvRows(a, b) {
+  const aNull = a.cluster_ip === null || a.cluster_ip === undefined;
+  const bNull = b.cluster_ip === null || b.cluster_ip === undefined;
+  if (aNull !== bNull) return aNull ? 1 : -1;
+  const ipA = a.cluster_ip || '';
+  const ipB = b.cluster_ip || '';
+  if (ipA !== ipB) return ipA < ipB ? -1 : 1;
+  return Number(a.id) - Number(b.id);
+}
+
 /**
  * 生成 envKey
- * @param {object} envRow - hardware_db.environment 行（含 id, cluster_ip, env_scale）
+ * @param {object} envRow - hardware_db 环境行（含 id, cluster_ip, env_scale）
  * @returns {string}
  */
 function buildEnvKey(envRow) {
@@ -64,32 +97,19 @@ function parseEnvKey(envKey) {
  * @returns {Promise<string|null>}
  */
 async function getSingleNodeManageIp(envId) {
-  if (!envId) return null;
-  const pool = hardwareDb.pool;
-  const [rows] = await pool.query(
-    `SELECT manage_ip FROM node WHERE environment_id = ? AND manage_ip IS NOT NULL AND manage_ip != '' LIMIT 1`,
-    [envId]
-  );
-  return rows.length > 0 ? rows[0].manage_ip : null;
+  return hardwareDb.getSingleNodeManageIp(envId);
 }
 
-/**
- * 列出所有环境（含单节点），统一带 envKey/envType
- * 直接走 hardware_db pool，避免依赖 hardware_db.getClusterList（它过滤了 cluster_ip=null）
- * 单节点环境 displayName 用 node.manage_ip（用户能看到的真实 IP），找不到时回落 environment.name
- * @returns {Promise<Array<{envKey, envType, clusterIp, displayName, id, env_scale, ...}>>}
- */
-async function listEnvs() {
-  const pool = hardwareDb.pool;
-  const [rows] = await pool.query(`
-    SELECT e.id, e.cluster_ip, e.env_scale, e.env_type, e.node_count, e.version, e.status, e.purpose, e.arch,
-           e.name AS env_name, e.resource_group, e.user_id, u.username, u.name AS user_name,
-           (SELECT n.manage_ip FROM node n WHERE n.environment_id = e.id AND n.manage_ip IS NOT NULL AND n.manage_ip != '' LIMIT 1) AS manage_ip
-    FROM environment e
-    LEFT JOIN user u ON e.user_id = u.id
-    ORDER BY e.cluster_ip IS NULL, e.cluster_ip ASC, e.id ASC
-  `);
-  return rows.map(r => ({
+async function listEnvRecords() {
+  return hardwareDb.listEnvRecords();
+}
+
+async function listNodeRecords() {
+  return hardwareDb.listNodeRecords();
+}
+
+function toEnvListItem(r, extra = {}) {
+  return {
     envKey: buildEnvKey(r),
     envType: r.env_scale === 'SINGLE' ? 'SINGLE' : 'CLUSTER',
     clusterIp: r.cluster_ip || null,
@@ -100,14 +120,39 @@ async function listEnvs() {
     sourceProduct: r.env_type ? String(r.env_type).trim().toLowerCase() : null,
     product: r.env_type ? String(r.env_type).toLowerCase() : 'hci',
     version: r.version,
-    arch: hardwareDb.mapArchNewToOld ? hardwareDb.mapArchNewToOld(r.arch) : (r.arch ? String(r.arch).toLowerCase() : null),
+    arch: mapArch(r.arch),
     node_count: r.node_count,
-    status: hardwareDb.mapStatusNewToOld ? hardwareDb.mapStatusNewToOld(r.status) : r.status,
+    status: mapStatus(r.status),
     rawStatus: r.status,
     purpose: r.purpose,
-    group_info: hardwareDb._mapGroupInfoNewToOld ? hardwareDb._mapGroupInfoNewToOld(r.resource_group) : r.resource_group,
-    user_info: r.username || r.user_name ? `${r.user_name || ''}${r.username || ''}` : ''
-  }));
+    group_info: r.resource_group,
+    user_info: buildUserInfoOf(r),
+    ...extra
+  };
+}
+
+function toBatchItem(r, sourceProduct) {
+  return {
+    envKey: buildEnvKey(r),
+    envType: r.env_scale === 'SINGLE' ? 'SINGLE' : 'CLUSTER',
+    clusterIp: r.cluster_ip,
+    envId: r.id,
+    manageIp: r.manage_ip || null,
+    displayName: r.cluster_ip || r.manage_ip || r.env_name || `单节点 #${r.id}`,
+    sourceProduct,
+    product: r.env_type ? String(r.env_type).toLowerCase() : 'hci',
+    node_count: r.node_count,
+    version: r.version
+  };
+}
+
+/**
+ * 列出所有环境（含单节点），统一带 envKey/envType
+ * @returns {Promise<Array<{envKey, envType, clusterIp, displayName, id, env_scale, ...}>>}
+ */
+async function listEnvs() {
+  const rows = await listEnvRecords();
+  return rows.slice().sort(compareEnvRows).map(r => toEnvListItem(r));
 }
 
 /**
@@ -118,27 +163,15 @@ async function listEnvs() {
 async function getEnvByKey(envKey) {
   const parsed = parseEnvKey(envKey);
   if (!parsed.kind) return null;
-  const pool = hardwareDb.pool;
-  let rows;
+  const rows = await listEnvRecords();
+  let r = null;
   if (parsed.kind === 'cluster') {
-    [rows] = await pool.query(`
-      SELECT e.id, e.cluster_ip, e.env_scale, e.env_type, e.node_count, e.version, e.status, e.purpose,
-             e.name AS env_name, e.resource_group, e.user_id, u.username, u.name AS user_name,
-             (SELECT n.manage_ip FROM node n WHERE n.environment_id = e.id AND n.manage_ip IS NOT NULL AND n.manage_ip != '' LIMIT 1) AS manage_ip
-      FROM environment e LEFT JOIN user u ON e.user_id = u.id
-      WHERE e.cluster_ip = ?
-    `, [parsed.clusterIp]);
+    r = rows.find(x => x.cluster_ip === parsed.clusterIp) || null;
   } else {
-    [rows] = await pool.query(`
-      SELECT e.id, e.cluster_ip, e.env_scale, e.env_type, e.node_count, e.version, e.status, e.purpose,
-             e.name AS env_name, e.resource_group, e.user_id, u.username, u.name AS user_name,
-             (SELECT n.manage_ip FROM node n WHERE n.environment_id = e.id AND n.manage_ip IS NOT NULL AND n.manage_ip != '' LIMIT 1) AS manage_ip
-      FROM environment e LEFT JOIN user u ON e.user_id = u.id
-      WHERE e.id = ?
-    `, [parsed.envId]);
+    const target = idKey(parsed.envId);
+    r = rows.find(x => idKey(x.id) === target) || null;
   }
-  if (rows.length === 0) return null;
-  const r = rows[0];
+  if (!r) return null;
   return {
     envKey: buildEnvKey(r),
     envType: r.env_scale === 'SINGLE' ? 'SINGLE' : 'CLUSTER',
@@ -155,6 +188,25 @@ async function getEnvByKey(envKey) {
   };
 }
 
+function collectKeys(envKeys) {
+  const clusterIps = [];
+  const envIds = [];
+  for (const k of envKeys || []) {
+    const p = parseEnvKey(k);
+    if (p.kind === 'cluster' && p.clusterIp) clusterIps.push(p.clusterIp);
+    else if (p.kind === 'single' && p.envId) envIds.push(p.envId);
+  }
+  return { clusterIps, envIds };
+}
+
+function matchEnvRows(rows, clusterIps, envIds) {
+  const ipSet = new Set(clusterIps);
+  const idSet = new Set(envIds.map(idKey));
+  const byCluster = rows.filter(r => r.cluster_ip && ipSet.has(r.cluster_ip));
+  const byId = rows.filter(r => idSet.has(idKey(r.id)));
+  return { byCluster, byId };
+}
+
 /**
  * 按 envKey 批量查基础信息（cluster_ip, env_type, node_count, version）
  * 同时支持集群和单节点（cluster_ip=null）环境
@@ -162,77 +214,21 @@ async function getEnvByKey(envKey) {
  * @returns {Promise<Map<string, {clusterIp, product, node_count, version, envType}>>}
  */
 async function getBatchByKeys(envKeys) {
-  if (!envKeys || envKeys.length === 0) return new Map();
-  const clusterIps = [];
-  const envIds = [];
-  const keyToKind = new Map();
-  for (const k of envKeys) {
-    const p = parseEnvKey(k);
-    if (!p.kind) continue;
-    keyToKind.set(k, p);
-    if (p.kind === 'cluster' && p.clusterIp) clusterIps.push(p.clusterIp);
-    else if (p.kind === 'single' && p.envId) envIds.push(p.envId);
-  }
-
-  const pool = hardwareDb.pool;
   const result = new Map();
+  if (!envKeys || envKeys.length === 0) return result;
+  const { clusterIps, envIds } = collectKeys(envKeys);
+  const rows = await listEnvRecords();
+  const { byCluster, byId } = matchEnvRows(rows, clusterIps, envIds);
 
-  if (clusterIps.length > 0) {
-    const ph = clusterIps.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.id, e.cluster_ip, e.env_scale, e.env_type, e.node_count, e.version, e.name AS env_name,
-             (SELECT n.manage_ip FROM node n WHERE n.environment_id = e.id AND n.manage_ip IS NOT NULL AND n.manage_ip != '' LIMIT 1) AS manage_ip
-      FROM environment e
-      WHERE e.cluster_ip IN (${ph})
-    `, clusterIps);
-    rows.forEach(r => {
-      const k = buildEnvKey(r);
-      const candidate = r.env_type ? String(r.env_type).trim().toLowerCase() : null;
-      const previous = result.get(k);
-      const sourceProduct = previous && previous.sourceProduct !== candidate ? null : candidate;
-      result.set(k, {
-        envKey: k,
-        envType: r.env_scale === 'SINGLE' ? 'SINGLE' : 'CLUSTER',
-        clusterIp: r.cluster_ip,
-        envId: r.id,
-        manageIp: r.manage_ip || null,
-        displayName: r.cluster_ip || r.manage_ip || r.env_name || `单节点 #${r.id}`,
-        sourceProduct,
-        product: r.env_type ? String(r.env_type).toLowerCase() : 'hci',
-        node_count: r.node_count,
-        version: r.version
-      });
-    });
-  }
-
-  if (envIds.length > 0) {
-    const ph = envIds.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.id, e.cluster_ip, e.env_scale, e.env_type, e.node_count, e.version, e.name AS env_name,
-             (SELECT n.manage_ip FROM node n WHERE n.environment_id = e.id AND n.manage_ip IS NOT NULL AND n.manage_ip != '' LIMIT 1) AS manage_ip
-      FROM environment e
-      WHERE e.id IN (${ph})
-    `, envIds);
-    rows.forEach(r => {
-      const k = buildEnvKey(r);
-      const candidate = r.env_type ? String(r.env_type).trim().toLowerCase() : null;
-      const previous = result.get(k);
-      const sourceProduct = previous && previous.sourceProduct !== candidate ? null : candidate;
-      result.set(k, {
-        envKey: k,
-        envType: r.env_scale === 'SINGLE' ? 'SINGLE' : 'CLUSTER',
-        clusterIp: r.cluster_ip,
-        envId: r.id,
-        manageIp: r.manage_ip || null,
-        displayName: r.cluster_ip || r.manage_ip || r.env_name || `单节点 #${r.id}`,
-        sourceProduct,
-        product: r.env_type ? String(r.env_type).toLowerCase() : 'hci',
-        node_count: r.node_count,
-        version: r.version
-      });
-    });
-  }
-
+  const apply = (r) => {
+    const k = buildEnvKey(r);
+    const candidate = r.env_type ? String(r.env_type).trim().toLowerCase() : null;
+    const previous = result.get(k);
+    const sourceProduct = previous && previous.sourceProduct !== candidate ? null : candidate;
+    result.set(k, toBatchItem(r, sourceProduct));
+  };
+  byCluster.forEach(apply);
+  byId.forEach(apply);
   return result;
 }
 
@@ -243,52 +239,34 @@ async function getBatchByKeys(envKeys) {
  * @returns {Promise<Map<string, string>>}
  */
 async function getBatchMaintainersByKeys(envKeys) {
-  if (!envKeys || envKeys.length === 0) return new Map();
-  const clusterIps = [];
-  const envIds = [];
-  for (const k of envKeys) {
-    const p = parseEnvKey(k);
-    if (p.kind === 'cluster' && p.clusterIp) clusterIps.push(p.clusterIp);
-    else if (p.kind === 'single' && p.envId) envIds.push(p.envId);
-  }
-
-  const pool = hardwareDb.pool;
   const result = new Map();
+  if (!envKeys || envKeys.length === 0) return result;
+  const { clusterIps, envIds } = collectKeys(envKeys);
+  const rows = await listEnvRecords();
+  const { byCluster, byId } = matchEnvRows(rows, clusterIps, envIds);
 
-  if (clusterIps.length > 0) {
-    const ph = clusterIps.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.cluster_ip, e.id, e.env_scale, u.username, u.name AS user_name
-      FROM environment e LEFT JOIN user u ON e.user_id = u.id
-      WHERE e.cluster_ip IN (${ph})
-    `, clusterIps);
-    rows.forEach(r => {
-      const v = `${r.user_name || ''}${r.username || ''}`;
-      // 同时按 cluster-{ip} 与 single-{id} 写入，兼容 env_info.env_type 与 environment.env_scale 不一致的情形
-      const kByIp = r.cluster_ip ? 'cluster-' + r.cluster_ip : null;
-      const kById = r.id != null ? 'single-' + r.id : null;
-      if (kByIp && !result.has(kByIp)) result.set(kByIp, v);
-      if (kById && !result.has(kById)) result.set(kById, v);
-    });
-  }
-
-  if (envIds.length > 0) {
-    const ph = envIds.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.cluster_ip, e.id, e.env_scale, u.username, u.name AS user_name
-      FROM environment e LEFT JOIN user u ON e.user_id = u.id
-      WHERE e.id IN (${ph})
-    `, envIds);
-    rows.forEach(r => {
-      const v = `${r.user_name || ''}${r.username || ''}`;
-      const kByIp = r.cluster_ip ? 'cluster-' + r.cluster_ip : null;
-      const kById = r.id != null ? 'single-' + r.id : null;
-      if (kByIp && !result.has(kByIp)) result.set(kByIp, v);
-      if (kById && !result.has(kById)) result.set(kById, v);
-    });
-  }
-
+  const apply = (r) => {
+    const v = `${r.user_name || ''}${r.username || ''}`;
+    // 同时按 cluster-{ip} 与 single-{id} 写入，兼容 env_info.env_type 与 environment.env_scale 不一致的情形
+    const kByIp = r.cluster_ip ? CLUSTER_PREFIX + r.cluster_ip : null;
+    const kById = r.id != null ? SINGLE_PREFIX + r.id : null;
+    if (kByIp && !result.has(kByIp)) result.set(kByIp, v);
+    if (kById && !result.has(kById)) result.set(kById, v);
+  };
+  byCluster.forEach(apply);
+  byId.forEach(apply);
   return result;
+}
+
+function nodesByEnvMap(nodeRows) {
+  const map = new Map();
+  for (const n of nodeRows) {
+    const key = idKey(n.environment_id);
+    if (key === null) continue;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(n);
+  }
+  return map;
 }
 
 /**
@@ -299,48 +277,23 @@ async function getBatchMaintainersByKeys(envKeys) {
  * @returns {Promise<Map<string, string>>}
  */
 async function getBatchVersionByKeys(envKeys) {
-  if (!envKeys || envKeys.length === 0) return new Map();
-  const clusterIps = [];
-  const envIds = [];
-  for (const k of envKeys) {
-    const p = parseEnvKey(k);
-    if (p.kind === 'cluster' && p.clusterIp) clusterIps.push(p.clusterIp);
-    else if (p.kind === 'single' && p.envId) envIds.push(p.envId);
-  }
-
-  const pool = hardwareDb.pool;
   const result = new Map();
+  if (!envKeys || envKeys.length === 0) return result;
+  const { clusterIps, envIds } = collectKeys(envKeys);
+  const rows = await listEnvRecords();
+  const nodesByEnv = nodesByEnvMap(await listNodeRecords());
+  const { byCluster, byId } = matchEnvRows(rows, clusterIps, envIds);
 
-  if (clusterIps.length > 0) {
-    const ph = clusterIps.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.cluster_ip, e.id, e.env_scale, n.product_version
-      FROM node n JOIN environment e ON n.environment_id = e.id
-      WHERE e.cluster_ip IN (${ph}) AND n.product_version IS NOT NULL AND n.product_version != ''
-    `, clusterIps);
-    rows.forEach(r => {
-      const k = buildEnvKey(r);
-      if (r.product_version && !result.has(k)) {
-        result.set(k, String(r.product_version).trim());
+  const apply = (r) => {
+    const k = buildEnvKey(r);
+    for (const n of nodesByEnv.get(idKey(r.id)) || []) {
+      if (n.product_version && !result.has(k)) {
+        result.set(k, String(n.product_version).trim());
       }
-    });
-  }
-
-  if (envIds.length > 0) {
-    const ph = envIds.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.cluster_ip, e.id, e.env_scale, n.product_version
-      FROM node n JOIN environment e ON n.environment_id = e.id
-      WHERE e.id IN (${ph}) AND n.product_version IS NOT NULL AND n.product_version != ''
-    `, envIds);
-    rows.forEach(r => {
-      const k = buildEnvKey(r);
-      if (r.product_version && !result.has(k)) {
-        result.set(k, String(r.product_version).trim());
-      }
-    });
-  }
-
+    }
+  };
+  byCluster.forEach(apply);
+  byId.forEach(apply);
   return result;
 }
 
@@ -351,51 +304,24 @@ async function getBatchVersionByKeys(envKeys) {
  * @returns {Promise<Map<string, string>>}
  */
 async function getBatchArchByKeys(envKeys) {
-  if (!envKeys || envKeys.length === 0) return new Map();
-  const clusterIps = [];
-  const envIds = [];
-  for (const k of envKeys) {
-    const p = parseEnvKey(k);
-    if (p.kind === 'cluster' && p.clusterIp) clusterIps.push(p.clusterIp);
-    else if (p.kind === 'single' && p.envId) envIds.push(p.envId);
-  }
-
-  const pool = hardwareDb.pool;
   const result = new Map();
+  if (!envKeys || envKeys.length === 0) return result;
+  const { clusterIps, envIds } = collectKeys(envKeys);
+  const rows = await listEnvRecords();
+  const nodesByEnv = nodesByEnvMap(await listNodeRecords());
+  const { byCluster, byId } = matchEnvRows(rows, clusterIps, envIds);
 
-  const processRows = (rows) => {
-    rows.forEach(r => {
-      const k = buildEnvKey(r);
-      if (r.arch && !result.has(k)) {
-        // arch 映射：新库 X86/ARM/C86 → 旧库 x86_64/arm/c86
-        const archMap = { X86: 'x86_64', ARM: 'arm', C86: 'c86' };
-        result.set(k, archMap[r.arch] || String(r.arch).toLowerCase());
+  const apply = (r) => {
+    const k = buildEnvKey(r);
+    for (const n of nodesByEnv.get(idKey(r.id)) || []) {
+      if (n.is_virtual) continue;
+      if (n.arch && !result.has(k)) {
+        result.set(k, ARCH_MAP[n.arch] || String(n.arch).toLowerCase());
       }
-    });
+    }
   };
-
-  if (clusterIps.length > 0) {
-    const ph = clusterIps.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.cluster_ip, MIN(e.id) AS id, MIN(e.env_scale) AS env_scale, n.arch
-      FROM node n JOIN environment e ON n.environment_id = e.id
-      WHERE e.cluster_ip IN (${ph}) AND n.is_virtual = 0 AND n.arch IS NOT NULL AND n.arch != ''
-      GROUP BY e.cluster_ip, n.arch
-    `, clusterIps);
-    processRows(rows);
-  }
-
-  if (envIds.length > 0) {
-    const ph = envIds.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT MIN(e.cluster_ip) AS cluster_ip, e.id, MIN(e.env_scale) AS env_scale, n.arch
-      FROM node n JOIN environment e ON n.environment_id = e.id
-      WHERE e.id IN (${ph}) AND n.is_virtual = 0 AND n.arch IS NOT NULL AND n.arch != ''
-      GROUP BY e.id, n.arch
-    `, envIds);
-    processRows(rows);
-  }
-
+  byCluster.forEach(apply);
+  byId.forEach(apply);
   return result;
 }
 
@@ -405,47 +331,18 @@ async function getBatchArchByKeys(envKeys) {
  * @returns {Promise<Map<string, string>>}
  */
 async function getBatchGroupInfoByKeys(envKeys) {
-  if (!envKeys || envKeys.length === 0) return new Map();
-  const clusterIps = [];
-  const envIds = [];
-  for (const k of envKeys) {
-    const p = parseEnvKey(k);
-    if (p.kind === 'cluster' && p.clusterIp) clusterIps.push(p.clusterIp);
-    else if (p.kind === 'single' && p.envId) envIds.push(p.envId);
-  }
-
-  const pool = hardwareDb.pool;
-  const groupMap = {
-    DFX_STABILITY: '稳定性', DFX_PERFORMANCE: '性能', DFX_RELIABILITY: '可靠性',
-    DFX_LARGE_CLUSTER: '大集群', AUTOMATION: '自动化', PLATFORM: '计算&平台', DFX_SCC: '兼容性'
-  };
   const result = new Map();
+  if (!envKeys || envKeys.length === 0) return result;
+  const { clusterIps, envIds } = collectKeys(envKeys);
+  const rows = await listEnvRecords();
+  const { byCluster, byId } = matchEnvRows(rows, clusterIps, envIds);
 
-  const processRows = (rows) => {
-    rows.forEach(r => {
-      const k = buildEnvKey(r);
-      result.set(k, groupMap[r.resource_group] || r.resource_group || '');
-    });
+  const apply = (r) => {
+    const k = buildEnvKey(r);
+    result.set(k, GROUP_MAP[r.resource_group] || r.resource_group || '');
   };
-
-  if (clusterIps.length > 0) {
-    const ph = clusterIps.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.cluster_ip, e.id, e.env_scale, e.resource_group
-      FROM environment e WHERE e.cluster_ip IN (${ph})
-    `, clusterIps);
-    processRows(rows);
-  }
-
-  if (envIds.length > 0) {
-    const ph = envIds.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.cluster_ip, e.id, e.env_scale, e.resource_group
-      FROM environment e WHERE e.id IN (${ph})
-    `, envIds);
-    processRows(rows);
-  }
-
+  byCluster.forEach(apply);
+  byId.forEach(apply);
   return result;
 }
 
@@ -455,47 +352,25 @@ async function getBatchGroupInfoByKeys(envKeys) {
  * @returns {Promise<Map<string, {node_count, vnode_count}>>}
  */
 async function getBatchNodeCountByKeys(envKeys) {
-  if (!envKeys || envKeys.length === 0) return new Map();
-  const clusterIps = [];
-  const envIds = [];
-  for (const k of envKeys) {
-    const p = parseEnvKey(k);
-    if (p.kind === 'cluster' && p.clusterIp) clusterIps.push(p.clusterIp);
-    else if (p.kind === 'single' && p.envId) envIds.push(p.envId);
-  }
-
-  const pool = hardwareDb.pool;
   const result = new Map();
+  if (!envKeys || envKeys.length === 0) return result;
+  const { clusterIps, envIds } = collectKeys(envKeys);
+  const rows = await listEnvRecords();
+  const nodesByEnv = nodesByEnvMap(await listNodeRecords());
+  const { byCluster, byId } = matchEnvRows(rows, clusterIps, envIds);
 
-  const processRows = (rows) => {
-    rows.forEach(r => {
-      const k = buildEnvKey(r);
-      if (!result.has(k)) result.set(k, { node_count: 0, vnode_count: 0 });
-      if (r.is_virtual) result.get(k).vnode_count = r.cnt;
-      else result.get(k).node_count = r.cnt;
-    });
+  const apply = (r) => {
+    const key = idKey(r.id);
+    if (!nodesByEnv.has(key)) return;
+    const k = buildEnvKey(r);
+    if (!result.has(k)) result.set(k, { node_count: 0, vnode_count: 0 });
+    for (const n of nodesByEnv.get(key) || []) {
+      if (n.is_virtual) result.get(k).vnode_count += 1;
+      else result.get(k).node_count += 1;
+    }
   };
-
-  if (clusterIps.length > 0) {
-    const ph = clusterIps.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT e.cluster_ip, MIN(e.id) AS id, MIN(e.env_scale) AS env_scale, n.is_virtual, COUNT(*) AS cnt
-      FROM node n JOIN environment e ON n.environment_id = e.id
-      WHERE e.cluster_ip IN (${ph}) GROUP BY e.cluster_ip, n.is_virtual
-    `, clusterIps);
-    processRows(rows);
-  }
-
-  if (envIds.length > 0) {
-    const ph = envIds.map(() => '?').join(',');
-    const [rows] = await pool.query(`
-      SELECT MIN(e.cluster_ip) AS cluster_ip, e.id, MIN(e.env_scale) AS env_scale, n.is_virtual, COUNT(*) AS cnt
-      FROM node n JOIN environment e ON n.environment_id = e.id
-      WHERE e.id IN (${ph}) GROUP BY e.id, n.is_virtual
-    `, envIds);
-    processRows(rows);
-  }
-
+  byCluster.forEach(apply);
+  byId.forEach(apply);
   return result;
 }
 

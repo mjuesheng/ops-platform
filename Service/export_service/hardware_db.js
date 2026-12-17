@@ -1,12 +1,15 @@
 /**
- * 硬件数据库服务模块
+ * 硬件数据库服务模块（数据源：硬件信息平台 REST API）
  * 处理 hardware_db 相关的查询操作
  *
- * 新库 schema（fastapi_db @ 198.51.100.38）：
+ * 数据来源：硬件信息平台 REST API（配置见 config/hardware_api.yaml），
+ * 不再直连 fastapi_db；数据集通过 export_service/hardware_api.js 拉取并按 TTL 缓存。
+ *
+ * 新平台数据模型（原 fastapi_db）：
  * - cluster → environment（cluster_ip 仍作为关联键）
  * - node + vnode → node（is_virtual 区分）
- * - component_*.esn → component_*.server_id 外键（JOIN server 拿 esn）
- * - bmc_ip / bmc_usr / bmc_pwd / esn / manage_usr / manage_pwd 移到 server 表
+ * - component_*.esn → component_*.server_id 外键（通过 server 拿 esn）
+ * - bmc_ip / bmc_usr / bmc_pwd / esn / manage_usr / manage_pwd 在 server 上
  *
  * 返回值保持旧库字段名 + 旧取值约定，业务层零改动：
  * - product 字段返回小写（hci/scp/hci_sec），按版本号映射 hci_sec
@@ -16,32 +19,10 @@
  * - user_info 字段返回 "姓名工号" 拼接字符串
  */
 
-const mysql = require('mysql2/promise');
 const config = require('../../config');
 const logger = require('../utils/logger');
+const api = require('./hardware_api');
 const log = logger.createLogger('hardware');
-
-// 数据库配置
-const hwDbConfig = config.loadDatabaseConfig().hardware_db || {};
-
-// 创建连接池
-// idleTimeout: 空闲 60s 主动断开，配合服务端 wait_timeout=600 双保险，避免连接残留堆积
-// connectionLimit 50→20：本服务实测峰值 3 个并发，50 远超需求且对上游 DB 不友好
-const pool = mysql.createPool({
-  host: hwDbConfig.host,
-  port: hwDbConfig.port || 3306,
-  user: hwDbConfig.user,
-  password: hwDbConfig.password,
-  database: hwDbConfig.database,
-  waitForConnections: true,
-  connectionLimit: 20,
-  queueLimit: 100,
-  connectTimeout: 3000,
-  idleTimeout: 60000,
-  timezone: '+08:00',
-  enableKeepAlive: true,
-  keepAliveInitialDelay: 10000
-});
 
 // ============================================================
 // 字段映射工具：新库 enum → 旧库取值（保持业务代码兼容）
@@ -109,11 +90,226 @@ function mapStatusOldToNew(oldStatus) {
   return map[oldStatus] || oldStatus;
 }
 
-
 // 拼接维护人字符串（旧库 user_info 格式："姓名工号"）
 function buildUserInfo(username, name) {
   if (!username && !name) return '';
   return `${name || ''}${username || ''}`;
+}
+
+// ============================================================
+// 数据集索引（由 hardware_api 拉取后内存归并）
+// ============================================================
+
+const COMPONENT_FETCH_CONCURRENCY = 8;
+
+function idKey(value) {
+  return value === null || value === undefined ? null : String(value);
+}
+
+// 旧 SQL 返回的 id 为数字，硬件 API 为字符串；兼容转换
+function numericId(value) {
+  if (value === null || value === undefined) return value;
+  return /^\d+$/.test(String(value)) ? Number(value) : value;
+}
+
+function byIdAsc(a, b) {
+  return Number(a.id) - Number(b.id);
+}
+
+function nodeStatus(n) {
+  if (n.is_idle) return 'idle';
+  if (!n.is_healthy) return 'warning';
+  return 'online';
+}
+
+function locationText(floor, rackColumn, rackNumber) {
+  return [floor, rackColumn, rackNumber]
+    .filter(v => v !== null && v !== undefined && v !== '')
+    .join('-');
+}
+
+function buildIndex(ds) {
+  const envById = new Map();
+  const envByClusterIp = new Map();
+  const nodesByEnvId = new Map();
+  const nodeByManageIp = new Map();
+  const serverById = new Map();
+  const serverByEsn = new Map();
+  const userById = new Map();
+
+  for (const e of ds.environments) {
+    envById.set(idKey(e.id), e);
+    if (e.cluster_ip) envByClusterIp.set(e.cluster_ip, e);
+  }
+  for (const n of ds.nodes) {
+    if (n.environment_id !== null && n.environment_id !== undefined) {
+      const key = idKey(n.environment_id);
+      if (!nodesByEnvId.has(key)) nodesByEnvId.set(key, []);
+      nodesByEnvId.get(key).push(n);
+    }
+    if (n.manage_ip && !nodeByManageIp.has(n.manage_ip)) nodeByManageIp.set(n.manage_ip, n);
+  }
+  for (const s of ds.servers) {
+    serverById.set(idKey(s.id), s);
+    if (s.esn && !serverByEsn.has(s.esn)) serverByEsn.set(s.esn, s);
+  }
+  for (const u of ds.users) userById.set(idKey(u.id), u);
+
+  return { ds, envById, envByClusterIp, nodesByEnvId, nodeByManageIp, serverById, serverByEsn, userById };
+}
+
+async function loadIndex() {
+  const ds = await api.loadDatasets();
+  return buildIndex(ds);
+}
+
+function envNodes(idx, envId) {
+  const list = idx.nodesByEnvId.get(idKey(envId));
+  return list ? list.slice() : [];
+}
+
+function envUser(idx, env) {
+  const u = env.user_id !== null && env.user_id !== undefined ? idx.userById.get(idKey(env.user_id)) : null;
+  if (u) return { username: u.username || null, user_name: u.name || null };
+  return { username: null, user_name: null };
+}
+
+function envUserInfoString(idx, env) {
+  const u = envUser(idx, env);
+  return buildUserInfo(u.username, u.user_name) || env.user_name || '';
+}
+
+// SINGLE 环境 cluster_ip 为空：优先按 cluster_ip 找，回退按 node.manage_ip 反查
+function findEnvByIpOrManageIp(idx, ip) {
+  const direct = idx.envByClusterIp.get(ip);
+  if (direct) return direct;
+  const node = idx.nodeByManageIp.get(ip);
+  if (!node || node.environment_id === null || node.environment_id === undefined) return null;
+  return idx.envById.get(idKey(node.environment_id)) || null;
+}
+
+function buildNodeRow(idx, n, opts = {}) {
+  const env = n.environment_id !== null && n.environment_id !== undefined
+    ? idx.envById.get(idKey(n.environment_id)) || null
+    : null;
+  const server = n.server_id !== null && n.server_id !== undefined
+    ? idx.serverById.get(idKey(n.server_id)) || null
+    : null;
+  const envObj = env || {};
+  const floor = server ? server.floor : null;
+  const rackColumn = server ? server.rack_column : null;
+  const rackNumber = server ? server.rack_number : null;
+
+  const row = {
+    id: n.id,
+    manage_ip: n.manage_ip,
+    manage_pwd: n.manage_pwd,
+    os_info: n.os_info,
+    product_version: n.product_version,
+    node_type: n.node_type ? String(n.node_type).toLowerCase() : n.node_type,
+    arch: mapArchNewToOld(n.arch) || n.arch,
+    is_virtual: n.is_virtual ? 1 : 0,
+    environment_id: n.environment_id,
+    server_id: n.server_id,
+    user_id: n.user_id,
+    pool_id: n.pool_id,
+    is_idle: n.is_idle,
+    is_healthy: n.is_healthy,
+    esn: server ? server.esn : null
+  };
+
+  if (opts.vnode) {
+    row.host_ip = server ? server.manage_ip : null;
+  } else {
+    row.bmc_ip = server ? server.bmc_ip : null;
+    row.bmc_usr = server ? server.bmc_usr : null;
+    row.bmc_pwd = server ? server.bmc_pwd : null;
+    row.brand = server ? server.brand : null;
+    row.vendor = server ? server.vendor : null;
+    row.model = server ? server.model : null;
+    row.server_manage_usr = server ? server.manage_usr : null;
+    row.server_manage_pwd = server ? server.manage_pwd : null;
+  }
+
+  row.floor = floor;
+  row.rack_column = rackColumn;
+  row.rack_number = rackNumber;
+  row.cluster_ip = env ? env.cluster_ip : null;
+  row.env_type = env ? env.env_type : null;
+  row.env_version = env ? env.version : null;
+  row.product = mapProductNewToOld(envObj.env_type, envObj.version);
+  if (!opts.vnode) {
+    row.bmc_info = row.bmc_usr && row.bmc_pwd ? `${row.bmc_ip} ${row.bmc_usr}/${row.bmc_pwd}` : null;
+  }
+  row.location = locationText(floor, rackColumn, rackNumber);
+  row.status = nodeStatus(n);
+  return row;
+}
+
+function emptyComponents() {
+  return {
+    cpu: [], memory: [], disk: [], nic: [], gpu: [], hba: [], power: [], raid: [], ex_storage: []
+  };
+}
+
+function pickFields(rows, fields) {
+  const list = Array.isArray(rows) ? rows : [];
+  return list.map(r => {
+    const out = {};
+    for (const f of fields) {
+      const raw = r[f] === undefined ? null : r[f];
+      out[f] = f === 'server_id' ? numericId(raw) : raw;
+    }
+    return out;
+  });
+}
+
+const SUMMARY_COMPONENT_PROJECTIONS = {
+  nic: ['server_id', 'dev_name', 'model', 'vendor', 'interface_type', 'link_status', 'max_speed', 'optical_module'],
+  cpu: ['server_id', 'model', 'vendor', 'core_count', 'thread_count', 'slot', 'max_speed', 'arch'],
+  memory: ['server_id', 'model', 'vendor', 'capacity', 'slot', 'speed', 'dev_name'],
+  hba: ['server_id', 'dev_name', 'model', 'vendor', 'link_status', 'controller_chip_model', 'firmware_version'],
+  disk: ['server_id', 'model', 'vendor', 'capacity', 'type', 'interface_type', 'dev_name']
+};
+
+const DETAIL_COMPONENT_PROJECTIONS = {
+  nic: ['id', 'dev_name', 'model', 'vendor', 'interface_type', 'link_status', 'max_speed', 'optical_module', 'mac_address'],
+  hba: ['id', 'dev_name', 'model', 'vendor', 'link_status', 'controller_chip_model', 'firmware_version'],
+  cpu: ['id', 'model', 'vendor', 'core_count', 'thread_count', 'slot', 'max_speed', 'arch'],
+  memory: ['id', 'model', 'vendor', 'capacity', 'slot', 'speed', 'dev_name'],
+  disk: ['id', 'model', 'vendor', 'capacity', 'type', 'interface_type', 'dev_name']
+};
+
+/**
+ * 批量拉取多个 server 的组件（并发分批，避免瞬时压力过大）
+ * @param {Array<number|string>} serverIds
+ * @returns {Promise<Map<string, object>>}
+ */
+async function fetchComponentsMap(serverIds) {
+  const unique = [...new Set(serverIds.filter(v => v !== null && v !== undefined).map(idKey))];
+  const map = new Map();
+  for (let i = 0; i < unique.length; i += COMPONENT_FETCH_CONCURRENCY) {
+    const chunk = unique.slice(i, i + COMPONENT_FETCH_CONCURRENCY);
+    const results = await Promise.all(chunk.map(id => api.fetchServerComponents(id)));
+    chunk.forEach((id, idx) => map.set(id, results[idx]));
+  }
+  return map;
+}
+
+// 组件内存容量（"64 GB"、"49152 MB"、"2 TB" 或旧数字 MB）→ GB
+function capacityToGB(value) {
+  if (value === null || value === undefined || value === '') return 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value / 1024 : 0;
+  const match = String(value).trim().match(/^(-?[\d.]+)\s*([A-Za-z]+)?/);
+  if (!match) return 0;
+  const num = Number(match[1]);
+  if (!Number.isFinite(num)) return 0;
+  const unit = (match[2] || 'MB').toUpperCase();
+  if (unit === 'TB' || unit === 'T') return num * 1024;
+  if (unit === 'GB' || unit === 'G') return num;
+  if (unit === 'MB' || unit === 'M') return num / 1024;
+  if (unit === 'KB' || unit === 'K') return num / (1024 * 1024);
+  return num / 1024;
 }
 
 // ============================================================
@@ -124,53 +320,30 @@ function buildUserInfo(username, name) {
  * 获取集群信息（旧字段名兼容返回）
  */
 async function getClusterInfo(clusterIp) {
-  let [rows] = await pool.query(`
-    SELECT e.id, e.cluster_ip, e.name, e.env_type, e.node_count, e.status, e.purpose,
-           e.cluster_mask, e.cluster_gateway, e.resource_group,
-           e.user_id, u.username, u.name AS user_name,
-           e.version, e.arch, e.env_scale, e.pool_id, e.is_fixed
-    FROM environment e
-    LEFT JOIN user u ON e.user_id = u.id
-    WHERE e.cluster_ip = ?
-  `, [clusterIp]);
-
-  // SINGLE 环境 cluster_ip 为 NULL，回退按 node.manage_ip 反查 environment
-  if (rows.length === 0) {
-    [rows] = await pool.query(`
-      SELECT e.id, e.cluster_ip, e.name, e.env_type, e.node_count, e.status, e.purpose,
-             e.cluster_mask, e.cluster_gateway, e.resource_group,
-             e.user_id, u.username, u.name AS user_name,
-             e.version, e.arch, e.env_scale, e.pool_id, e.is_fixed
-      FROM environment e
-      LEFT JOIN user u ON e.user_id = u.id
-      JOIN node n ON n.environment_id = e.id
-      WHERE n.manage_ip = ?
-      LIMIT 1
-    `, [clusterIp]);
-  }
-
-  if (rows.length === 0) return null;
-  const r = rows[0];
+  const idx = await loadIndex();
+  const env = findEnvByIpOrManageIp(idx, clusterIp);
+  if (!env) return null;
+  const u = envUser(idx, env);
   return {
-    id: r.id,
-    cluster_ip: r.cluster_ip,
-    name: r.name,
-    product: mapProductNewToOld(r.env_type, r.version),
-    env_type: r.env_type,
-    user_info: buildUserInfo(r.username, r.user_name),
-    user_id: r.user_id,
-    group_info: mapGroupInfoNewToOld(r.resource_group),
-    resource_group: r.resource_group,
-    node_count: r.node_count,
-    cluster_status: mapStatusNewToOld(r.status),
-    status: r.status,
-    purpose: r.purpose,
-    remark: null, // 新库 environment 表无 remark 字段
-    version: r.version,
-    arch: r.arch,
-    env_scale: r.env_scale,
-    pool_id: r.pool_id,
-    is_fixed: r.is_fixed
+    id: env.id,
+    cluster_ip: env.cluster_ip,
+    name: env.name,
+    product: mapProductNewToOld(env.env_type, env.version),
+    env_type: env.env_type,
+    user_info: buildUserInfo(u.username, u.user_name) || env.user_name || '',
+    user_id: env.user_id,
+    group_info: mapGroupInfoNewToOld(env.resource_group),
+    resource_group: env.resource_group,
+    node_count: env.node_count,
+    cluster_status: mapStatusNewToOld(env.status),
+    status: env.status,
+    purpose: env.purpose,
+    remark: null,
+    version: env.version,
+    arch: env.arch,
+    env_scale: env.env_scale,
+    pool_id: env.pool_id,
+    is_fixed: env.is_fixed
   };
 }
 
@@ -178,93 +351,77 @@ async function getClusterInfo(clusterIp) {
  * 获取集群列表（旧字段名兼容返回）
  */
 async function getClusterList(filters = {}) {
-  let query = `
-    SELECT e.id, e.cluster_ip, e.env_type, e.env_scale, e.node_count, e.status, e.purpose,
-           e.name AS env_name, e.resource_group, e.user_id, u.username, u.name AS user_name, e.version, e.arch,
-           (SELECT n.manage_ip FROM node n WHERE n.environment_id = e.id AND n.manage_ip IS NOT NULL AND n.manage_ip != '' LIMIT 1) AS manage_ip
-    FROM environment e
-    LEFT JOIN user u ON e.user_id = u.id
-    WHERE 1=1
-  `;
-  const params = [];
+  const idx = await loadIndex();
+  const list = idx.ds.environments.slice().sort((a, b) => {
+    if ((a.cluster_ip === null || a.cluster_ip === undefined) !== (b.cluster_ip === null || b.cluster_ip === undefined)) {
+      return a.cluster_ip === null || a.cluster_ip === undefined ? 1 : -1;
+    }
+    const ipA = a.cluster_ip || '';
+    const ipB = b.cluster_ip || '';
+    if (ipA !== ipB) return ipA < ipB ? -1 : 1;
+    return Number(a.id) - Number(b.id);
+  });
 
-  if (filters.cluster_ip) {
-    query += ' AND e.cluster_ip LIKE ?';
-    params.push(`%${filters.cluster_ip}%`);
-  }
-  if (filters.user_info) {
-    query += ' AND (u.username LIKE ? OR u.name LIKE ? OR CONCAT(u.username, u.name) LIKE ?)';
-    const kw = `%${filters.user_info}%`;
-    params.push(kw, kw, kw);
-  }
-  if (filters.group_info) {
-    const newGroup = mapGroupInfoOldToNew(filters.group_info) || filters.group_info;
-    query += ' AND e.resource_group = ?';
-    params.push(newGroup);
-  }
-  if (filters.purpose) {
-    query += ' AND e.purpose LIKE ?';
-    params.push(`%${filters.purpose}%`);
-  }
-  if (filters.cluster_status) {
-    const newStatus = mapStatusOldToNew(filters.cluster_status) || filters.cluster_status;
-    query += ' AND e.status = ?';
-    params.push(newStatus);
-  }
+  const wantedGroup = filters.group_info
+    ? (mapGroupInfoOldToNew(filters.group_info) || filters.group_info)
+    : null;
+  const wantedStatus = filters.cluster_status
+    ? (mapStatusOldToNew(filters.cluster_status) || filters.cluster_status)
+    : null;
+  const userKw = filters.user_info ? String(filters.user_info) : null;
+  const ipKw = filters.cluster_ip ? String(filters.cluster_ip) : null;
+  const purposeKw = filters.purpose ? String(filters.purpose) : null;
 
-  query += ' ORDER BY e.cluster_ip IS NULL, e.cluster_ip ASC, e.id ASC';
+  const result = [];
+  for (const env of list) {
+    if (ipKw && !String(env.cluster_ip || '').includes(ipKw)) continue;
+    const u = envUser(idx, env);
+    if (userKw) {
+      const userInfo = buildUserInfo(u.username, u.user_name);
+      const concatUserName = `${u.username || ''}${u.user_name || ''}`;
+      const hit = [u.username || '', u.user_name || '', concatUserName].some(v => v.includes(userKw));
+      if (!hit && !userInfo.includes(userKw)) continue;
+    }
+    if (wantedGroup && env.resource_group !== wantedGroup) continue;
+    if (purposeKw && !String(env.purpose || '').includes(purposeKw)) continue;
+    if (wantedStatus && env.status !== wantedStatus) continue;
 
-  const [rows] = await pool.query(query, params);
-  return rows.map(r => ({
-    id: r.id,
-    cluster_ip: r.cluster_ip,
-    manage_ip: r.manage_ip || null,
-    env_name: r.env_name || null,
-    env_scale: r.env_scale,
-    version: r.version || null,
-    arch: mapArchNewToOld(r.arch) || r.arch || null,
-    product: mapProductNewToOld(r.env_type, r.version),
-    sourceProduct: r.env_type ? String(r.env_type).trim().toLowerCase() : null,
-    user_info: buildUserInfo(r.username, r.user_name),
-    group_info: mapGroupInfoNewToOld(r.resource_group),
-    node_count: r.node_count,
-    cluster_status: mapStatusNewToOld(r.status),
-    purpose: r.purpose,
-    remark: null
-  }));
+    const firstManageIp = envNodes(idx, env.id)
+      .map(n => n.manage_ip)
+      .find(v => v !== null && v !== undefined && v !== '');
+    result.push({
+      id: env.id,
+      cluster_ip: env.cluster_ip,
+      manage_ip: firstManageIp || null,
+      env_name: env.name || null,
+      env_scale: env.env_scale,
+      version: env.version || null,
+      arch: mapArchNewToOld(env.arch) || env.arch || null,
+      product: mapProductNewToOld(env.env_type, env.version),
+      sourceProduct: env.env_type ? String(env.env_type).trim().toLowerCase() : null,
+      user_info: buildUserInfo(u.username, u.user_name),
+      group_info: mapGroupInfoNewToOld(env.resource_group),
+      node_count: env.node_count,
+      cluster_status: mapStatusNewToOld(env.status),
+      purpose: env.purpose,
+      remark: null
+    });
+  }
+  return result;
 }
 
 /**
  * 获取节点信息（HCI 节点，is_virtual=0）
- * JOIN server 拿 bmc_ip / esn / manage_usr
+ * 通过 server 拿 bmc_ip / esn / manage_usr
  */
 async function getNodeInfo(clusterIp) {
-  const [rows] = await pool.query(`
-    SELECT n.id, n.manage_ip, n.manage_pwd, n.os_info, n.product_version,
-           n.node_type, n.arch, n.is_virtual, n.environment_id, n.server_id,
-           n.user_id, n.pool_id, n.is_idle, n.is_healthy,
-           s.esn, s.bmc_ip, s.bmc_usr, s.bmc_pwd, s.brand, s.vendor, s.model,
-           s.manage_usr AS server_manage_usr, s.manage_pwd AS server_manage_pwd,
-           s.floor, s.rack_column, s.rack_number,
-           e.cluster_ip, e.env_type, e.version AS env_version
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    LEFT JOIN server s ON n.server_id = s.id
-    WHERE e.cluster_ip = ? AND n.is_virtual = 0
-  `, [clusterIp]);
-
-  return rows.map(r => ({
-    ...r,
-    product: mapProductNewToOld(r.env_type, r.env_version),
-    arch: mapArchNewToOld(r.arch) || r.arch,
-    // 兼容旧字段名
-    cluster_ip: r.cluster_ip,
-    bmc_info: r.bmc_usr && r.bmc_pwd ? `${r.bmc_ip} ${r.bmc_usr}/${r.bmc_pwd}` : null,
-    node_type: r.node_type ? String(r.node_type).toLowerCase() : r.node_type,
-    location: [r.floor, r.rack_column, r.rack_number].filter(v => v !== null && v !== undefined && v !== '').join('-'),
-    // 与 getAllNodesStatus 口径一致：is_idle→idle、!is_healthy→warning、否则 online
-    status: r.is_idle ? 'idle' : (!r.is_healthy ? 'warning' : 'online')
-  }));
+  const idx = await loadIndex();
+  const env = idx.envByClusterIp.get(clusterIp);
+  if (!env) return [];
+  return envNodes(idx, env.id)
+    .filter(n => !n.is_virtual)
+    .sort(byIdAsc)
+    .map(n => buildNodeRow(idx, n));
 }
 
 /**
@@ -272,89 +429,71 @@ async function getNodeInfo(clusterIp) {
  * 与 getNodeInfo 不同：getNodeInfo 按 cluster_ip 查（单节点 cluster_ip 为 NULL 拿不到）
  */
 async function getNodesByEnvId(envId) {
-  const [rows] = await pool.query(`
-    SELECT n.id AS node_id, n.manage_ip, n.node_type, n.is_virtual,
-           s.brand, s.vendor, s.model, s.esn
-    FROM node n
-    LEFT JOIN server s ON n.server_id = s.id
-    WHERE n.environment_id = ?
-    ORDER BY n.is_virtual ASC, n.id ASC
-  `, [envId]);
-  return rows.map(r => ({
-    node_id: r.node_id,
-    manage_ip: r.manage_ip || null,
-    node_type: r.node_type ? String(r.node_type).toLowerCase() : null,
-    is_virtual: !!r.is_virtual,
-    brand: r.brand || null,
-    vendor: r.vendor || null,
-    model: r.model || null,
-    esn: r.esn || null
-  }));
+  const idx = await loadIndex();
+  return envNodes(idx, envId)
+    .slice()
+    .sort((a, b) => (a.is_virtual ? 1 : 0) - (b.is_virtual ? 1 : 0) || Number(a.id) - Number(b.id))
+    .map(n => {
+      const server = n.server_id !== null && n.server_id !== undefined
+        ? idx.serverById.get(idKey(n.server_id)) || null
+        : null;
+      return {
+        node_id: n.id,
+        manage_ip: n.manage_ip || null,
+        node_type: n.node_type ? String(n.node_type).toLowerCase() : null,
+        is_virtual: !!n.is_virtual,
+        brand: server ? server.brand || null : null,
+        vendor: server ? server.vendor || null : null,
+        model: server ? server.model || null : null,
+        esn: server ? server.esn || null : null
+      };
+    });
 }
 
 /**
  * 获取虚拟节点信息（SCP，is_virtual=1）
  */
 async function getVnodeInfo(clusterIp) {
-  const [rows] = await pool.query(`
-    SELECT n.id, n.manage_ip, n.manage_pwd, n.os_info, n.product_version,
-           n.node_type, n.arch, n.is_virtual, n.environment_id, n.server_id,
-           n.user_id, n.pool_id, n.is_idle, n.is_healthy,
-           s.esn, s.manage_ip AS host_ip,
-           s.floor, s.rack_column, s.rack_number,
-           e.cluster_ip, e.env_type, e.version AS env_version
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    LEFT JOIN server s ON n.server_id = s.id
-    WHERE e.cluster_ip = ? AND n.is_virtual = 1
-  `, [clusterIp]);
-
-  return rows.map(r => ({
-    ...r,
-    product: mapProductNewToOld(r.env_type, r.env_version),
-    arch: mapArchNewToOld(r.arch) || r.arch,
-    cluster_ip: r.cluster_ip,
-    node_type: r.node_type ? String(r.node_type).toLowerCase() : r.node_type,
-    location: [r.floor, r.rack_column, r.rack_number].filter(v => v !== null && v !== undefined && v !== '').join('-'),
-    // 与 getAllNodesStatus 口径一致：is_idle→idle、!is_healthy→warning、否则 online
-    status: r.is_idle ? 'idle' : (!r.is_healthy ? 'warning' : 'online')
-  }));
+  const idx = await loadIndex();
+  const env = idx.envByClusterIp.get(clusterIp);
+  if (!env) return [];
+  return envNodes(idx, env.id)
+    .filter(n => !!n.is_virtual)
+    .sort(byIdAsc)
+    .map(n => buildNodeRow(idx, n, { vnode: true }));
 }
 
 /**
  * 批量获取 HCI 集群的位置（多节点位置去重，全相同只返回一个）
  * @param {string[]} clusterIps
  * @returns {Promise<Map<string, string>>} cluster_ip -> location 字符串
- *   - 多节点位置相同：返回单个位置（如 "24-F-A02"）
- *   - 多节点位置不同：返回多个位置用 " | " 分隔（如 "24-F-A02 | 24-F-A03"）
- *   - 无数据：map 中无此 key（调用方 fallback '-'）
  */
 async function getBatchClusterLocation(clusterIps) {
-  if (!clusterIps || clusterIps.length === 0) return new Map();
-  const placeholders = clusterIps.map(() => '?').join(',');
-  const [rows] = await pool.query(`
-    SELECT e.cluster_ip, n.id AS node_id, s.floor, s.rack_column, s.rack_number
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    LEFT JOIN server s ON n.server_id = s.id
-    WHERE n.is_virtual = 0 AND e.cluster_ip IN (${placeholders})
-    ORDER BY e.cluster_ip, n.id ASC
-  `, clusterIps);
-
-  const byCluster = new Map();
-  rows.forEach(r => {
-    if (!byCluster.has(r.cluster_ip)) byCluster.set(r.cluster_ip, []);
-    byCluster.get(r.cluster_ip).push(r);
-  });
-
   const result = new Map();
-  byCluster.forEach((nodes, ip) => {
-    const locations = nodes
-      .map(n => [n.floor, n.rack_column, n.rack_number].filter(v => v !== null && v !== undefined && v !== '').join('-'))
-      .filter(v => v !== '');
-    if (locations.length === 0) return;  // 无位置信息，不加入 map
-    const unique = [...new Set(locations)];
-    result.set(ip, unique.join(' | '));
+  if (!clusterIps || clusterIps.length === 0) return result;
+  const idx = await loadIndex();
+  const wanted = new Set(clusterIps);
+  const byCluster = new Map();
+  for (const env of idx.ds.environments) {
+    if (!env.cluster_ip || !wanted.has(env.cluster_ip)) continue;
+    const nodes = envNodes(idx, env.id)
+      .filter(n => !n.is_virtual)
+      .sort(byIdAsc);
+    for (const n of nodes) {
+      const server = n.server_id !== null && n.server_id !== undefined
+        ? idx.serverById.get(idKey(n.server_id)) || null
+        : null;
+      const location = server
+        ? locationText(server.floor, server.rack_column, server.rack_number)
+        : '';
+      if (!byCluster.has(env.cluster_ip)) byCluster.set(env.cluster_ip, []);
+      byCluster.get(env.cluster_ip).push(location);
+    }
+  }
+  byCluster.forEach((locations, ip) => {
+    const valid = locations.filter(v => v !== '');
+    if (valid.length === 0) return;
+    result.set(ip, [...new Set(valid)].join(' | '));
   });
   return result;
 }
@@ -366,44 +505,34 @@ async function getBatchClusterLocation(clusterIps) {
  * @returns {Promise<Map<string, string>>} scp_cluster_ip -> hci_cluster_ip
  */
 async function getBatchScpHostClusterIp(scpClusterIps) {
-  if (!scpClusterIps || scpClusterIps.length === 0) return new Map();
-  const placeholders = scpClusterIps.map(() => '?').join(',');
-  // 思路：
-  //   1) 每 SCP 集群取第一个 vnode 的 server_id（按 node.id ASC）
-  //   2) 该 server 上找第一个 HCI 节点（is_virtual=0，按 node.id ASC）所属 environment 的 cluster_ip
-  // 用子查询逐层取首行，避免 GROUP BY 与 only_full_group_by 冲突
-  const [rows] = await pool.query(`
-    SELECT scp_e.cluster_ip AS scp_cluster_ip,
-           hci_e.cluster_ip AS hci_cluster_ip
-    FROM environment scp_e
-    JOIN (
-      SELECT environment_id, server_id
-      FROM (
-        SELECT vn.environment_id, vn.server_id, vn.id AS vnode_id,
-               ROW_NUMBER() OVER (PARTITION BY vn.environment_id ORDER BY vn.id ASC) AS rn
-        FROM node vn
-        WHERE vn.is_virtual = 1
-      ) AS t
-      WHERE rn = 1
-    ) AS first_vn ON first_vn.environment_id = scp_e.id
-    LEFT JOIN (
-      SELECT t.server_id, t.environment_id
-      FROM (
-        SELECT hn.server_id, hn.environment_id,
-               ROW_NUMBER() OVER (PARTITION BY hn.server_id ORDER BY hn.id ASC) AS rn
-        FROM node hn
-        WHERE hn.is_virtual = 0
-      ) AS t
-      WHERE t.rn = 1
-    ) AS first_hn ON first_hn.server_id = first_vn.server_id
-    LEFT JOIN environment hci_e ON hci_e.id = first_hn.environment_id
-    WHERE scp_e.cluster_ip IN (${placeholders})
-  `, scpClusterIps);
-
   const result = new Map();
-  rows.forEach(r => {
-    if (r.hci_cluster_ip) result.set(r.scp_cluster_ip, r.hci_cluster_ip);
-  });
+  if (!scpClusterIps || scpClusterIps.length === 0) return result;
+  const idx = await loadIndex();
+  const wanted = new Set(scpClusterIps);
+
+  // 每个 server 上按 node.id 升序的第一个物理节点
+  const firstPhysicalByServer = new Map();
+  for (const n of idx.ds.nodes.filter(v => !v.is_virtual).sort(byIdAsc)) {
+    if (n.server_id === null || n.server_id === undefined) continue;
+    const key = idKey(n.server_id);
+    if (!firstPhysicalByServer.has(key)) firstPhysicalByServer.set(key, n);
+  }
+  // 每个 env 上按 node.id 升序的第一个虚拟节点
+  const firstVnodeByEnv = new Map();
+  for (const n of idx.ds.nodes.filter(v => !!v.is_virtual).sort(byIdAsc)) {
+    if (n.environment_id === null || n.environment_id === undefined) continue;
+    if (!firstVnodeByEnv.has(n.environment_id)) firstVnodeByEnv.set(n.environment_id, n);
+  }
+
+  for (const env of idx.ds.environments) {
+    if (!env.cluster_ip || !wanted.has(env.cluster_ip)) continue;
+    const firstVnode = firstVnodeByEnv.get(env.id);
+    if (!firstVnode || firstVnode.server_id === null || firstVnode.server_id === undefined) continue;
+    const firstPhysical = firstPhysicalByServer.get(idKey(firstVnode.server_id));
+    if (!firstPhysical || firstPhysical.environment_id === null || firstPhysical.environment_id === undefined) continue;
+    const hostEnv = idx.envById.get(idKey(firstPhysical.environment_id));
+    if (hostEnv && hostEnv.cluster_ip) result.set(env.cluster_ip, hostEnv.cluster_ip);
+  }
   return result;
 }
 
@@ -428,62 +557,30 @@ async function getNodes(productType, clusterIp) {
  * 用 env_info.cluster_ip（实际是 manage_ip）反查同 environment_id 下的所有节点。
  */
 async function getNodeInfoByManageIp(manageIp) {
-  const [rows] = await pool.query(`
-    SELECT n.id, n.manage_ip, n.manage_pwd, n.os_info, n.product_version,
-           n.node_type, n.arch, n.is_virtual, n.environment_id, n.server_id,
-           n.user_id, n.pool_id, n.is_idle, n.is_healthy,
-           s.esn, s.bmc_ip, s.bmc_usr, s.bmc_pwd, s.brand, s.vendor, s.model,
-           s.manage_usr AS server_manage_usr, s.manage_pwd AS server_manage_pwd,
-           s.floor, s.rack_column, s.rack_number,
-           e.cluster_ip, e.env_type, e.version AS env_version
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    LEFT JOIN server s ON n.server_id = s.id
-    WHERE n.environment_id = (
-        SELECT n2.environment_id FROM node n2 WHERE n2.manage_ip = ? LIMIT 1
-    ) AND n.is_virtual = 0
-  `, [manageIp]);
-
-  return rows.map(r => ({
-    ...r,
-    product: mapProductNewToOld(r.env_type, r.env_version),
-    arch: mapArchNewToOld(r.arch) || r.arch,
-    cluster_ip: r.cluster_ip,
-    bmc_info: r.bmc_usr && r.bmc_pwd ? `${r.bmc_ip} ${r.bmc_usr}/${r.bmc_pwd}` : null,
-    node_type: r.node_type ? String(r.node_type).toLowerCase() : r.node_type,
-    location: [r.floor, r.rack_column, r.rack_number].filter(v => v !== null && v !== undefined && v !== '').join('-'),
-    status: r.is_idle ? 'idle' : (!r.is_healthy ? 'warning' : 'online')
-  }));
+  const idx = await loadIndex();
+  const ref = idx.nodeByManageIp.get(manageIp);
+  if (!ref || ref.environment_id === null || ref.environment_id === undefined) return [];
+  const env = idx.envById.get(idKey(ref.environment_id));
+  if (!env) return [];
+  return envNodes(idx, env.id)
+    .filter(n => !n.is_virtual)
+    .sort(byIdAsc)
+    .map(n => buildNodeRow(idx, n));
 }
 
 /**
  * 按 manage_ip 反查虚拟节点信息（SINGLE 环境回退路径）
  */
 async function getVnodeInfoByManageIp(manageIp) {
-  const [rows] = await pool.query(`
-    SELECT n.id, n.manage_ip, n.manage_pwd, n.os_info, n.product_version,
-           n.node_type, n.arch, n.is_virtual, n.environment_id, n.server_id,
-           n.user_id, n.pool_id, n.is_idle, n.is_healthy,
-           s.esn, s.manage_ip AS host_ip,
-           s.floor, s.rack_column, s.rack_number,
-           e.cluster_ip, e.env_type, e.version AS env_version
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    LEFT JOIN server s ON n.server_id = s.id
-    WHERE n.environment_id = (
-        SELECT n2.environment_id FROM node n2 WHERE n2.manage_ip = ? LIMIT 1
-    ) AND n.is_virtual = 1
-  `, [manageIp]);
-
-  return rows.map(r => ({
-    ...r,
-    product: mapProductNewToOld(r.env_type, r.env_version),
-    arch: mapArchNewToOld(r.arch) || r.arch,
-    cluster_ip: r.cluster_ip,
-    node_type: r.node_type ? String(r.node_type).toLowerCase() : r.node_type,
-    location: [r.floor, r.rack_column, r.rack_number].filter(v => v !== null && v !== undefined && v !== '').join('-'),
-    status: r.is_idle ? 'idle' : (!r.is_healthy ? 'warning' : 'online')
-  }));
+  const idx = await loadIndex();
+  const ref = idx.nodeByManageIp.get(manageIp);
+  if (!ref || ref.environment_id === null || ref.environment_id === undefined) return [];
+  const env = idx.envById.get(idKey(ref.environment_id));
+  if (!env) return [];
+  return envNodes(idx, env.id)
+    .filter(n => !!n.is_virtual)
+    .sort(byIdAsc)
+    .map(n => buildNodeRow(idx, n, { vnode: true }));
 }
 
 /**
@@ -491,57 +588,42 @@ async function getVnodeInfoByManageIp(manageIp) {
  * SCP 用 is_virtual=1，其他用 is_virtual=0
  */
 async function getClusterNodeIps(clusterIp) {
-  const cluster = await getClusterInfo(clusterIp);
-  const product = (cluster?.product || 'hci').toLowerCase();
-  const isVirtual = product === 'scp' ? 1 : 0;
-
-  // SINGLE 环境 cluster_ip 为 NULL，优先用 environment_id 查
-  const [rows] = cluster?.id
-    ? await pool.query(`
-        SELECT manage_ip FROM node WHERE environment_id = ? AND is_virtual = ? AND manage_ip IS NOT NULL AND manage_ip != ''
-      `, [cluster.id, isVirtual])
-    : await pool.query(`
-        SELECT n.manage_ip
-        FROM node n
-        JOIN environment e ON n.environment_id = e.id
-        WHERE e.cluster_ip = ? AND n.is_virtual = ? AND n.manage_ip IS NOT NULL AND n.manage_ip != ''
-      `, [clusterIp, isVirtual]);
-
-  return rows.map(r => r.manage_ip).join(',');
+  const idx = await loadIndex();
+  const env = findEnvByIpOrManageIp(idx, clusterIp);
+  if (!env) return '';
+  const product = mapProductNewToOld(env.env_type, env.version);
+  const wantVirtual = product === 'scp';
+  return envNodes(idx, env.id)
+    .filter(n => !!n.is_virtual === wantVirtual)
+    .filter(n => n.manage_ip !== null && n.manage_ip !== undefined && n.manage_ip !== '')
+    .map(n => n.manage_ip)
+    .join(',');
 }
 
 /**
  * 获取节点密码（HCI，is_virtual=0）
  */
 async function getNodePassword(clusterIp) {
-  const cluster = await getClusterInfo(clusterIp);
-  const [rows] = cluster?.id
-    ? await pool.query(`SELECT manage_ip, manage_pwd FROM node WHERE environment_id = ? AND is_virtual = 0 LIMIT 1`, [cluster.id])
-    : await pool.query(`
-        SELECT n.manage_ip, n.manage_pwd
-        FROM node n
-        JOIN environment e ON n.environment_id = e.id
-        WHERE e.cluster_ip = ? AND n.is_virtual = 0
-        LIMIT 1
-      `, [clusterIp]);
-  return rows.length > 0 ? { ip: rows[0].manage_ip, password: rows[0].manage_pwd } : null;
+  const idx = await loadIndex();
+  const env = findEnvByIpOrManageIp(idx, clusterIp);
+  if (!env) return null;
+  const node = envNodes(idx, env.id)
+    .filter(n => !n.is_virtual)
+    .sort(byIdAsc)[0];
+  return node ? { ip: node.manage_ip, password: node.manage_pwd } : null;
 }
 
 /**
  * 获取虚拟节点密码（SCP，is_virtual=1）
  */
 async function getVnodePassword(clusterIp) {
-  const cluster = await getClusterInfo(clusterIp);
-  const [rows] = cluster?.id
-    ? await pool.query(`SELECT manage_ip, manage_pwd FROM node WHERE environment_id = ? AND is_virtual = 1 LIMIT 1`, [cluster.id])
-    : await pool.query(`
-        SELECT n.manage_ip, n.manage_pwd
-        FROM node n
-        JOIN environment e ON n.environment_id = e.id
-        WHERE e.cluster_ip = ? AND n.is_virtual = 1
-        LIMIT 1
-      `, [clusterIp]);
-  return rows.length > 0 ? { ip: rows[0].manage_ip, password: rows[0].manage_pwd } : null;
+  const idx = await loadIndex();
+  const env = findEnvByIpOrManageIp(idx, clusterIp);
+  if (!env) return null;
+  const node = envNodes(idx, env.id)
+    .filter(n => !!n.is_virtual)
+    .sort(byIdAsc)[0];
+  return node ? { ip: node.manage_ip, password: node.manage_pwd } : null;
 }
 
 /**
@@ -587,66 +669,64 @@ async function getClusterAuthInfo(clusterIp) {
 
 /**
  * 获取集群 CPU 架构
- * 新库直接读 node.arch，无需 JOIN component_cpu
+ * 新库直接读 node.arch，无需查 component_cpu
  */
 async function getClusterArch(productType, clusterIp) {
   const product = (productType || 'hci').toLowerCase();
+  const idx = await loadIndex();
 
-  // HCI 优先读 node.arch（虚拟节点可能无 arch，跳过 is_virtual=0）
+  // HCI 优先读 node.arch（虚拟节点可能无 arch，跳过 is_virtual）
   if (product.includes('hci')) {
-    const [rows] = await pool.query(`
-      SELECT n.arch
-      FROM node n
-      JOIN environment e ON n.environment_id = e.id
-      WHERE e.cluster_ip = ? AND n.is_virtual = 0 AND n.arch IS NOT NULL
-      LIMIT 1
-    `, [clusterIp]);
-    if (rows.length > 0 && rows[0].arch) {
-      return mapArchNewToOld(rows[0].arch) || '-';
+    const env = idx.envByClusterIp.get(clusterIp);
+    if (env) {
+      const node = envNodes(idx, env.id)
+        .filter(n => !n.is_virtual && n.arch)
+        .sort(byIdAsc)[0];
+      if (node && node.arch) return mapArchNewToOld(node.arch) || '-';
     }
   }
 
   // 兜底：从 environment.arch 读（SCP 集群 / HCI 节点无 arch 时）
-  const [envRows] = await pool.query(
-    `SELECT arch FROM environment WHERE cluster_ip = ? AND arch IS NOT NULL AND arch != '' LIMIT 1`,
-    [clusterIp]
-  );
-  if (envRows.length > 0 && envRows[0].arch) {
-    return mapArchNewToOld(envRows[0].arch) || '-';
-  }
+  const env = idx.envByClusterIp.get(clusterIp);
+  if (env && env.arch) return mapArchNewToOld(env.arch) || '-';
   return '-';
 }
 
 /**
  * 根据 ESN 获取节点硬件信息
- * 新库 component_* 用 server_id 外键，需要 JOIN server
+ * 新库 component_* 用 server_id 外键，通过 server 取组件
  */
 async function getNodeHardwareByEsn(esn) {
   log.info(`[硬件查询] 开始查询ESN: ${esn}`);
 
   if (!esn) {
-    log.warn(`[硬件查询] ESN为空`);
+    log.warn('[硬件查询] ESN为空');
     return null;
   }
 
-  const hwTables = ['cpu', 'disk', 'ex_storage', 'gpu', 'hba', 'memory', 'nic', 'power', 'raid'];
+  const idx = await loadIndex();
+  const server = idx.serverByEsn.get(esn);
   const result = {};
+  for (const table of Object.keys(emptyComponents())) {
+    result[table] = [];
+  }
+  if (!server) {
+    const stats = Object.entries(result).map(([k, v]) => `${k}=${v.length}`).join(', ');
+    log.info(`[硬件查询] 查询结果: ${stats}`);
+    return result;
+  }
 
-  for (const table of hwTables) {
-    const fullTable = `component_${table}`;
-    try {
-      const [rows] = await pool.query(
-        `SELECT c.* FROM ${fullTable} c JOIN server s ON c.server_id = s.id WHERE s.esn = ?`,
-        [esn]
-      );
+  try {
+    const components = await api.fetchServerComponents(server.id);
+    for (const table of Object.keys(result)) {
+      const rows = Array.isArray(components[table]) ? components[table] : [];
       result[table] = rows;
       if (rows.length > 0) {
-        log.info(`[硬件查询] ${fullTable}: 找到 ${rows.length} 条记录`);
+        log.info(`[硬件查询] component_${table}: 找到 ${rows.length} 条记录`);
       }
-    } catch (e) {
-      log.error(`[硬件查询] 查询 ${fullTable} 失败: ${e.message}`);
-      result[table] = [];
     }
+  } catch (e) {
+    log.error(`[硬件查询] 查询服务器 ${server.id} 硬件组件失败: ${e.message}`);
   }
 
   const stats = Object.entries(result).map(([k, v]) => `${k}=${v.length}`).join(', ');
@@ -656,15 +736,23 @@ async function getNodeHardwareByEsn(esn) {
 
 /**
  * 获取集群硬件概览
- * 新库：environment → node → server → component_* 三层 JOIN
- * 注意：新库 component_cpu / component_memory 通过 server_id 关联，旧库用 node_ip 关联
  */
 async function getClusterHardwareOverview(clusterIp) {
-  const cluster = await getClusterInfo(clusterIp);
-  if (!cluster) return null;
+  const idx = await loadIndex();
+  const env = idx.envByClusterIp.get(clusterIp);
+  if (!env) return null;
+  const cluster = {
+    id: env.id,
+    node_count: env.node_count,
+    group_info: mapGroupInfoNewToOld(env.resource_group),
+    purpose: env.purpose,
+    cluster_status: mapStatusNewToOld(env.status)
+  };
 
-  const nodes = await getNodeInfo(clusterIp);
-  const serverIds = nodes.filter(n => n.server_id).map(n => n.server_id);
+  const nodes = envNodes(idx, env.id).filter(n => !n.is_virtual).sort(byIdAsc);
+  const serverIds = nodes
+    .filter(n => n.server_id !== null && n.server_id !== undefined)
+    .map(n => n.server_id);
 
   if (serverIds.length === 0) {
     return {
@@ -677,26 +765,58 @@ async function getClusterHardwareOverview(clusterIp) {
     };
   }
 
-  const ph = serverIds.map(() => '?').join(',');
-  const [cpuRows] = await pool.query(
-    `SELECT COALESCE(SUM(cores), 0) as total FROM component_cpu WHERE server_id IN (${ph})`,
-    serverIds
-  );
-  const [memRows] = await pool.query(
-    `SELECT COALESCE(SUM(size), 0) as total FROM component_memory WHERE server_id IN (${ph})`,
-    serverIds
-  );
+  const compMap = await fetchComponentsMap(serverIds);
+  let totalCores = 0;
+  let totalMemoryGB = 0;
+  for (const comps of compMap.values()) {
+    for (const cpu of comps.cpu || []) {
+      const cores = Number.parseInt(String(cpu.core_count ?? ''), 10);
+      if (Number.isFinite(cores)) totalCores += cores;
+    }
+    for (const mem of comps.memory || []) {
+      totalMemoryGB += capacityToGB(mem.capacity);
+    }
+  }
 
   return {
     nodeCount: cluster.node_count || nodes.length,
-    totalCpuCores: cpuRows[0]?.total || 0,
-    totalMemoryGB: Math.round((memRows[0]?.total || 0) / 1024),
+    totalCpuCores: totalCores,
+    totalMemoryGB: Math.round(totalMemoryGB),
     groupInfo: cluster.group_info,
     purpose: cluster.purpose,
     status: cluster.cluster_status
   };
 }
 
+// ============================================================
+// 平台库连接（env_info 查询）
+// ============================================================
+
+/**
+ * 获取 dfx_ops_console 数据库连接池
+ */
+let opsPoolCache = null;
+async function getOpsPool() {
+  if (opsPoolCache) return { pool: opsPoolCache, config: null };
+
+  const dbConfig = config.loadDatabaseConfig();
+  const MySQL = require('mysql2/promise');
+  opsPoolCache = MySQL.createPool({
+    host: dbConfig.platform_db.production.host,
+    port: dbConfig.platform_db.production.port || 3306,
+    user: dbConfig.platform_db.production.user,
+    password: dbConfig.platform_db.production.password,
+    database: dbConfig.platform_db.production.database,
+    waitForConnections: true,
+    connectionLimit: 3,
+    queueLimit: 0,
+    connectTimeout: 3000,
+    idleTimeout: 60000,
+    timezone: '+08:00'
+  });
+
+  return { pool: opsPoolCache, config: dbConfig.dfx_ops_console };
+}
 
 /**
  * 获取所有节点的认证信息
@@ -723,62 +843,44 @@ async function getAllNodesCredentials(clusterIp = null, fromOpsPlatform = true) 
     return [];
   }
 
-  const ph = clusterIps.map(() => '?').join(',');
-  const [nodes] = await pool.query(`
-    SELECT e.cluster_ip, e.env_type, e.version AS env_version,
-           n.manage_ip, n.manage_pwd, n.node_type, n.is_virtual, n.os_info,
-           s.bmc_ip, s.bmc_usr, s.bmc_pwd
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    LEFT JOIN server s ON n.server_id = s.id
-    WHERE n.manage_ip IS NOT NULL
-      AND e.cluster_ip IN (${ph})
-    ORDER BY e.cluster_ip, n.manage_ip
-  `, clusterIps);
+  const idx = await loadIndex();
+  const wanted = new Set(clusterIps);
+  const rows = [];
+  for (const env of idx.ds.environments) {
+    if (!env.cluster_ip || !wanted.has(env.cluster_ip)) continue;
+    for (const n of envNodes(idx, env.id)) {
+      if (n.manage_ip === null || n.manage_ip === undefined) continue;
+      rows.push({ env, node: n });
+    }
+  }
 
-  return nodes.map(row => {
-    const bmcUser = row.bmc_usr;
-    const bmcPwd = row.bmc_pwd;
+  rows.sort((a, b) => {
+    if (a.env.cluster_ip !== b.env.cluster_ip) return a.env.cluster_ip < b.env.cluster_ip ? -1 : 1;
+    const ipA = a.node.manage_ip || '';
+    const ipB = b.node.manage_ip || '';
+    if (ipA !== ipB) return ipA < ipB ? -1 : 1;
+    return Number(a.node.id) - Number(b.node.id);
+  });
+
+  return rows.map(({ env, node }) => {
+    const server = node.server_id !== null && node.server_id !== undefined
+      ? idx.serverById.get(idKey(node.server_id)) || null
+      : null;
     return {
-      clusterIp: row.cluster_ip,
-      product: mapProductNewToOld(row.env_type, row.env_version),
-      manageIp: row.manage_ip,
+      clusterIp: env.cluster_ip,
+      product: mapProductNewToOld(env.env_type, env.version),
+      manageIp: node.manage_ip,
       manageUser: 'root',
-      managePassword: row.manage_pwd ? row.manage_pwd + 'sangfornetwork' : null,
-      managePort: row.is_virtual ? 22345 : 22,
-      bmcIp: row.bmc_ip,
-      bmcUser: bmcUser,
-      bmcPassword: bmcPwd,
+      managePassword: node.manage_pwd ? node.manage_pwd + 'sangfornetwork' : null,
+      managePort: node.is_virtual ? 22345 : 22,
+      bmcIp: server ? server.bmc_ip : null,
+      bmcUser: server ? server.bmc_usr : null,
+      bmcPassword: server ? server.bmc_pwd : null,
       bmcPort: 443,
-      osInfo: row.os_info,
-      nodeType: row.node_type ? String(row.node_type).toLowerCase() : row.node_type
+      osInfo: node.os_info,
+      nodeType: node.node_type ? String(node.node_type).toLowerCase() : node.node_type
     };
   });
-}
-
-/**
- * 获取 dfx_ops_console 数据库连接池
- */
-let opsPoolCache = null;
-async function getOpsPool() {
-  if (opsPoolCache) return { pool: opsPoolCache, config: null };
-
-  const dbConfig = config.loadDatabaseConfig();
-  const MySQL = require('mysql2/promise');
-  opsPoolCache = MySQL.createPool({
-    host: dbConfig.platform_db.production.host,
-    port: dbConfig.platform_db.production.port || 3306,
-    user: dbConfig.platform_db.production.user,
-    password: dbConfig.platform_db.production.password,
-    database: dbConfig.platform_db.production.database,
-    waitForConnections: true,
-    connectionLimit: 3,
-    queueLimit: 0,
-    idleTimeout: 60000,
-    timezone: '+08:00'
-  });
-
-  return { pool: opsPoolCache, config: dbConfig.dfx_ops_console };
 }
 
 // ============================================================
@@ -788,91 +890,82 @@ async function getOpsPool() {
 /**
  * 按 IP 批量查环境信息（统一适配集群 + 单节点）
  *
- * 旧实现 getBatchCluster* 系列用 `WHERE e.cluster_ip IN (...)`，
- * 单节点环境 cluster_ip=NULL、IP 落在 node.manage_ip，全部漏掉。
- * 这里一条 SQL LEFT JOIN node，集群/单节点都能命中，hit_ip 作 key 返回。
- *
  * @param {string[]} ips - 想查的 IP 列表（cluster_ip 或 manage_ip）
- * @param {string[]} fields - 想要的字段，从 'maintainer'|'product'|'basicInfo'|'arch'|'groupInfo' 里选
+ * @param {string[]} fields - 从 'maintainer'|'product'|'basicInfo'|'arch'|'groupInfo' 里选
  * @returns {Promise<Map<string, object>>} Map<ip, {...requestedFields}>
  */
 async function getBatchEnvInfoByIps(ips, fields) {
   const result = new Map();
   if (!ips || ips.length === 0 || !fields || fields.length === 0) return result;
 
+  const idx = await loadIndex();
   const want = new Set(fields);
-  const ph = ips.map(() => '?').join(',');
+  const ipSet = new Set(ips);
 
-  // 一条 SQL：cluster_ip 或 manage_ip 任一命中即返回；LEFT JOIN node/user 拿齐所有可能字段
-  const [rows] = await pool.query(`
-    SELECT
-      COALESCE(e.cluster_ip, n.manage_ip) AS hit_ip,
-      e.env_type, e.version, e.node_count, e.resource_group, e.user_id,
-      n.arch, n.is_virtual,
-      u.username, u.name AS user_name
-    FROM environment e
-    LEFT JOIN node n ON n.environment_id = e.id
-    LEFT JOIN user u ON e.user_id = u.id
-    WHERE e.cluster_ip IN (${ph}) OR n.manage_ip IN (${ph})
-  `, [...ips, ...ips]);
-
-  // 集群 env 因 LEFT JOIN node 产生多行（每节点一行），用 Map 按 hit_ip 去重，先到先得
-  // 同一 env 的 env_type/version/node_count/resource_group/user_id 跨行相同，安全
-  // arch 是 per-node 字段，单独"取第一个非空"（与旧 getBatchClusterArch 的 is_virtual=0 语义一致）
-  for (const r of rows) {
-    if (!r.hit_ip) continue;
-    const ip = r.hit_ip;
-    let entry = result.get(ip);
+  const applyRow = (env, node) => {
+    const hitIp = env.cluster_ip || (node ? node.manage_ip : null);
+    if (!hitIp) return;
+    let entry = result.get(hitIp);
     if (!entry) {
       entry = {};
-      result.set(ip, entry);
+      result.set(hitIp, entry);
     }
+    const u = envUser(idx, env);
     if (want.has('maintainer') && entry.maintainer === undefined) {
-      entry.maintainer = buildUserInfo(r.username, r.user_name) || null;
+      entry.maintainer = buildUserInfo(u.username, u.user_name) || null;
     }
     if (want.has('product') && entry.product === undefined) {
-      entry.product = mapProductNewToOld(r.env_type, r.version);
+      entry.product = mapProductNewToOld(env.env_type, env.version);
     }
     if (want.has('basicInfo') && entry.basicInfo === undefined) {
       entry.basicInfo = {
-        product: mapProductNewToOld(r.env_type, r.version),
-        node_count: r.node_count
+        product: mapProductNewToOld(env.env_type, env.version),
+        node_count: env.node_count
       };
     }
     if (want.has('groupInfo') && entry.groupInfo === undefined) {
-      entry.groupInfo = mapGroupInfoNewToOld(r.resource_group) || '';
+      entry.groupInfo = mapGroupInfoNewToOld(env.resource_group) || '';
     }
-    // arch 取第一个非空且 is_virtual=0 的（与旧 getBatchClusterArch 一致）
-    if (want.has('arch') && entry.arch === undefined && r.is_virtual === 0 && r.arch) {
-      entry.arch = mapArchNewToOld(r.arch);
+    // arch 取第一个非空且物理节点（与旧 getBatchClusterArch 一致）
+    if (want.has('arch') && entry.arch === undefined && node && !node.is_virtual && node.arch) {
+      entry.arch = mapArchNewToOld(node.arch);
+    }
+  };
+
+  for (const env of idx.ds.environments) {
+    const nodes = envNodes(idx, env.id);
+    const clusterMatched = !!(env.cluster_ip && ipSet.has(env.cluster_ip));
+    if (nodes.length === 0) {
+      if (clusterMatched) applyRow(env, null);
+      continue;
+    }
+    for (const n of nodes) {
+      const nodeMatched = !!(n.manage_ip && ipSet.has(n.manage_ip));
+      if (clusterMatched || nodeMatched) applyRow(env, n);
     }
   }
   return result;
 }
 
 /**
- * 批量获取环境产品版本（从 node 表，含 is_virtual=0/1）
+ * 批量获取环境产品版本（从 node 取 node.product_version，含 is_virtual=0/1）
  */
 async function getBatchEnvVersion(clusterIps) {
-  if (!clusterIps || clusterIps.length === 0) return new Map();
-  const ph = clusterIps.map(() => '?').join(',');
-  const [rows] = await pool.query(`
-    SELECT e.cluster_ip, n.product_version
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    WHERE e.cluster_ip IN (${ph}) AND n.product_version IS NOT NULL AND n.product_version != ''
-  `, clusterIps);
-
   const versionMap = new Map();
-  rows.forEach(r => {
-    if (r.product_version) versionMap.set(r.cluster_ip, r.product_version.trim());
-  });
+  if (!clusterIps || clusterIps.length === 0) return versionMap;
+  const idx = await loadIndex();
+  const wanted = new Set(clusterIps);
+  for (const env of idx.ds.environments) {
+    if (!env.cluster_ip || !wanted.has(env.cluster_ip)) continue;
+    for (const n of envNodes(idx, env.id)) {
+      if (n.product_version) versionMap.set(env.cluster_ip, String(n.product_version).trim());
+    }
+  }
   return versionMap;
 }
 
 /**
  * 批量获取集群基础信息（product + node_count）
- * 单节点兼容：通过 getBatchEnvInfoByIps 统一查询
  */
 async function getBatchClusterBasicInfo(clusterIps) {
   const full = await getBatchEnvInfoByIps(clusterIps, ['basicInfo']);
@@ -884,8 +977,7 @@ async function getBatchClusterBasicInfo(clusterIps) {
 }
 
 /**
- * 批量获取集群 CPU 架构（新库直接读 node.arch）
- * 单节点兼容：通过 getBatchEnvInfoByIps 统一查询
+ * 批量获取集群 CPU 架构（直接读 node.arch）
  */
 async function getBatchClusterArch(clusterIps) {
   const full = await getBatchEnvInfoByIps(clusterIps, ['arch']);
@@ -898,7 +990,6 @@ async function getBatchClusterArch(clusterIps) {
 
 /**
  * 批量获取集群维护人（拼接 user.username + user.name 保持旧格式）
- * 单节点兼容：通过 getBatchEnvInfoByIps 统一查询
  */
 async function getBatchClusterMaintainer(clusterIps) {
   const full = await getBatchEnvInfoByIps(clusterIps, ['maintainer']);
@@ -910,8 +1001,7 @@ async function getBatchClusterMaintainer(clusterIps) {
 }
 
 /**
- * 批量获取集群产品类型（小写返回，按版本号映射 hci_sec）
- * 单节点兼容：通过 getBatchEnvInfoByIps 统一查询
+ * 批量获取集群产品类型（小写返回）
  */
 async function getBatchClusterProduct(clusterIps) {
   const full = await getBatchEnvInfoByIps(clusterIps, ['product']);
@@ -924,7 +1014,6 @@ async function getBatchClusterProduct(clusterIps) {
 
 /**
  * 批量获取集群分组信息（resource_group → 中文 group_info 兼容）
- * 单节点兼容：通过 getBatchEnvInfoByIps 统一查询
  */
 async function getBatchClusterGroupInfo(clusterIps) {
   const full = await getBatchEnvInfoByIps(clusterIps, ['groupInfo']);
@@ -937,75 +1026,56 @@ async function getBatchClusterGroupInfo(clusterIps) {
 
 /**
  * 获取集群产品类型 + 节点 IP 列表
- * 新库 node_list 字段取消，从 node 表反查 GROUP_CONCAT
  */
 async function getClusterProductAndNodeList(clusterIp) {
-  const [rows] = await pool.query(`
-    SELECT e.env_type, e.version,
-           (SELECT GROUP_CONCAT(n.manage_ip) FROM node n
-            WHERE n.environment_id = e.id AND n.manage_ip IS NOT NULL) AS node_list
-    FROM environment e
-    WHERE e.cluster_ip = ?
-  `, [clusterIp]);
-
-  if (rows.length === 0) return null;
+  const idx = await loadIndex();
+  const env = idx.envByClusterIp.get(clusterIp);
+  if (!env) return null;
   return {
-    product: mapProductNewToOld(rows[0].env_type, rows[0].version),
-    node_list: rows[0].node_list || ''
+    product: mapProductNewToOld(env.env_type, env.version),
+    node_list: envNodes(idx, env.id)
+      .filter(n => n.manage_ip !== null && n.manage_ip !== undefined)
+      .map(n => n.manage_ip)
+      .join(',')
   };
 }
 
 /**
  * 按 manage_ip 反查集群产品类型 + 节点 IP 列表
- * 用于 SINGLE 环境：hardware_db.environment.cluster_ip 为 NULL，
- * 但 env_info.cluster_ip 填的是 manage_ip，按 cluster_ip 查不到时回退用 manage_ip 查。
+ * 用于 SINGLE 环境：hardware_db.environment.cluster_ip 为 NULL
  */
 async function getClusterProductAndNodeListByManageIp(manageIp) {
-  const [rows] = await pool.query(`
-    SELECT e.id, e.env_type, e.version,
-           (SELECT GROUP_CONCAT(n2.manage_ip) FROM node n2
-            WHERE n2.environment_id = e.id AND n2.manage_ip IS NOT NULL) AS node_list
-    FROM environment e
-    JOIN node n ON n.environment_id = e.id AND n.manage_ip = ?
-    LIMIT 1
-  `, [manageIp]);
-
-  if (rows.length === 0) return null;
+  const idx = await loadIndex();
+  const ref = idx.nodeByManageIp.get(manageIp);
+  if (!ref || ref.environment_id === null || ref.environment_id === undefined) return null;
+  const env = idx.envById.get(idKey(ref.environment_id));
+  if (!env) return null;
   return {
-    product: mapProductNewToOld(rows[0].env_type, rows[0].version),
-    node_list: rows[0].node_list || ''
+    product: mapProductNewToOld(env.env_type, env.version),
+    node_list: envNodes(idx, env.id)
+      .filter(n => n.manage_ip !== null && n.manage_ip !== undefined)
+      .map(n => n.manage_ip)
+      .join(',')
   };
 }
 
 /**
- * 批量获取集群节点数（新库 node.is_virtual 区分 HCI/SCP）
+ * 批量获取集群节点数（node.is_virtual 区分 HCI/SCP）
  */
 async function getBatchNodeCount(clusterIps) {
   const result = new Map();
   if (!clusterIps || clusterIps.length === 0) return result;
-  const ph = clusterIps.map(() => '?').join(',');
-
   clusterIps.forEach(ip => result.set(ip, { node_count: 0, vnode_count: 0 }));
 
-  const [rows] = await pool.query(`
-    SELECT e.cluster_ip, n.is_virtual, COUNT(*) AS cnt
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    WHERE e.cluster_ip IN (${ph})
-    GROUP BY e.cluster_ip, n.is_virtual
-  `, clusterIps);
-
-  rows.forEach(r => {
-    if (!result.has(r.cluster_ip)) {
-      result.set(r.cluster_ip, { node_count: 0, vnode_count: 0 });
-    }
-    if (r.is_virtual === 1 || r.is_virtual === true) {
-      result.get(r.cluster_ip).vnode_count = r.cnt;
-    } else {
-      result.get(r.cluster_ip).node_count = r.cnt;
-    }
-  });
-
+  const idx = await loadIndex();
+  const wanted = new Set(clusterIps);
+  for (const env of idx.ds.environments) {
+    if (!env.cluster_ip || !wanted.has(env.cluster_ip)) continue;
+    const nodes = envNodes(idx, env.id);
+    const nodeCount = nodes.filter(n => !n.is_virtual).length;
+    const vnodeCount = nodes.filter(n => !!n.is_virtual).length;
+    result.set(env.cluster_ip, { node_count: nodeCount, vnode_count: vnodeCount });
+  }
   return result;
 }
 
@@ -1013,58 +1083,43 @@ async function getBatchNodeCount(clusterIps) {
  * 获取单集群节点的 product_version（fallback 用）
  */
 async function getNodeProductVersion(clusterIp) {
-  const [rows] = await pool.query(`
-    SELECT n.product_version
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    WHERE e.cluster_ip = ? AND n.product_version IS NOT NULL
-    LIMIT 1
-  `, [clusterIp]);
-  if (rows.length === 0) return null;
-  return rows[0].product_version || null;
+  const idx = await loadIndex();
+  const env = idx.envByClusterIp.get(clusterIp);
+  if (!env) return null;
+  const node = envNodes(idx, env.id)
+    .filter(n => n.product_version !== null && n.product_version !== undefined)
+    .sort(byIdAsc)[0];
+  if (!node) return null;
+  return node.product_version || null;
 }
 
 /**
- * 按 cluster_ip 批量查 environment.version（HCI 集群版本号，varchar(64)）
- * 用于 SCP issue 模板里 az_name（HCI 集群 IP）→ HCI 版本填充
- * 单节点 env cluster_ip=NULL 不会命中，az_name 是集群 IP 时用得到
+ * 按 cluster_ip 批量查 environment.version（HCI 集群版本号）
  */
 async function getBatchEnvVersionByClusterIp(clusterIps) {
   const result = new Map();
   if (!clusterIps || clusterIps.length === 0) return result;
-  const ph = clusterIps.map(() => '?').join(',');
-  const [rows] = await pool.query(`
-    SELECT cluster_ip, version
-    FROM environment
-    WHERE cluster_ip IN (${ph}) AND version IS NOT NULL AND version != ''
-  `, clusterIps);
-  rows.forEach(r => {
-    if (r.version) result.set(r.cluster_ip, r.version.trim());
-  });
+  const idx = await loadIndex();
+  const wanted = new Set(clusterIps);
+  for (const env of idx.ds.environments) {
+    if (env.cluster_ip && wanted.has(env.cluster_ip) && env.version) {
+      result.set(env.cluster_ip, String(env.version).trim());
+    }
+  }
   return result;
 }
 
 /**
  * 获取集群节点列表含 CPU 架构（用于监控页面）
- * 新库直接读 node.arch，无需 JOIN component_cpu
  */
 async function getNodesWithArch(clusterIp) {
-  const [rows] = await pool.query(`
-    SELECT n.*, n.arch,
-           s.esn, s.bmc_ip, s.bmc_usr, s.bmc_pwd, s.brand, s.vendor, s.model,
-           e.cluster_ip, e.env_type, e.version AS env_version
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    LEFT JOIN server s ON n.server_id = s.id
-    WHERE e.cluster_ip = ? AND n.is_virtual = 0
-  `, [clusterIp]);
-
-  return rows.map(r => ({
-    ...r,
-    arch: mapArchNewToOld(r.arch) || r.arch,
-    cluster_ip: r.cluster_ip,
-    product: mapProductNewToOld(r.env_type, r.env_version)
-  }));
+  const idx = await loadIndex();
+  const env = idx.envByClusterIp.get(clusterIp);
+  if (!env) return [];
+  return envNodes(idx, env.id)
+    .filter(n => !n.is_virtual)
+    .sort(byIdAsc)
+    .map(n => buildNodeRow(idx, n));
 }
 
 /**
@@ -1073,28 +1128,23 @@ async function getNodesWithArch(clusterIp) {
 async function getBatchClusterFullInfo(clusterIps) {
   const result = new Map();
   if (!clusterIps || clusterIps.length === 0) return result;
-  const ph = clusterIps.map(() => '?').join(',');
-  const [rows] = await pool.query(`
-    SELECT e.cluster_ip, e.env_type, e.version, e.status, e.purpose,
-           e.resource_group, e.user_id, e.node_count,
-           u.username, u.name AS user_name
-    FROM environment e
-    LEFT JOIN user u ON e.user_id = u.id
-    WHERE e.cluster_ip IN (${ph})
-  `, clusterIps);
-  rows.forEach(r => {
-    result.set(r.cluster_ip, {
-      cluster_ip: r.cluster_ip,
-      cluster_status: mapStatusNewToOld(r.status),
-      status: r.status,
-      purpose: r.purpose,
+  const idx = await loadIndex();
+  const wanted = new Set(clusterIps);
+  for (const env of idx.ds.environments) {
+    if (!env.cluster_ip || !wanted.has(env.cluster_ip)) continue;
+    const u = envUser(idx, env);
+    result.set(env.cluster_ip, {
+      cluster_ip: env.cluster_ip,
+      cluster_status: mapStatusNewToOld(env.status),
+      status: env.status,
+      purpose: env.purpose,
       remark: null,
-      product: mapProductNewToOld(r.env_type, r.version),
-      user_info: buildUserInfo(r.username, r.user_name),
-      group_info: mapGroupInfoNewToOld(r.resource_group),
-      node_count: r.node_count
+      product: mapProductNewToOld(env.env_type, env.version),
+      user_info: buildUserInfo(u.username, u.user_name),
+      group_info: mapGroupInfoNewToOld(env.resource_group),
+      node_count: env.node_count
     });
-  });
+  }
   return result;
 }
 
@@ -1102,308 +1152,292 @@ async function getBatchClusterFullInfo(clusterIps) {
  * 获取单集群完整信息（用于流水线同步规则 CRUD）
  */
 async function getClusterFullInfo(clusterIp) {
-  const [rows] = await pool.query(`
-    SELECT e.cluster_ip, e.env_type, e.version, e.status, e.purpose,
-           e.resource_group, e.user_id, e.node_count,
-           u.username, u.name AS user_name,
-           (SELECT GROUP_CONCAT(n.manage_ip) FROM node n
-            WHERE n.environment_id = e.id AND n.manage_ip IS NOT NULL) AS node_list
-    FROM environment e
-    LEFT JOIN user u ON e.user_id = u.id
-    WHERE e.cluster_ip = ?
-  `, [clusterIp]);
-
-  if (rows.length === 0) return null;
-  const r = rows[0];
+  const idx = await loadIndex();
+  const env = idx.envByClusterIp.get(clusterIp);
+  if (!env) return null;
+  const u = envUser(idx, env);
   return {
-    cluster_ip: r.cluster_ip,
-    cluster_status: mapStatusNewToOld(r.status),
-    status: r.status,
-    purpose: r.purpose,
+    cluster_ip: env.cluster_ip,
+    cluster_status: mapStatusNewToOld(env.status),
+    status: env.status,
+    purpose: env.purpose,
     remark: null,
-    product: mapProductNewToOld(r.env_type, r.version),
-    user_info: buildUserInfo(r.username, r.user_name),
-    group_info: mapGroupInfoNewToOld(r.resource_group),
-    node_count: r.node_count,
-    node_list: r.node_list || ''
+    product: mapProductNewToOld(env.env_type, env.version),
+    user_info: buildUserInfo(u.username, u.user_name),
+    group_info: mapGroupInfoNewToOld(env.resource_group),
+    node_count: env.node_count,
+    node_list: envNodes(idx, env.id)
+      .filter(n => n.manage_ip !== null && n.manage_ip !== undefined)
+      .map(n => n.manage_ip)
+      .join(',')
   };
 }
 
 /**
  * 获取所有节点的 manage_ip + status + cluster_ip
- * 新库 node.is_idle + node.is_healthy 两个布尔字段，需映射到旧 status 字符串
- * 旧 status 取值：online/offline/idle 等（业务代码主要判断是否 idle）
  */
 async function getAllNodesStatus() {
-  const [rows] = await pool.query(`
-    SELECT n.manage_ip, n.is_idle, n.is_healthy, n.is_virtual,
-           e.cluster_ip
-    FROM node n
-    JOIN environment e ON n.environment_id = e.id
-    WHERE n.manage_ip IS NOT NULL AND n.manage_ip != ''
-  `);
-
-  // 映射 is_idle/is_healthy → 旧 status 字符串
-  return rows.map(r => {
-    let status;
-    if (r.is_idle) status = 'idle';
-    else if (!r.is_healthy) status = 'warning';
-    else status = 'online';
-    return {
-      manage_ip: r.manage_ip,
-      status: status,
-      cluster_ip: r.cluster_ip,
-      is_virtual: r.is_virtual ? 1 : 0
-    };
-  });
+  const idx = await loadIndex();
+  const rows = [];
+  for (const env of idx.ds.environments) {
+    for (const n of envNodes(idx, env.id)) {
+      if (n.manage_ip === null || n.manage_ip === undefined || n.manage_ip === '') continue;
+      rows.push({
+        manage_ip: n.manage_ip,
+        status: nodeStatus(n),
+        cluster_ip: env.cluster_ip,
+        is_virtual: n.is_virtual ? 1 : 0
+      });
+    }
+  }
+  return rows;
 }
 
 /**
- * 获取所有外置存储列表（external_storage 表）
- * 直接展示新库数据，无需导入/转换
+ * 获取所有外置存储列表
  */
 async function getStorageList() {
-  const [rows] = await pool.query(`
-    SELECT id, asset_code, storage_type, manage_ip, asset_owner, resource_group,
-           floor, rack_column, rack_number, status, remark,
-           created_at, updated_at
-    FROM external_storage
-    ORDER BY storage_type, asset_code
-  `);
-  return rows.map(r => ({
-    id: r.id,
-    asset_code: r.asset_code,
-    storage_type: r.storage_type,
-    manage_ip: r.manage_ip,
-    asset_owner: r.asset_owner,
-    resource_group: r.resource_group,
-    location: [r.floor, r.rack_column, r.rack_number].filter(v => v !== null && v !== undefined && v !== '').join('-'),
-    floor: r.floor,
-    rack_column: r.rack_column,
-    rack_number: r.rack_number,
-    status: r.status,
-    remark: r.remark,
-    created_at: r.created_at,
-    updated_at: r.updated_at
-  }));
+  const items = await api.fetchExternalStorages();
+  return items
+    .slice()
+    .sort((a, b) => {
+      const typeA = a.storage_type || '';
+      const typeB = b.storage_type || '';
+      if (typeA !== typeB) return typeA < typeB ? -1 : 1;
+      const codeA = a.asset_code || '';
+      const codeB = b.asset_code || '';
+      if (codeA !== codeB) return codeA < codeB ? -1 : 1;
+      return Number(a.id) - Number(b.id);
+    })
+    .map(r => ({
+      id: r.id,
+      asset_code: r.asset_code,
+      storage_type: r.storage_type,
+      manage_ip: r.manage_ip,
+      asset_owner: r.asset_owner,
+      resource_group: r.resource_group,
+      location: locationText(r.floor, r.rack_column, r.rack_number),
+      floor: r.floor,
+      rack_column: r.rack_column,
+      rack_number: r.rack_number,
+      status: r.status,
+      remark: r.remark,
+      created_at: r.created_at,
+      updated_at: r.updated_at
+    }));
 }
 
 // ==================== 机房拓扑 + 硬件详情 ====================
 
+function rackSortKey(column, number, id) {
+  const c = column === null || column === undefined ? '' : String(column);
+  const n = number === null || number === undefined ? Number.MAX_SAFE_INTEGER : Number(number);
+  return [c, Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER, Number(id)];
+}
+
+function compareTuple(a, b) {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === b[i]) continue;
+    if (a[i] < b[i]) return -1;
+    if (a[i] > b[i]) return 1;
+  }
+  return 0;
+}
+
 /**
  * 按楼层返回所有 server 的拓扑位置 + 关联环境
- * @param {number} floor - 楼层（如 24）
- * @returns {Array} server 列表，每项含 server_id/manage_ip/esn/model/floor/rack_column/rack_number/status/arch
- *                  + 关联的 environment（cluster_ip, name）+ 节点（node_type, arch, is_healthy）
  */
 async function getServerTopologyByFloor(floor, envIds = null) {
   if (envIds && !envIds.length) return [];
-  const sql = `
-    SELECT s.id AS server_id, s.esn, s.asset_code, s.model, s.brand, s.manage_ip, s.arch,
-           s.floor, s.rack_column, s.rack_number, s.status, s.resource_group,
-           n.id AS node_id, n.node_type, n.is_virtual, n.is_healthy, n.is_idle,
-           n.product_version, n.arch AS node_arch,
-           e.id AS env_id, e.cluster_ip, e.name AS env_name, e.purpose AS env_purpose
-      FROM server s
-      LEFT JOIN node n ON n.server_id = s.id
-      LEFT JOIN environment e ON e.id = n.environment_id
-     WHERE s.floor = ?
-       AND s.status != 'RETIRED' ${envIds ? 'AND e.id IN (?)' : ''}
-     ORDER BY s.rack_column, s.rack_number, s.id, n.id`;
-  const [rows] = await pool.query(sql, envIds ? [floor, envIds] : [floor]);
-  // 一台物理机可能有多个 node（关联多个环境），按 server_id 去重，只取第一个非虚拟节点 + 第一个环境
+  const idx = await loadIndex();
+  const envIdSet = envIds ? new Set(envIds.map(idKey)) : null;
+
+  const servers = idx.ds.servers
+    .filter(s => s.status !== null && s.status !== undefined && s.status !== 'RETIRED')
+    .filter(s => String(s.floor) === String(floor))
+    .sort((a, b) => compareTuple(rackSortKey(a.rack_column, a.rack_number, a.id), rackSortKey(b.rack_column, b.rack_number, b.id)));
+
+  const nodesByServer = new Map();
+  for (const n of idx.ds.nodes.slice().sort(byIdAsc)) {
+    if (n.server_id === null || n.server_id === undefined) continue;
+    const key = idKey(n.server_id);
+    if (!nodesByServer.has(key)) nodesByServer.set(key, []);
+    nodesByServer.get(key).push(n);
+  }
+
   const seen = new Map();
-  rows.forEach(r => {
-    if (seen.has(r.server_id)) {
-      // 已存在，只在当前没有非虚拟节点且这个是非虚拟节点时替换
-      const existing = seen.get(r.server_id);
-      if (!existing.node_id || existing.is_virtual) {
-        if (r.node_id && !r.is_virtual) {
-          seen.set(r.server_id, r);
-        }
+  for (const s of servers) {
+    const serverNodes = nodesByServer.get(idKey(s.id)) || [];
+    const rows = serverNodes.length > 0 ? serverNodes : [null];
+    for (const n of rows) {
+      const env = n && n.environment_id !== null && n.environment_id !== undefined
+        ? idx.envById.get(idKey(n.environment_id)) || null
+        : null;
+      if (envIdSet && (!env || !envIdSet.has(idKey(env.id)))) continue;
+
+      const row = {
+        server_id: numericId(s.id),
+        esn: s.esn,
+        asset_code: s.asset_code,
+        model: s.model,
+        brand: s.brand,
+        manage_ip: s.manage_ip,
+        arch: s.arch,
+        floor: s.floor,
+        rack_column: s.rack_column,
+        rack_number: s.rack_number,
+        status: s.status,
+        resource_group: s.resource_group,
+        node_id: n ? n.id : null,
+        node_type: n ? n.node_type : null,
+        is_virtual: n ? !!n.is_virtual : false,
+        is_healthy: n ? !!n.is_healthy : false,
+        is_idle: n ? !!n.is_idle : false,
+        product_version: n ? n.product_version : null,
+        env_id: env ? env.id : null,
+        cluster_ip: env ? env.cluster_ip : null,
+        env_name: env ? env.name : null,
+        env_purpose: env ? env.purpose : null
+      };
+
+      if (!seen.has(s.id)) {
+        seen.set(s.id, row);
+        continue;
       }
-      return;
+      const existing = seen.get(s.id);
+      if (!existing.node_id || existing.is_virtual) {
+        if (row.node_id && !row.is_virtual) seen.set(s.id, row);
+      }
     }
-    seen.set(r.server_id, r);
-  });
-  return Array.from(seen.values()).map(r => ({
-    server_id: r.server_id,
-    esn: r.esn,
-    asset_code: r.asset_code,
-    model: r.model,
-    brand: r.brand,
-    manage_ip: r.manage_ip,
-    arch: r.arch,
-    floor: r.floor,
-    rack_column: r.rack_column,
-    rack_number: r.rack_number,
-    status: r.status,
-    resource_group: r.resource_group,
-    node_id: r.node_id,
-    node_type: r.node_type,
-    is_virtual: !!r.is_virtual,
-    is_healthy: !!r.is_healthy,
-    is_idle: !!r.is_idle,
-    product_version: r.product_version,
-    env_id: r.env_id,
-    cluster_ip: r.cluster_ip,
-    env_name: r.env_name,
-    env_purpose: r.env_purpose
-  }));
+  }
+  return Array.from(seen.values());
 }
 
 /**
  * 列出所有有 server 的楼层（去重，升序）
  */
 async function getFloorList(envIds = null) {
+  const idx = await loadIndex();
+  const activeServers = idx.ds.servers.filter(s =>
+    s.status !== null && s.status !== undefined && s.status !== 'RETIRED' &&
+    s.floor !== null && s.floor !== undefined && Number(s.floor) > 0
+  );
   if (envIds) {
     if (!envIds.length) return [];
-    const [rows] = await pool.query(`SELECT DISTINCT s.floor AS floor_no FROM server s JOIN node n ON n.server_id=s.id
-       WHERE n.environment_id IN (?) AND s.floor > 0 AND s.status != 'RETIRED' ORDER BY s.floor`,[envIds]);
-    return rows.map(r => r.floor_no);
+    const envIdSet = new Set(envIds.map(idKey));
+    const floors = new Set();
+    for (const n of idx.ds.nodes) {
+      if (n.environment_id === null || n.environment_id === undefined) continue;
+      if (!envIdSet.has(idKey(n.environment_id))) continue;
+      if (n.server_id === null || n.server_id === undefined) continue;
+      const s = idx.serverById.get(idKey(n.server_id));
+      if (s && s.status !== null && s.status !== undefined && s.status !== 'RETIRED' &&
+          s.floor !== null && s.floor !== undefined && Number(s.floor) > 0) {
+        floors.add(s.floor);
+      }
+    }
+    return [...floors].sort((a, b) => Number(a) - Number(b));
   }
-  const [rows] = await pool.query(
-    `SELECT DISTINCT floor AS floor_no FROM server WHERE floor IS NOT NULL AND floor > 0 AND status != 'RETIRED' ORDER BY floor`
-  );
-  return rows.map(r => r.floor_no);
+  const floors = new Set(activeServers.map(s => s.floor));
+  return [...floors].sort((a, b) => Number(a) - Number(b));
 }
 
 /**
  * 按楼层返回所有存储设备的拓扑位置
- * @param {number} floor - 楼层
- * @returns {Array} storage 列表，每项含 id/asset_code/storage_type/manage_ip/floor/rack_column/rack_number/status
  */
 async function getStorageTopologyByFloor(floor) {
-  const [rows] = await pool.query(
-    `SELECT id, asset_code, storage_type, manage_ip, asset_owner, resource_group,
-            floor, rack_column, rack_number, status, remark
-       FROM external_storage
-      WHERE floor = ?
-        AND status != 'RETIRED'
-      ORDER BY rack_column, rack_number, asset_code`,
-    [floor]
-  );
-  return rows;
+  const items = await api.fetchExternalStorages();
+  return items
+    .filter(s => s.status !== null && s.status !== undefined && s.status !== 'RETIRED')
+    .filter(s => String(s.floor) === String(floor))
+    .sort((a, b) => compareTuple(
+      rackSortKey(a.rack_column, a.rack_number, a.asset_code || ''),
+      rackSortKey(b.rack_column, b.rack_number, b.asset_code || '')
+    ))
+    .map(r => ({
+      id: r.id,
+      asset_code: r.asset_code,
+      storage_type: r.storage_type,
+      manage_ip: r.manage_ip,
+      asset_owner: r.asset_owner,
+      resource_group: r.resource_group,
+      floor: r.floor,
+      rack_column: r.rack_column,
+      rack_number: r.rack_number,
+      status: r.status,
+      remark: r.remark
+    }));
 }
 
 /**
  * 列出指定 cluster_ip 集合对应的硬件配置（按节点/server 聚合）
  * 用于「硬件配件」tab 横向对比所有导入环境每个节点的网卡/CPU/内存/HBA/磁盘配置
- *
- * @param {string[]} clusterIps - 已导入环境的 cluster_ip 集合
- * @returns {Array} 每项代表一个节点（server），含 cluster_ip, env_name, env_purpose, env_type,
- *                  node_id, node_type, is_virtual, is_healthy, server_id, manage_ip, esn, model, arch,
- *                  nics[], cpus[], mems[], hbas[], disks[]（仅本节点的硬件）
  */
 async function getImportedEnvHardwareSummary(clusterIps) {
   if (!clusterIps || clusterIps.length === 0) return [];
-  // 1. environment 表取 envRows
-  const placeholders = clusterIps.map(() => '?').join(',');
-  const [envRows] = await pool.query(
-    `SELECT id, cluster_ip, name AS env_name, purpose AS env_purpose, env_type, node_count
-       FROM environment
-      WHERE cluster_ip IN (${placeholders})`,
-    clusterIps
-  );
+  const idx = await loadIndex();
+  const ipSet = new Set(clusterIps);
+  const envRows = idx.ds.environments.filter(e => e.cluster_ip && ipSet.has(e.cluster_ip));
   if (envRows.length === 0) return [];
 
-  // 2. node + server + environment 关联，按节点（server）展开
-  const envIds = envRows.map(e => e.id);
-  const envIdPh = envIds.map(() => '?').join(',');
-  const [nodeRows] = await pool.query(
-    `SELECT n.id AS node_id, n.node_type, n.is_virtual, n.is_healthy, n.environment_id,
-            s.id AS server_id, s.esn, s.manage_ip, s.model, s.brand, s.arch
-       FROM node n
-       JOIN server s ON s.id = n.server_id
-      WHERE n.environment_id IN (${envIdPh})
-        AND n.server_id IS NOT NULL`,
-    envIds
-  );
-
-  const envMap = new Map();
-  envRows.forEach(e => envMap.set(e.id, e));
+  const nodeRows = [];
+  for (const e of envRows) {
+    for (const n of envNodes(idx, e.id)) {
+      if (n.server_id !== null && n.server_id !== undefined) nodeRows.push(n);
+    }
+  }
 
   if (nodeRows.length === 0) {
-    // 环境没有节点关联硬件，返回环境级空记录
     return envRows.map(e => ({
       cluster_ip: e.cluster_ip,
-      env_name: e.env_name,
-      env_purpose: e.env_purpose,
+      env_name: e.name,
+      env_purpose: e.purpose,
       env_type: e.env_type,
       node_count: e.node_count,
-      node_id: null, node_type: null, is_virtual: null, is_healthy: null,
-      server_id: null, manage_ip: null, esn: null, model: null, arch: null,
-      nics: [], cpus: [], mems: [], hbas: [], disks: []
+      node_id: null,
+      node_type: null,
+      is_virtual: null,
+      is_healthy: null,
+      server_id: null,
+      manage_ip: null,
+      esn: null,
+      model: null,
+      arch: null,
+      nics: [],
+      cpus: [],
+      mems: [],
+      hbas: [],
+      disks: []
     }));
   }
 
-  const allServerIds = nodeRows.map(n => n.server_id);
-  const serverPh = allServerIds.map(() => '?').join(',');
-  const [nicRows] = await pool.query(
-    `SELECT server_id, dev_name, model, vendor, interface_type, link_status, max_speed, optical_module
-       FROM component_nic WHERE server_id IN (${serverPh})`,
-    allServerIds
-  );
-  const [cpuRows] = await pool.query(
-    `SELECT server_id, model, vendor, core_count, thread_count, slot, max_speed, arch
-       FROM component_cpu WHERE server_id IN (${serverPh})`,
-    allServerIds
-  );
-  const [memRows] = await pool.query(
-    `SELECT server_id, model, vendor, capacity, slot, speed, dev_name
-       FROM component_memory WHERE server_id IN (${serverPh})`,
-    allServerIds
-  );
-  const [hbaRows] = await pool.query(
-    `SELECT server_id, dev_name, model, vendor, link_status, controller_chip_model, firmware_version
-       FROM component_hba WHERE server_id IN (${serverPh})`,
-    allServerIds
-  );
-  const [diskRows] = await pool.query(
-    `SELECT server_id, model, vendor, capacity, type, interface_type, dev_name
-       FROM component_disk WHERE server_id IN (${serverPh})`,
-    allServerIds
-  );
+  const envMap = new Map(envRows.map(e => [idKey(e.id), e]));
+  const compMap = await fetchComponentsMap(nodeRows.map(n => n.server_id));
 
-  // server_id → components 分组
-  const nicsByServer = new Map();
-  const cpusByServer = new Map();
-  const memsByServer = new Map();
-  const hbasByServer = new Map();
-  const disksByServer = new Map();
-  const groupBy = (m, key, row) => {
-    if (!m.has(key)) m.set(key, []);
-    m.set(key, [...m.get(key), row]);
-  };
-  nicRows.forEach(r => groupBy(nicsByServer, r.server_id, r));
-  cpuRows.forEach(r => groupBy(cpusByServer, r.server_id, r));
-  memRows.forEach(r => groupBy(memsByServer, r.server_id, r));
-  hbaRows.forEach(r => groupBy(hbasByServer, r.server_id, r));
-  diskRows.forEach(r => groupBy(disksByServer, r.server_id, r));
-
-  // 4. 每个节点一行，带 environment 信息 + 本节点的硬件
   return nodeRows.map(n => {
-    const e = envMap.get(n.environment_id) || {};
+    const e = envMap.get(idKey(n.environment_id)) || {};
+    const server = idx.serverById.get(idKey(n.server_id)) || {};
+    const comps = compMap.get(idKey(n.server_id)) || emptyComponents();
     return {
       cluster_ip: e.cluster_ip,
-      env_name: e.env_name,
-      env_purpose: e.env_purpose,
+      env_name: e.name,
+      env_purpose: e.purpose,
       env_type: e.env_type,
       node_count: e.node_count,
-      node_id: n.node_id,
+      node_id: n.id,
       node_type: n.node_type,
       is_virtual: !!n.is_virtual,
       is_healthy: !!n.is_healthy,
-      server_id: n.server_id,
-      manage_ip: n.manage_ip,
-      esn: n.esn,
-      model: n.model,
-      arch: n.arch,
-      nics: nicsByServer.get(n.server_id) || [],
-      cpus: cpusByServer.get(n.server_id) || [],
-      mems: memsByServer.get(n.server_id) || [],
-      hbas: hbasByServer.get(n.server_id) || [],
-      disks: disksByServer.get(n.server_id) || []
+      server_id: numericId(server.id),
+      manage_ip: server.manage_ip,
+      esn: server.esn,
+      model: server.model,
+      arch: server.arch,
+      nics: pickFields(comps.nic, SUMMARY_COMPONENT_PROJECTIONS.nic),
+      cpus: pickFields(comps.cpu, SUMMARY_COMPONENT_PROJECTIONS.cpu),
+      mems: pickFields(comps.memory, SUMMARY_COMPONENT_PROJECTIONS.memory),
+      hbas: pickFields(comps.hba, SUMMARY_COMPONENT_PROJECTIONS.hba),
+      disks: pickFields(comps.disk, SUMMARY_COMPONENT_PROJECTIONS.disk)
     };
   });
 }
@@ -1413,68 +1447,153 @@ async function getImportedEnvHardwareSummary(clusterIps) {
  */
 async function getServerHardwareDetail(serverId, envIds = null) {
   if (envIds && !envIds.length) return null;
-  // 基础信息
-  const [serverRows] = await pool.query(
-    `SELECT id, esn, asset_code, model, brand, manage_ip, arch, floor, rack_column, rack_number, status, resource_group
-       FROM server WHERE id = ?`, [serverId]
-  );
-  if (serverRows.length === 0) return null;
-  const server = serverRows[0];
+  const idx = await loadIndex();
+  const serverRaw = idx.serverById.get(idKey(serverId));
+  if (!serverRaw) return null;
 
-  // 关联环境
-  const [nodeRows] = await pool.query(
-    `SELECT n.id, n.node_type, n.is_virtual, n.is_healthy, n.product_version, n.arch,
-            e.id AS env_id, e.cluster_ip, e.name AS env_name, e.purpose AS env_purpose
-       FROM node n LEFT JOIN environment e ON e.id = n.environment_id
-       WHERE n.server_id = ? ${envIds ? 'AND n.environment_id IN (?)' : ''}`, envIds ? [serverId, envIds] : [serverId]
-  );
-  if (envIds && !nodeRows.length) return null;
+  const envIdSet = envIds ? new Set(envIds.map(idKey)) : null;
+  let nodeRows = idx.ds.nodes
+    .filter(n => n.server_id !== null && n.server_id !== undefined && idKey(n.server_id) === idKey(serverId))
+    .sort(byIdAsc);
+  if (envIdSet) {
+    nodeRows = nodeRows.filter(n =>
+      n.environment_id !== null && n.environment_id !== undefined && envIdSet.has(idKey(n.environment_id))
+    );
+  }
+  if (envIdSet && !nodeRows.length) return null;
   const node = nodeRows[0] || null;
+  const env = node && node.environment_id !== null && node.environment_id !== undefined
+    ? idx.envById.get(idKey(node.environment_id)) || null
+    : null;
 
-  // 网卡
-  const [nics] = await pool.query(
-    `SELECT id, dev_name, model, vendor, interface_type, link_status, max_speed, optical_module, mac_address
-       FROM component_nic WHERE server_id = ?`, [serverId]
-  );
-
-  // HBA
-  const [hbas] = await pool.query(
-    `SELECT id, dev_name, model, vendor, link_status, controller_chip_model, firmware_version
-       FROM component_hba WHERE server_id = ?`, [serverId]
-  );
-
-  // CPU
-  const [cpus] = await pool.query(
-    `SELECT id, model, vendor, core_count, thread_count, slot, max_speed, arch
-       FROM component_cpu WHERE server_id = ?`, [serverId]
-  );
-
-  // 内存
-  const [mems] = await pool.query(
-    `SELECT id, model, vendor, capacity, slot, speed, dev_name
-       FROM component_memory WHERE server_id = ?`, [serverId]
-  );
-
-  // 磁盘
-  const [disks] = await pool.query(
-    `SELECT id, model, vendor, capacity, type, interface_type, dev_name
-       FROM component_disk WHERE server_id = ?`, [serverId]
-  );
+  const comps = await api.fetchServerComponents(serverRaw.id);
 
   return {
-    server,
+    server: {
+      id: serverRaw.id,
+      esn: serverRaw.esn,
+      asset_code: serverRaw.asset_code,
+      model: serverRaw.model,
+      brand: serverRaw.brand,
+      manage_ip: serverRaw.manage_ip,
+      arch: serverRaw.arch,
+      floor: serverRaw.floor,
+      rack_column: serverRaw.rack_column,
+      rack_number: serverRaw.rack_number,
+      status: serverRaw.status,
+      resource_group: serverRaw.resource_group
+    },
     node: node ? {
-      ...node,
+      id: node.id,
+      node_type: node.node_type,
       is_virtual: !!node.is_virtual,
-      is_healthy: !!node.is_healthy
+      is_healthy: !!node.is_healthy,
+      product_version: node.product_version,
+      arch: node.arch,
+      env_id: env ? env.id : null,
+      cluster_ip: env ? env.cluster_ip : null,
+      env_name: env ? env.name : null,
+      env_purpose: env ? env.purpose : null
     } : null,
-    nics,
-    hbas,
-    cpus,
-    mems,
-    disks
+    nics: pickFields(comps.nic, DETAIL_COMPONENT_PROJECTIONS.nic),
+    hbas: pickFields(comps.hba, DETAIL_COMPONENT_PROJECTIONS.hba),
+    cpus: pickFields(comps.cpu, DETAIL_COMPONENT_PROJECTIONS.cpu),
+    mems: pickFields(comps.memory, DETAIL_COMPONENT_PROJECTIONS.memory),
+    disks: pickFields(comps.disk, DETAIL_COMPONENT_PROJECTIONS.disk)
   };
 }
+
+// ============================================================
+// 适配层/模块辅助接口
+// ============================================================
+
+/**
+ * 旧 SQL 形态的环境行（供 hardware_adapter 使用）
+ */
+async function listEnvRecords() {
+  const idx = await loadIndex();
+  return idx.ds.environments.map(e => {
+    const u = envUser(idx, e);
+    const manageIp = envNodes(idx, e.id)
+      .map(n => n.manage_ip)
+      .find(v => v !== null && v !== undefined && v !== '');
+    return {
+      id: e.id,
+      cluster_ip: e.cluster_ip || null,
+      env_scale: e.env_scale,
+      env_type: e.env_type,
+      node_count: e.node_count,
+      version: e.version,
+      status: e.status,
+      purpose: e.purpose,
+      arch: e.arch,
+      env_name: e.name || null,
+      resource_group: e.resource_group,
+      user_id: e.user_id,
+      username: u.username,
+      user_name: u.user_name,
+      manage_ip: manageIp || null,
+      created_at: e.created_at,
+      updated_at: e.updated_at
+    };
+  });
+}
+
+/**
+ * 节点精简记录（供 hardware_adapter 使用）
+ */
+async function listNodeRecords() {
+  const idx = await loadIndex();
+  return idx.ds.nodes.map(n => ({
+    id: n.id,
+    environment_id: n.environment_id,
+    manage_ip: n.manage_ip || null,
+    is_virtual: !!n.is_virtual,
+    arch: n.arch || null,
+    product_version: n.product_version || null
+  }));
+}
+
+/**
+ * 按 environment_id 取单节点首个 manage_ip
+ */
+async function getSingleNodeManageIp(envId) {
+  if (envId === null || envId === undefined) return null;
+  const idx = await loadIndex();
+  const node = envNodes(idx, envId)
+    .sort(byIdAsc)
+    .find(n => n.manage_ip !== null && n.manage_ip !== undefined && n.manage_ip !== '');
+  return node ? node.manage_ip : null;
+}
+
+/**
+ * 校验 ESN 对应 server 的节点是否属于指定 environment 集合（产品范围守卫）
+ */
+async function isServerInEnvs(esn, envIds) {
+  if (!esn || !envIds || !envIds.length) return false;
+  const idx = await loadIndex();
+  const server = idx.serverByEsn.get(esn);
+  if (!server) return false;
+  const envIdSet = new Set(envIds.map(idKey));
+  return idx.ds.nodes.some(n =>
+    n.server_id !== null && n.server_id !== undefined && idKey(n.server_id) === idKey(server.id) &&
+    n.environment_id !== null && n.environment_id !== undefined && envIdSet.has(idKey(n.environment_id))
+  );
+}
+
+/**
+ * 更新环境用途（PATCH /api/v1/environments/{id}）；其余旧字段（remark/user_info）API 不支持，忽略
+ */
+async function updateClusterPurpose(clusterIp, purpose) {
+  const idx = await loadIndex();
+  const env = idx.envByClusterIp.get(clusterIp);
+  if (!env) return false;
+  await api.updateEnvironment(env.id, { purpose });
+  return true;
+}
+
+// 可用性标记：旧代码以 hardwareDb.pool 是否为真判断硬件数据源是否可用
+const pool = { kind: 'hardware-api' };
 
 module.exports = {
   pool,
@@ -1492,6 +1611,7 @@ module.exports = {
   getClusterHardwareOverview,
   getClusterArch,
   getAllNodesCredentials,
+  getBatchEnvInfoByIps,
   getBatchEnvVersion,
   getBatchClusterBasicInfo,
   getBatchClusterArch,
@@ -1516,5 +1636,10 @@ module.exports = {
   getImportedEnvHardwareSummary,
   getStorageTopologyByFloor,
   mapStatusNewToOld,
-  mapArchNewToOld
+  mapArchNewToOld,
+  listEnvRecords,
+  listNodeRecords,
+  getSingleNodeManageIp,
+  isServerInEnvs,
+  updateClusterPurpose
 };

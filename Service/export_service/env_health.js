@@ -469,16 +469,13 @@ async function syncEnvVersion(env, envInfo, nodeAuthMap) {
         }
     }
 
-    // SSH 全部失败：若 env_info.product_version 为空，尝试从 hardware_db.environment.version 回填一次
-    if (sshFailed && !env.product_version && hardwareDb?.pool) {
+    // SSH 全部失败：若 env_info.product_version 为空，尝试从硬件平台 version 回填一次
+    if (sshFailed && !env.product_version && typeof hardwareDb?.getClusterInfo === 'function') {
         try {
-            const [rows] = await hardwareDb.pool.query(
-                `SELECT version FROM environment WHERE cluster_ip = ? AND version IS NOT NULL AND version != '' LIMIT 1`,
-                [env.cluster_ip]
-            );
-            if (rows.length > 0 && rows[0].version) {
-                await opsDb.batchUpdateEnvVersion(new Map([[env.cluster_ip, rows[0].version]]));
-                log.info(`[环境健康] ${env.cluster_ip} SSH 全部失败，从 hardware_db 回填版本: ${rows[0].version}`);
+            const cluster = await hardwareDb.getClusterInfo(env.cluster_ip);
+            if (cluster && cluster.version) {
+                await opsDb.batchUpdateEnvVersion(new Map([[env.cluster_ip, cluster.version]]));
+                log.info(`[环境健康] ${env.cluster_ip} SSH 全部失败，从 hardware_db 回填版本: ${cluster.version}`);
             }
         } catch (err) {
             log.warn(`[环境健康] ${env.cluster_ip} 从 hardware_db 回填版本失败: ${err.message}`);

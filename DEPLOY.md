@@ -128,18 +128,19 @@ platform_db:
     charset: utf8mb4
     connectionLimit: 10
 
-# 硬件数据库配置
-hardware_db:
-  host: <HARDWARE_DB_HOST>       # 硬件数据库服务器地址
-  port: 3306
-  user: <HARDWARE_DB_USER>
+# 硬件信息平台 API 配置（硬件数据源，替代直连硬件数据库）
+hardware_api:
+  base_url: http://<HARDWARE_API_HOST>:80
+  username: <HARDWARE_API_USER>
   password: <REDACTED>
-  database: hardware_db
+  timeout_ms: 30000
+  cache_ttl_ms: 60000
+  page_size: 500
 ```
 
 **字段说明**:
 - `platform_db`: 主数据库，存储环境、流水线、问题等数据
-- `hardware_db`: 硬件信息数据库 (可选，用于环境硬件信息查询)
+- `hardware_api`: 硬件信息平台 REST API（环境/节点/服务器/用户/外部存储/组件数据源），配置在 `config/hardware_api.yaml`；旧 `database.yaml` 的 `hardware_db` 段为历史遗留
 
 ### 4.3 GitLab 配置 (config/gitlab.yaml)
 

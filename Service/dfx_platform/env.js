@@ -141,9 +141,8 @@ router.get('/api/hardware/node/:esn', async (req, res) => {
 
     const ids = await scopedHardwareIds(req);
     if (ids) {
-      const [rows] = ids.length ? await hardwarePool.query(
-        'SELECT 1 FROM server s JOIN node n ON n.server_id=s.id WHERE s.esn=? AND n.environment_id IN (?) LIMIT 1',[esn,ids]) : [[]];
-      if (!rows.length) return res.status(404).json({error: '当前产品下找不到该节点'});
+      const inScope = await externalService.hardwareDb.isServerInEnvs(esn, ids);
+      if (!inScope) return res.status(404).json({error: '当前产品下找不到该节点'});
     }
     const hardware = await externalService.hardwareDb.getNodeHardwareByEsn(esn);
 

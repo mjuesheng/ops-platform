@@ -809,30 +809,9 @@ router.put('/api/env-pipelines/:env_ip', async (req, res) => {
             return res.status(404).json({ error: '该环境未导入，无法更新' });
         }
 
-        if (hardwarePool) {
-            const updates = [];
-            const params = [];
-
-            if (purpose !== undefined) {
-                updates.push('purpose = ?');
-                params.push(purpose);
-            }
-            if (remark !== undefined) {
-                updates.push('remark = ?');
-                params.push(remark);
-            }
-            if (user_info !== undefined) {
-                updates.push('user_info = ?');
-                params.push(user_info);
-            }
-
-            if (updates.length > 0) {
-                params.push(env_ip);
-                await hardwarePool.query(
-                    `UPDATE cluster SET ${updates.join(', ')} WHERE cluster_ip = ?`,
-                    params
-                );
-            }
+        if (hardwarePool && purpose !== undefined) {
+            // 硬件信息平台 API 仅支持更新 purpose；remark/user_info 字段保留旧参数但不透传
+            await hardwareDb.updateClusterPurpose(env_ip, purpose);
         }
 
         res.json({ success: true });

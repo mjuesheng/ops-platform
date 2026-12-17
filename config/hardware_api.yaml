@@ -1,0 +1,11 @@
+# 硬件管理 API 配置
+# 测试环境硬件数据通过硬件信息平台 REST API 获取（替代直连 fastapi_db）
+base_url: http://10.103.93.146:80
+username: admin
+password: 'Envhelper@2026'
+# 单次请求超时（毫秒）；覆盖连接与响应体读取全过程
+timeout_ms: 30000
+# 列表数据集缓存时间（毫秒）；写操作后缓存自动失效
+cache_ttl_ms: 60000
+# 列表接口分页大小
+page_size: 500

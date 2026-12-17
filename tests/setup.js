@@ -1,7 +1,7 @@
 // 测试环境全局 mock
 jest.mock('../Service/export_service', () => ({
   opsDb: { pool: null, initDatabase: jest.fn().mockResolvedValue() },
-  hardwareDb: { pool: null, init: jest.fn(), getClusterAuthInfo: jest.fn().mockResolvedValue({}), getClusterNodeIps: jest.fn().mockResolvedValue([]), getClusterInfo: jest.fn().mockResolvedValue({}), getEnvIps: jest.fn().mockResolvedValue([]) },
+  hardwareDb: { pool: null, init: jest.fn(), getClusterAuthInfo: jest.fn().mockResolvedValue({}), getClusterNodeIps: jest.fn().mockResolvedValue([]), getClusterInfo: jest.fn().mockResolvedValue({}), getEnvIps: jest.fn().mockResolvedValue([]), isServerInEnvs: jest.fn().mockResolvedValue(true) },
   collect: { loadCollectConfig: jest.fn().mockReturnValue({}), getEnvInfo: jest.fn().mockResolvedValue({ data: { app_cores: [], kernel_cores: [] } }), buildCollectParams: jest.fn().mockReturnValue({}), triggerCollect: jest.fn().mockResolvedValue({ taskId: 'task-123' }), getCollectStatus: jest.fn().mockResolvedValue({ status: 0, process: 0 }), saveCollectConfig: jest.fn() },
   alert: { loadAlertConfig: jest.fn().mockReturnValue({ enabled: false }), DimAlert: jest.fn().mockImplementation(() => ({ searchUserInChannel: jest.fn().mockResolvedValue(null), sendToChannel: jest.fn().mockResolvedValue(), sendToUser: jest.fn().mockResolvedValue() })) }
 }));
@@ -117,7 +117,12 @@ jest.mock('../Service/export_service/hardware_db', () => ({
   getClusterAuthInfo: jest.fn().mockResolvedValue({ password: 'test123', productType: 'hci', nodeIp: '10.0.0.1', ssh_user: 'root' }),
   getClusterNodeIps: jest.fn().mockResolvedValue(['10.0.0.2']),
   getClusterInfo: jest.fn().mockResolvedValue({}),
-  getEnvIps: jest.fn().mockResolvedValue([])
+  getEnvIps: jest.fn().mockResolvedValue([]),
+  isServerInEnvs: jest.fn().mockResolvedValue(true),
+  updateClusterPurpose: jest.fn().mockResolvedValue(true),
+  listEnvRecords: jest.fn().mockResolvedValue([]),
+  listNodeRecords: jest.fn().mockResolvedValue([]),
+  getSingleNodeManageIp: jest.fn().mockResolvedValue(null)
 }));
 
 jest.mock('../Service/utils/logger', () => ({

@@ -74,7 +74,8 @@ dfx-ops-console/
 │   │   ├── gitlab.js          # GitLab 服务
 │   │   ├── collect.js         # 采集服务
 │   │   ├── perf_db.js         # 性能数据库服务
-│   │   ├── hardware_db.js     # 硬件数据库服务
+│   │   ├── hardware_api.js    # 硬件信息平台 API 客户端
+│   │   ├── hardware_db.js     # 硬件数据服务（API 数据源，映射旧库字段契约）
 │   │   ├── inspection_service.js # 巡检服务
 │   ├── scheduler/             # 定时任务调度
 │   │   ├── collect_scheduler.js # 采集调度器

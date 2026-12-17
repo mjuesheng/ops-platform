@@ -36,6 +36,7 @@ const CREDENTIAL_CONFIG_FILE = path.join(__dirname, 'credential.yaml');
 const VM_CLEAN_CONFIG_FILE = path.join(__dirname, 'vm_clean.yaml');
 const MYSQL_MONITOR_CONFIG_FILE = path.join(__dirname, 'mysql_monitor.yaml');
 const PROBE_CONFIG_FILE = path.join(__dirname, 'probe.yaml');
+const HARDWARE_API_CONFIG_FILE = path.join(__dirname, 'hardware_api.yaml');
 
 // 缓存配置
 let configCache = null;
@@ -63,6 +64,7 @@ let knowledgeInjectConfigCache = null;
 let vmCleanConfigCache = null;
 let mysqlMonitorConfigCache = null;
 let probeConfigCache = null;
+let hardwareApiConfigCache = null;
 let localIpCache = null;
 
 // Debug 模式标志
@@ -218,6 +220,35 @@ function getDatabaseConfig() {
     const envConfig = debugMode ? platformDb.debug : platformDb.production;
 
     return envConfig;
+}
+
+
+// ==================== 硬件管理 API 配置 ====================
+
+/**
+ * 加载硬件管理 API 配置（缺失字段使用默认值）
+ */
+function loadHardwareApiConfig() {
+    if (hardwareApiConfigCache) {
+        return hardwareApiConfigCache;
+    }
+    hardwareApiConfigCache = {
+        base_url: 'http://10.103.93.146:80',
+        username: '',
+        password: '',
+        timeout_ms: 30000,
+        cache_ttl_ms: 60000,
+        page_size: 500,
+        ...loadYamlConfig(HARDWARE_API_CONFIG_FILE, {})
+    };
+    return hardwareApiConfigCache;
+}
+
+/**
+ * 清除硬件管理 API 配置缓存
+ */
+function clearHardwareApiConfigCache() {
+    hardwareApiConfigCache = null;
 }
 
 
@@ -788,13 +819,13 @@ function loadGitlabConfig() {
 /**
  * 加载团队成员唯一来源（config/team.yaml）
  * 所有需要"本团队成员"的功能统一从此处取数
- * @returns {{ team: Array<{code:string,name:string}> }}
+ * @returns {{ team: Array<{code:string,name:string}>, content_template:string }}
  */
 function loadTeamConfig() {
     if (teamConfigCache) {
         return teamConfigCache;
     }
-    teamConfigCache = loadYamlConfig(TEAM_CONFIG_FILE, { team: [] });
+    teamConfigCache = loadYamlConfig(TEAM_CONFIG_FILE, { team: [], content_template: '' });
     return teamConfigCache;
 }
 
@@ -1469,6 +1500,32 @@ function getAgentSkillNames(agentId) {
     return a.skills.map(s => normalizeAgentSkill(s).name).filter(Boolean);
 }
 
+// ==================== 个人月度计划配置 ====================
+
+let personalPlanConfigCache = null;
+
+/**
+ * 加载个人月度计划配置（人员列表 + 模板）
+ * 人员列表从团队唯一来源 team.yaml 派生，模板取 team.yaml 的 content_template
+ * @returns {{ personnel: Array<{code:string,name:string}>, content_template: string }}
+ */
+function loadPersonalPlanConfig() {
+    if (personalPlanConfigCache) return personalPlanConfigCache;
+    const teamCfg = loadTeamConfig();
+    personalPlanConfigCache = {
+        personnel: Array.isArray(teamCfg.team) ? teamCfg.team : [],
+        content_template: teamCfg.content_template || ''
+    };
+    return personalPlanConfigCache;
+}
+
+/**
+ * 清除个人月度计划配置缓存
+ */
+function clearPersonalPlanConfigCache() {
+    personalPlanConfigCache = null;
+}
+
 // ==================== 告警通知配置 ====================
 
 const ALERT_CONFIG_FILE = path.join(__dirname, 'alert.yaml');
@@ -2024,6 +2081,9 @@ module.exports = {
     // 数据库配置
     loadDatabaseConfig,
     getDatabaseConfig,
+    // 硬件管理 API 配置
+    loadHardwareApiConfig,
+    clearHardwareApiConfigCache,
     // API配置
     getApiPort,
     // Debug模式
@@ -2096,6 +2156,9 @@ module.exports = {
     updateAiAgents,
     validateAgentSkills,
     getAgentSkillNames,
+    // 个人月度计划配置
+    loadPersonalPlanConfig,
+    clearPersonalPlanConfigCache,
     // 告警通知配置
     loadAlertConfig,
     clearAlertConfigCache,

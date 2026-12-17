@@ -66,7 +66,7 @@
 - 端口：`config/environment.yaml` 的 `port`（测试库当前 18091，经反向代理对外 `/test/`）；`debug_port`（默认 8099，`--debug` 时启用，本机调试访问 `http://127.0.0.1:8099`）；生产 80。未指定环境时**默认操作 Debug/测试环境**，不操作生产。
 - 远端 Node：`export PATH=/usr/local/nodejs/bin:$PATH`（v24）；前端构建需 Node 24。
 - 服务重启：测试 `systemctl restart ops-platform-v2-test.service`，查看 `journalctl -u ops-platform-v2-test`；生产 `systemctl restart dfx-ops-console.service`（只读，禁止执行）。
-- 数据库：`config/database.yaml`；`platform_db.production` 与 `debug` 当前同名 `dfx_ops_console`（调试库按需在配置中另配）；`hardware_db` 为独立硬件库（`reader` 只读账号）；平台数据库 `support` 账号。
+- 数据库：`config/database.yaml`；`platform_db.production` 与 `debug` 当前同名 `dfx_ops_console`（调试库按需在配置中另配）；平台数据库 `support` 账号。硬件数据源为硬件信息平台 REST API（`config/hardware_api.yaml`，默认 `http://10.103.93.146:80`，默认账号 `admin`，凭据仅在配置文件中维护，不写入文档/日志）；`config/database.yaml` 的 `hardware_db` 段为历史遗留，不再直连。
 - 迁移：`database/migrate.js`，`--env=debug` / `--env=prod`，`--status` 查看；服务启动自动执行待执行迁移（规则见 §10）。
 - 权限/登录：沿用 IDTrust 回调；`OPS_PLATFORM_ADMIN_IDS`（管理员，可维护环境归属）、`OPS_PLATFORM_OPERATOR_IDS`（操作员，可提交接入/升级）、其他已认证用户只读；测试服务当前设 `OPS_PLATFORM_ADMIN_IDS=*`；升级下载来源 `OPS_UPGRADE_DOWNLOAD_ORIGINS=*`（测试）。
 - 本机测试登录（仅本机调试实例有效）：PowerShell 启动 —

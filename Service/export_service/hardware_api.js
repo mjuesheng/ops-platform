@@ -20,6 +20,18 @@ const PAGE_SIZE_DEFAULT = 500;
 const TOKEN_REFRESH_SKEW_MS = 60000;
 const TOKEN_FALLBACK_TTL_MS = 30 * 60 * 1000;
 const MAX_PAGES = 1000;
+const PAGINATION_CONCURRENCY = 3;
+const RETRY_COUNT = 2;
+const RETRY_DELAY_MS = 500;
+const PAGE_SIZE_OVERRIDES = { servers: 100, components: 500 };
+const LIST_CACHE_TTL_MS = {
+  environments: 30000,
+  nodes: 120000,
+  servers: 60000,
+  users: 60000,
+  external_storages: 60000,
+  components: 300000
+};
 
 let tokenCache = null; // { token, expiresAt }
 let tokenPromise = null;
@@ -150,7 +162,7 @@ async function getToken() {
  * @param {string} path API 路径
  * @param {object} options { params, body }
  */
-async function request(method, path, { params, body } = {}) {
+async function request(method, path, { params, body, pageSize } = {}) {
   const url = buildUrl(path, params);
   const baseHeaders = { Accept: 'application/json' };
   if (body !== undefined) baseHeaders['Content-Type'] = 'application/json';
@@ -164,10 +176,27 @@ async function request(method, path, { params, body } = {}) {
     });
   };
 
-  let res = await doFetch();
-  if (res.status === 401) {
-    tokenCache = null;
-    res = await doFetch();
+  const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+  let res;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      res = await doFetch();
+      if (res.status === 401) {
+        tokenCache = null;
+        res = await doFetch();
+      }
+      if (res.status >= 500 && attempt < RETRY_COUNT) {
+        await sleep(RETRY_DELAY_MS * (attempt + 1));
+        continue;
+      }
+      break;
+    } catch (err) {
+      if (attempt < RETRY_COUNT) {
+        await sleep(RETRY_DELAY_MS * (attempt + 1));
+        continue;
+      }
+      throw err;
+    }
   }
   const text = res.text;
   if (!res.ok) {
@@ -181,22 +210,44 @@ async function request(method, path, { params, body } = {}) {
   }
 }
 
+function resolvePageSize(path) {
+  const base = String(path || '');
+  for (const [key, value] of Object.entries(PAGE_SIZE_OVERRIDES)) {
+    if (base.endsWith(`/${key}`)) return value;
+  }
+  return getPageSize();
+}
+
 async function fetchAllPages(path, params = {}) {
-  const pageSize = getPageSize();
-  const items = [];
-  let page = 1;
-  for (;;) {
-    const data = await request('GET', path, { params: { ...params, page, page_size: pageSize } });
+  const pageSize = resolvePageSize(path);
+  const fetchPage = async (page) => {
+    const data = await request('GET', path, { params: { ...params, page, page_size: pageSize }, pageSize });
     const list = Array.isArray(data) ? data : (Array.isArray(data && data.items) ? data.items : []);
-    items.push(...list);
     const total = data ? Number(data.total) : NaN;
-    if (!list.length || list.length < pageSize || (Number.isFinite(total) && items.length >= total)) {
-      break;
+    return { list, total };
+  };
+  const first = await fetchPage(1);
+  const items = [...first.list];
+  const total = first.total;
+  if (!first.list.length || first.list.length < pageSize) return items;
+  if (Number.isFinite(total)) {
+    const totalPages = Math.ceil(total / pageSize);
+    if (totalPages <= 1) return items;
+    const pages = [];
+    for (let p = 2; p <= totalPages && p <= MAX_PAGES; p += 1) pages.push(p);
+    for (let i = 0; i < pages.length; i += PAGINATION_CONCURRENCY) {
+      const batch = pages.slice(i, i + PAGINATION_CONCURRENCY);
+      const results = await Promise.all(batch.map(p => fetchPage(p)));
+      for (const r of results) items.push(...r.list);
     }
+    return items;
+  }
+  let page = 2;
+  let last = first;
+  while (last.list.length >= pageSize && page <= MAX_PAGES) {
+    last = await fetchPage(page);
+    items.push(...last.list);
     page += 1;
-    if (page > MAX_PAGES) {
-      throw new Error(`硬件 API 分页次数超限: ${path}`);
-    }
   }
   return items;
 }
@@ -205,6 +256,40 @@ async function fetchAllPages(path, params = {}) {
  * 加载全量数据集（environment/node/server/user），带 TTL 缓存与并发合并
  * @returns {Promise<{environments: object[], nodes: object[], servers: object[], users: object[]}>}
  */
+let nodesCache = null; // { expiresAt, promise }
+
+const NODES_STALE_TTL_MS = 30 * 60 * 1000;
+
+function loadNodesCached() {
+  const ttl = LIST_CACHE_TTL_MS.nodes || getCacheTtlMs();
+  if (nodesCache && nodesCache.expiresAt > Date.now()) {
+    return nodesCache.promise;
+  }
+  const stale = nodesCache && nodesCache.promise ? nodesCache.promise.catch(() => null) : Promise.resolve(null);
+  const promise = fetchAllPages('/api/v1/nodes');
+  if (ttl > 0) {
+    nodesCache = { expiresAt: Date.now() + ttl, promise };
+    promise.catch(() => {
+      // 硬件 API /api/v1/nodes 偶发 30s+ 超时：刷新失败时退回最近一次成功数据，避免整页 500
+      if (nodesCache && nodesCache.promise === promise) {
+        nodesCache = null;
+      }
+    });
+  }
+  return promise.catch(async (err) => {
+    const prev = await stale;
+    if (Array.isArray(prev)) {
+      if (ttl > 0) {
+        // 保留陈旧数据 30 分钟，避免每次请求都重拉失败的 nodes 接口
+        nodesCache = { expiresAt: Date.now() + NODES_STALE_TTL_MS, promise: Promise.resolve(prev) };
+      }
+      log.warn(`[硬件API] /api/v1/nodes 刷新失败，使用陈旧缓存: ${err.message}`);
+      return prev;
+    }
+    throw err;
+  });
+}
+
 function loadDatasets() {
   const ttl = getCacheTtlMs();
   if (datasetCache && datasetCache.expiresAt > Date.now()) {
@@ -213,7 +298,7 @@ function loadDatasets() {
   const promise = (async () => {
     const [environments, nodes, servers, users] = await Promise.all([
       fetchAllPages('/api/v1/environments'),
-      fetchAllPages('/api/v1/nodes'),
+      loadNodesCached(),
       fetchAllPages('/api/v1/servers'),
       fetchAllPages('/api/v1/users')
     ]);
@@ -274,6 +359,7 @@ function fetchServerComponents(serverId) {
  */
 function invalidateDataCache() {
   datasetCache = null;
+  nodesCache = null;
   componentsCache.clear();
 }
 
@@ -297,6 +383,7 @@ function resetCache() {
 
 module.exports = {
   loadDatasets,
+  loadNodesCached,
   fetchExternalStorages,
   fetchServerComponents,
   updateEnvironment,

@@ -2337,6 +2337,11 @@ onBeforeUnmount(() => {
   background: var(--surface-2);
   color: var(--t);
   font-size: var(--env-list-font);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.env-quick-select:hover {
+  border-color: var(--input-border-hover);
 }
 
 .env-col-picker {
@@ -2461,6 +2466,16 @@ onBeforeUnmount(() => {
 .env-page :deep(.env-upgrading-btn) {
   border: none;
   cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.env-page :deep(.env-upgrading-btn:hover) {
+  background: color-mix(in srgb, var(--y) 24%, transparent);
+}
+
+.env-page :deep(.env-upgrading-btn:active) {
+  background: color-mix(in srgb, var(--y) 32%, transparent);
+  transform: translateY(1px);
 }
 
 .env-page :deep(.env-monitor) {
@@ -2512,6 +2527,18 @@ onBeforeUnmount(() => {
   color: var(--t);
   font-size: var(--env-caption-font);
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.env-ops-chip:hover {
+  border-color: var(--c);
+  background: var(--hover);
+}
+
+.env-ops-chip:active {
+  border-color: var(--c);
+  background: var(--env-press-bg);
+  transform: translateY(1px);
 }
 
 .env-ops-chip.running {
@@ -2540,11 +2567,64 @@ onBeforeUnmount(() => {
 
 .env-ops-clear {
   border: none;
+  border-radius: var(--radius-xs, 4px);
   background: transparent;
   color: var(--t2);
   font-size: var(--env-caption-font);
   cursor: pointer;
   text-decoration: underline;
+  transition: color 0.15s ease;
+}
+
+.env-ops-clear:hover {
+  color: var(--t1);
+}
+
+.env-ops-clear:active {
+  color: var(--c);
+}
+
+/* 按钮反馈：过渡、悬停与按下状态（仅环境页作用域，不改公共样式） */
+.env-page .env-tabs .env-tab-btn {
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.env-page .env-tabs .env-tab-btn:not(.active):active {
+  background: var(--env-press-bg);
+  color: var(--text);
+}
+
+.env-page .env-tabs .env-tab-btn.active:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--active));
+}
+
+.env-page .env-tabs .env-tab-btn.active:active {
+  background: color-mix(in srgb, var(--accent) 20%, var(--active));
+}
+
+.env-page .env-tabs .env-tab-btn:active {
+  transform: translateY(1px);
+}
+
+.env-segment button {
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.env-segment button:not([aria-pressed='true']):active {
+  background: var(--env-press-bg);
+  color: var(--text);
+}
+
+.env-segment button[aria-pressed='true']:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--active));
+}
+
+.env-segment button[aria-pressed='true']:active {
+  background: color-mix(in srgb, var(--accent) 20%, var(--active));
+}
+
+.env-segment button:active {
+  transform: translateY(1px);
 }
 
 .env-tab-panel {
@@ -2553,6 +2633,12 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
+/* 环境页/弹窗/抽屉共用的按下底色：在悬停底色上叠一层文字色，确保暗色、浅色下按下都比悬停明显一档。
+   操作菜单会 Teleport 到 body，故定义在 :root 供范围内元素继承。 */
+:root {
+  --env-press-bg: color-mix(in srgb, var(--t1) 12%, var(--hover));
+}
+
 /* 操作菜单由 NPopover Teleport 到 body，不在 .env-page 作用域内，需全局样式 */
 .env-action-menu {
   display: flex;
@@ -2573,11 +2659,16 @@ onBeforeUnmount(() => {
   font-size: var(--env-list-font);
   text-align: left;
   cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .env-action-item:hover,
 .env-action-item:focus-visible {
   background: var(--hover-bg);
+}
+
+.env-action-item:active {
+  background: var(--env-press-bg);
 }
 
 .env-action-item.danger {
@@ -2622,5 +2713,25 @@ onBeforeUnmount(() => {
   --n-color: var(--surface-2) !important;
   --n-color-hover: var(--surface-2) !important;
   --n-color-focus: var(--surface-2) !important;
+}
+
+/* 按钮反馈：环境页/弹窗/抽屉内 naive-ui 按钮统一过渡与按压反馈 */
+#page-environments .n-button,
+.env-dialog .n-button,
+#env-detail-drawer .n-button {
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease, transform 0.08s ease;
+}
+
+#page-environments .n-button:not(.n-button--disabled):not(.n-button--loading):active,
+.env-dialog .n-button:not(.n-button--disabled):not(.n-button--loading):active,
+#env-detail-drawer .n-button:not(.n-button--disabled):not(.n-button--loading):active {
+  transform: translateY(1px);
+}
+
+/* 默认/次要/文字按钮：hover 给底色、按下再深一档，避免默认只有文字变蓝、按压反而变浅 */
+:is(#page-environments, .env-dialog, #env-detail-drawer) .n-button.n-button--default-type:not(.n-button--disabled) {
+  --n-color-hover: color-mix(in srgb, var(--t1) 14%, transparent) !important;
+  --n-color-pressed: color-mix(in srgb, var(--t1) 24%, transparent) !important;
+  --n-color-focus: color-mix(in srgb, var(--t1) 14%, transparent) !important;
 }
 </style>

@@ -651,10 +651,16 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--t2);
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
 .env-drawer-close:hover {
   background: var(--hover-bg);
   color: var(--t1);
+}
+.env-drawer-close:active {
+  background: var(--env-press-bg);
+  color: var(--t1);
+  transform: translateY(1px);
 }
 .env-drawer-close:focus-visible {
   outline: 2px solid var(--c);

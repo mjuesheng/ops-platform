@@ -75,3 +75,35 @@
 - 产物：`Web_UI/console-assets/console.js` sha `8c523a4d98`、`console.css` sha `696aa6c709`；`Web_UI/app.html` 引用 `console.js?v=8c523a4d98`、`console.css?v=696aa6c709`、`base-path.js?v=a60e31d94b`。
 - 服务：`systemctl restart ops-platform-v2-test.service` → active，MainPID 1681276；`/test/app.html` HTTP 200 且引用上述新版本。
 - 备份：`/root/backups/env-theme-20261217_1812/`（`MANIFEST.sha256` 11 行，含被替换的 `AcgOnboardModal.vue`、`EnvironmentsPage.vue`、`EnvDrawer.vue`、`EnvDrawer.test.ts`、`AcgOnboardModal.test.ts`、`Web_UI/app.html`、`console-assets/console.{js,css}`、`console-assets.manifest.json`、`changelog/2026-12-17_145000_environments-vue.md`）。回滚：按备份还原上述文件后执行前端构建并重启服务。
+
+## 按钮反馈效果优化（2026-12-17 19:55，同日并入）
+
+用户反馈：「按钮的反馈效果也要优化」
+
+### 改动
+
+只落在环境管理模块自有文件与产物，不动公共样式（`frontend/src/shell.css`、`Web_UI/css/*` 未改）：
+
+1. **原生按钮统一过渡与按下反馈**（`EnvironmentsPage.vue`、`EnvDrawer.vue`、`EnvDialog.vue`）：
+   - 新增局部变量 `--env-press-bg: color-mix(in srgb, var(--t1) 12%, var(--hover))`（定义在 `:root`，因操作菜单 Teleport 到 body）：暗色下按下 ≈ rgb(58,63,72)、浅色下 ≈ rgb(210,215,221)，比悬停（`--hover`）明显一档；旧 `--active` 与暗色 `--hover` 仅差 3 级肉眼不可辨。
+   - 页签 `.env-tab-btn`：未选中按下用 `--env-press-bg`；选中页签补 hover（`color-mix(in srgb, var(--accent) 10%, var(--active))`）与按下（20% 混色）——此前选中页签悬停/按下完全无反馈；过渡 `background-color/color 0.15s + transform 0.1s`。
+   - 数据源分段控件 `.env-segment button` 同样补未选中按下、选中 hover/按下。
+   - 运维条 `.env-ops-chip` 补 hover（边框主题色 + 悬停底色）与按下（`--env-press-bg` + 下沉 1px）；`.env-ops-clear` 补 hover/按下文字色与过渡。
+   - 快捷筛选 `.env-quick-select` 补 hover 边框（`--input-border-hover`）与过渡；升级中状态按钮补 hover/按下底色与下沉。
+   - 行操作菜单项 `.env-action-item` 补过渡与按下底色（此前 hover 与按下相同）。
+   - 所有原生按钮按下统一 `translateY(1px)`。
+2. **弹窗关闭按钮统一图标化并补反馈**（`EnvDialog.vue`）：关闭按钮由文本 `✕` 改为 lucide `X` 图标（16px，28×28 居中点击区），补 `:active`、`:focus-visible` 与过渡——与 `EnvDrawer` 关闭按钮一致；覆盖全部 8 个 `EnvDialog` 弹窗。
+3. **naive-ui 按钮反馈**（仅 `#page-environments`、`.env-dialog`、`#env-detail-drawer` 作用域，不改全局主题）：
+   - 统一过渡 `color/background-color/border-color/opacity .2s + transform .08s`；非 disabled 非 loading 按下 `translateY(1px)`。
+   - `.n-button--default-type`（default/secondary/quaternary 等默认色系）：`--n-color-hover: color-mix(in srgb, var(--t1) 14%, transparent)`、`--n-color-pressed: color-mix(in srgb, var(--t1) 24%, transparent)`、`--n-color-focus` 同 hover——此前默认/次要/文字按钮悬停只有文字变蓝无底色，quaternary 按下（rgba(255,255,255,0.086)）反而比悬停（0.114）更浅；primary/error 仍走 naive 主题色（悬停/按下色本来已区分）。
+   - 菜单/批量删除/取消选择/弹窗取消/抽屉探活与升级等按钮均受益。
+4. **测试**：
+   - 新增 `frontend/src/modules/environments/EnvDialog.test.ts` 3 用例（关闭按钮为原生图标按钮、点击/cancel 触发关闭、closable=false 不渲染）。
+   - 新增 e2e `tests/e2e/env-button-feedback.spec.js` 2 用例：列表页页签/分段/刷新/行菜单/批量删除/取消选择在暗色下的 hover 与按下底色（精确等于 token / color-mix 计算值）及 `translateY(1px)`；ACG 弹窗关闭按钮图标化（28×28、svg 16×16、无文本）与暗/浅色下 hover/按下反馈。
+   - 门禁修正：`.env-ops-clear` 圆角由硬编码 `4px` 改为 `var(--radius-xs, 4px)`（`test:ui-kit` 0 违规）。
+
+### 验证（2026-12-17 19:40–19:53）
+
+- 本地：`vue-tsc` 0；`vitest` 全量 **53 文件 / 731 通过**；e2e `env-button-feedback`(2) 与 `data-view`+`env-acg-modal`+`env-import-specific`+`platform-product-shell`(16) 共 **18 passed**；真实 Chrome 截图 22 张（`_work/btn-feedback/shots/`，暗/浅 hover 与按下对比，像素取样确认按下与悬停差 ≥ 20 级）。
+- 远端（10.84.48.204 `/root/workspace/ops-platform-v2`）：`check:stage0` 通过（`test:versions` 一致、`test:assets` ok、`test:ratchet` jest 2934/2934、`test:ui-kit` 扫描 6 个改动文件 0 违规）、`check_webui_anchors.sh --quiet` 0、`vue-tsc` 0、`vitest` **53 文件 / 731 通过**；`systemctl restart ops-platform-v2-test.service` → active（MainPID 1878437）；`/test/` HTTP 200，引用 `console.js?v=fda4b26fd0`、`console.css?v=7e21291a2e`、`base-path.js?v=a60e31d94b`，含 `<dfx-environments-page>`，无 `pages/environments.js`。
+- 备份：`/root/backups/btn-feedback-20261217_1945/`（`MANIFEST.sha256` 7 行，含被替换的 `EnvironmentsPage.vue`、`EnvDrawer.vue`、`EnvDialog.vue`、`Web_UI/app.html`、`console-assets/console.{js,css}`、`console-assets.manifest.json`）。回滚：按备份还原上述文件（并删除新增的 `EnvDialog.test.ts`、`tests/e2e/env-button-feedback.spec.js`）后 `systemctl restart ops-platform-v2-test.service`。

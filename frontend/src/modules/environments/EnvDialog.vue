@@ -4,6 +4,7 @@
  * 可通过 teleport 属性渲染到 body（用于需要跨页打开的升级弹窗）。
  */
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
+import { X } from 'lucide-vue-next';
 
 const props = withDefaults(
   defineProps<{
@@ -79,7 +80,7 @@ onBeforeUnmount(() => {
             aria-label="关闭"
             @click="requestClose"
           >
-            ✕
+            <X :size="16" aria-hidden="true" />
           </button>
         </header>
         <div class="env-dialog-body">
@@ -130,18 +131,32 @@ onBeforeUnmount(() => {
   color: var(--t1);
 }
 .env-dialog-close {
-  border: none;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius, 6px);
   background: transparent;
   color: var(--t2);
-  font-size: var(--env-caption-font, 14px);
-  line-height: 1;
   cursor: pointer;
-  padding: 4px 6px;
-  border-radius: var(--radius, 6px);
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
 .env-dialog-close:hover {
   background: var(--hover-bg);
   color: var(--t1);
+}
+.env-dialog-close:active {
+  background: var(--env-press-bg);
+  color: var(--t1);
+  transform: translateY(1px);
+}
+.env-dialog-close:focus-visible {
+  outline: 2px solid var(--c);
+  outline-offset: 1px;
 }
 .env-dialog-body {
   padding: 16px 20px;

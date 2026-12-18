@@ -2056,13 +2056,13 @@ onBeforeUnmount(() => {
   --pk: var(--hx-ice);
 }
 .pano-svg .pk-t3 {
-  opacity: .14;
+  opacity: .5;
 }
 .pano-svg .pk-t2 {
-  opacity: .34;
+  opacity: .68;
 }
 .pano-svg .pk-t1 {
-  opacity: .62;
+  opacity: .85;
 }
 .pano-svg .pk-t0 {
   opacity: 1;
@@ -2328,9 +2328,6 @@ onBeforeUnmount(() => {
   .pano-timeline li.current .tl-dot,
   .kpi-card::after {
     animation: none !important;
-  }
-  .pano-svg .comet-layer {
-    display: none;
   }
 }
 @media (max-width: 1120px) {

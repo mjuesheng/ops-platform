@@ -1101,7 +1101,7 @@ function monitorCell(env: EnvRecord): ReturnType<typeof h> {
 function productCell(env: EnvRecord): ReturnType<typeof h> {
   const name = normalizeProductName(env.product);
   const label = h('span', { class: 'env-list-product' }, name);
-  // 告警槽位常驻：无论是否出现告警图标，产品名称的占位宽度都一致，保证各行文字对齐
+  // 告警槽位绝对定位在产品名称右侧，不参与居中计算（产品名称始终居中于表格列）
   let slot: ReturnType<typeof h> = h('span', {
     class: 'env-list-alert-slot',
     'aria-hidden': 'true',
@@ -1239,7 +1239,7 @@ function buildEnvColumns(): DataTableColumns<EnvRecord> {
       columns.push({
         ...base,
         align: 'left' as const,
-        titleAlign: 'left' as const,
+        titleAlign: 'center' as const,
         className: 'env-col-cluster_ip env-col-identity',
         title: '环境',
         render: (row) => identityCell(row),
@@ -2471,10 +2471,10 @@ onBeforeUnmount(() => {
 }
 
 .env-page :deep(.env-product-cell) {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
 }
 
 .env-page :deep(.env-list-product) {
@@ -2482,6 +2482,9 @@ onBeforeUnmount(() => {
 }
 
 .env-page :deep(.env-list-alert) {
+  position: absolute;
+  top: 50%;
+  left: 100%;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -2489,14 +2492,21 @@ onBeforeUnmount(() => {
   width: 14px;
   height: 14px;
   margin-inline-start: 0;
+  margin-left: 4px;
+  transform: translateY(-50%);
   color: var(--o);
 }
 
 .env-page :deep(.env-list-alert-slot) {
+  position: absolute;
+  top: 50%;
+  left: 100%;
   display: inline-flex;
   flex: none;
   width: 14px;
   height: 14px;
+  margin-left: 4px;
+  transform: translateY(-50%);
 }
 
 .env-page :deep(.env-location) {

@@ -116,7 +116,7 @@ test('环境列超长文字截断为省略号，不溢出覆盖产品列（暗�
         });
         expect(cellStyle.scrollWidth).toBeLessThanOrEqual(cellStyle.clientWidth + 1);
 
-        // 环境列左对齐：名称/地址左边界一致、行间不漂移，图标固定贴左且与表头「环境」左侧对齐
+        // 环境列：内容左对齐、名称/地址左边界一致、行间不漂移，图标固定贴左；表头「环境」保持居中
         const headerInfo = await page.evaluate(() => {
             const th = [...document.querySelectorAll('#env-data-view-container thead th')]
                 .find((el) => (el.textContent || '').trim() === '环境');
@@ -124,8 +124,9 @@ test('环境列超长文字截断为省略号，不溢出覆盖产品列（暗�
             const range = document.createRange();
             range.selectNodeContents(th);
             const thRect = th.getBoundingClientRect();
+            const rangeRect = range.getBoundingClientRect();
             return {
-                textLeftOffset: range.getBoundingClientRect().left - thRect.left,
+                textCenterOffset: rangeRect.left + rangeRect.width / 2 - (thRect.left + thRect.width / 2),
                 textAlign: getComputedStyle(th).textAlign,
                 cellTextAlign: getComputedStyle(
                     document.querySelector('#env-data-view-container tbody tr.env-row td.env-col-cluster_ip'),
@@ -133,7 +134,8 @@ test('环境列超长文字截断为省略号，不溢出覆盖产品列（暗�
             };
         });
         expect(headerInfo).not.toBeNull();
-        expect(headerInfo.textAlign).toBe('left');
+        expect(headerInfo.textAlign).toBe('center');
+        expect(Math.abs(headerInfo.textCenterOffset)).toBeLessThanOrEqual(1.5);
         expect(headerInfo.cellTextAlign).toBe('left');
         const alignMetrics = await page.evaluate(() => {
             return [...document.querySelectorAll('#env-data-view-container tbody tr.env-row')].map((tr) => {
@@ -164,8 +166,6 @@ test('环境列超长文字截断为省略号，不溢出覆盖产品列（暗�
             expect(Math.abs(rowMetrics.nameLeftOffset - rowMetrics.addressLeftOffset)).toBeLessThanOrEqual(1);
             expect(Math.abs(rowMetrics.iconLeftOffset - firstIconOffset)).toBeLessThanOrEqual(1);
         }
-        // 表头「环境」文字左边界与图标左侧起始位置对齐（均距单元格左边界 8px）
-        expect(Math.abs(headerInfo.textLeftOffset - firstIconOffset)).toBeLessThanOrEqual(2);
 
         await page.screenshot({ path: path.join(shotDir, `${theme}.png`), fullPage: false });
     }

@@ -48,7 +48,7 @@ test.afterAll(async () => {
     if (server) await new Promise((resolve) => server.close(resolve));
 });
 
-test('产品列出现感叹号时，产品名称与其他行对齐（暗色与浅色）', async ({ page }) => {
+test('产品列出现感叹号时，产品名称与其他行对齐且居中（暗色与浅色）', async ({ page }) => {
     const shotDir = path.resolve(__dirname, '../../_work/env-product-alert');
     fs.mkdirSync(shotDir, { recursive: true });
     const pageErrors = [];
@@ -84,13 +84,22 @@ test('产品列出现感叹号时，产品名称与其他行对齐（暗色与�
                 const rect = (el) => (el ? el.getBoundingClientRect() : null);
                 const p = rect(product);
                 const c = rect(cell);
+                const s = rect(slot);
+                const a = rect(alert);
+                const th = document.querySelector('#env-data-view-container thead th.env-col-product');
+                const thRect = rect(th);
                 return {
                     productLeft: p.left,
                     productRight: p.right,
                     productCenter: p.left + p.width / 2,
+                    cellLeft: c.left,
+                    cellRight: c.right,
                     cellCenter: c.left + c.width / 2,
-                    alertWidth: alert ? rect(alert).width : 0,
-                    slotWidth: slot ? rect(slot).width : 0,
+                    headerCenter: thRect ? thRect.left + thRect.width / 2 : 0,
+                    alertLeft: a ? a.left : null,
+                    alertWidth: alert ? a.width : 0,
+                    slotLeft: s ? s.left : null,
+                    slotWidth: slot ? s.width : 0,
                 };
             };
             const rowsEl = [...document.querySelectorAll('#env-data-view-container tbody tr.env-row')];
@@ -104,12 +113,18 @@ test('产品列出现感叹号时，产品名称与其他行对齐（暗色与�
         expect(metrics[0].productCenter).toBeCloseTo(metrics[1].productCenter, 0);
         for (const metric of metrics) {
             expect(metric.productRight).toBeGreaterThan(metric.productLeft);
-            expect(metric.cellCenter).toBeGreaterThan(metric.productCenter);
+            // 产品名称中心与单元格中心、表头中心对齐（告警槽位绝对定位不参与居中）
+            expect(Math.abs(metric.productCenter - metric.cellCenter)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(metric.productCenter - metric.headerCenter)).toBeLessThanOrEqual(1.5);
         }
-        // 告警图标与空槽位宽度一致（14px），保证占位相同
-        expect(metrics[0].alertWidth).toBe(14);
-        expect(metrics[1].slotWidth).toBe(14);
-        expect(metrics[2].slotWidth).toBe(14);
+        // 告警图标/空槽位在产品名称右侧且位于单元格内，宽度一致（14px）
+        expect(metrics[0].alertWidth).toBeCloseTo(14, 1);
+        expect(metrics[1].slotWidth).toBeCloseTo(14, 1);
+        expect(metrics[2].slotWidth).toBeCloseTo(14, 1);
+        expect(metrics[0].alertLeft).toBeGreaterThan(metrics[0].productRight);
+        expect(metrics[1].slotLeft).toBeGreaterThan(metrics[1].productRight);
+        expect(metrics[0].alertLeft + metrics[0].alertWidth).toBeLessThanOrEqual(metrics[0].cellRight + 1);
+        expect(metrics[1].slotLeft + metrics[1].slotWidth).toBeLessThanOrEqual(metrics[1].cellRight + 1);
 
         await page.screenshot({ path: path.join(shotDir, `${theme}.png`), fullPage: false });
     }

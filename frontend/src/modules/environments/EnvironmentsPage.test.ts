@@ -789,14 +789,14 @@ describe('EnvironmentsPage', () => {
     expect(rowTexts(wrapper)).toHaveLength(2);
   });
 
-  it('环境列左侧对齐（表头与内容左对齐），其余列居中对齐', async () => {
+  it('环境列内容左侧对齐（表头居中），其余列居中对齐', async () => {
     const wrapper = mountPage();
     await flushPromises();
     const headers = wrapper.findAll('#env-data-view-container thead th');
     const headerClasses = headers.map((th) => th.classes());
     const envHeaderIndex = headerClasses.findIndex((classes) => classes.includes('env-col-cluster_ip'));
     expect(envHeaderIndex).toBeGreaterThanOrEqual(0);
-    expect(headers[envHeaderIndex].attributes('style') || '').toContain('text-align: left');
+    expect(headers[envHeaderIndex].attributes('style') || '').toContain('text-align: center');
     const firstRowCells = wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].findAll('td');
     expect(firstRowCells[envHeaderIndex].attributes('style') || '').toContain('text-align: left');
     expect(firstRowCells[envHeaderIndex].find('.env-list-identity').exists()).toBe(true);
@@ -808,16 +808,16 @@ describe('EnvironmentsPage', () => {
     expect(envMain.find('.env-list-name').exists()).toBe(true);
     expect(envMain.find('.env-list-address').exists()).toBe(true);
 
-    // 其余列表头与单元格仍居中，环境列表头与单元格左对齐
+    // 所有列表头居中；环境列单元格左对齐，其余列单元格居中
     expect(headers.length).toBeGreaterThan(0);
     for (let i = 0; i < headers.length; i += 1) {
-      const expected = i === envHeaderIndex ? 'text-align: left' : 'text-align: center';
-      expect(headers[i].attributes('style') || '').toContain(expected);
-      expect(firstRowCells[i].attributes('style') || '').toContain(expected);
+      expect(headers[i].attributes('style') || '').toContain('text-align: center');
+      const expectedCell = i === envHeaderIndex ? 'text-align: left' : 'text-align: center';
+      expect(firstRowCells[i].attributes('style') || '').toContain(expectedCell);
     }
   });
 
-  it('ACG 列表收紧列宽后完整展示全部列，环境列保持完整宽度且环境列左对齐、其余列居中', async () => {
+  it('ACG 列表收紧列宽后完整展示全部列，环境列内容左对齐、表头及其余列居中', async () => {
     window.PlatformProduct = {
       current: () => 'acg',
       select: vi.fn(),
@@ -844,7 +844,7 @@ describe('EnvironmentsPage', () => {
     for (const col of tableColumns) {
       if (col.key === 'cluster_ip') {
         expect(col.align).toBe('left');
-        expect(col.titleAlign).toBe('left');
+        expect(col.titleAlign).toBe('center');
       } else {
         expect(col.align).toBe('center');
         expect(col.titleAlign).toBe('center');

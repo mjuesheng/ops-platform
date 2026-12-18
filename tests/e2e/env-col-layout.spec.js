@@ -91,7 +91,7 @@ function tableMetrics() {
     };
 }
 
-test('ACG 环境列表全部列完整展示、环境列左对齐、其余列居中（暗色与浅色）', async ({ page }) => {
+test('ACG 环境列表全部列完整展示、环境列内容左对齐、表头及产品列居中（暗色与浅色）', async ({ page }) => {
     const shotDir = path.resolve(__dirname, '../../_work/env-col-layout');
     fs.mkdirSync(shotDir, { recursive: true });
     const pageErrors = [];
@@ -202,15 +202,32 @@ test('ACG 环境列表全部列完整展示、环境列左对齐、其余列居�
             expect(Math.abs(envMetrics.iconLeftOffset - 8)).toBeLessThanOrEqual(1.5);
             expect(envMetrics.iconRight).toBeLessThanOrEqual(envMetrics.mainLeft + 1);
 
-            // 环境列表头与单元格左对齐（与左侧图标起始位置对齐），其余列表头与单元格保持水平居中
+            // 所有列表头居中（含环境列表头）；环境列单元格左对齐，其余列单元格居中
             const envHeaderIndex = EXPECTED_HEADERS.indexOf('环境');
             for (let i = 0; i < metrics.headers.length; i += 1) {
-                expect(metrics.headers[i].textAlign).toBe(i === envHeaderIndex ? 'left' : 'center');
+                expect(metrics.headers[i].textAlign).toBe('center');
             }
             for (let i = 0; i < metrics.cells.length; i += 1) {
                 expect(metrics.cells[i].textAlign).toBe(i === envHeaderIndex ? 'left' : 'center');
             }
-            expect(Math.abs(metrics.headers[envHeaderIndex].textLeft - envMetrics.iconLeft)).toBeLessThanOrEqual(2);
+
+            // 产品列：产品名称中心与单元格中心对齐（告警槽位绝对定位，不参与居中计算）
+            const productCenters = await page.evaluate(() => {
+                return [...document.querySelectorAll('#env-data-view-container tbody tr.env-row')].map((tr) => {
+                    const td = tr.querySelector('td.env-col-product');
+                    const label = tr.querySelector('.env-list-product');
+                    const tdRect = td.getBoundingClientRect();
+                    const labelRect = label.getBoundingClientRect();
+                    return {
+                        labelCenter: labelRect.left + labelRect.width / 2,
+                        cellCenter: tdRect.left + tdRect.width / 2,
+                    };
+                });
+            });
+            expect(productCenters.length).toBeGreaterThan(0);
+            for (const m of productCenters) {
+                expect(Math.abs(m.labelCenter - m.cellCenter)).toBeLessThanOrEqual(1.5);
+            }
 
             // 环境列每行：名称/地址左边界、图标位置行间一致（左侧对齐不漂移）
             const envLefts = await page.evaluate(() => {

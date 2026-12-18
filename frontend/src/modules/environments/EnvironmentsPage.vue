@@ -548,7 +548,7 @@ const PICKABLE_COLUMNS: { key: string; label: string }[] = [
 const pickableColumns = PICKABLE_COLUMNS;
 const COLUMN_WIDTHS: Record<string, number> = {
   selection: 44,
-  cluster_ip: 170,
+  cluster_ip: 260,
   product: 90,
   version: 110,
   arch: 80,
@@ -560,18 +560,19 @@ const COLUMN_WIDTHS: Record<string, number> = {
   monitor: 130,
   actions: 80,
 };
-// ACG 列表列宽收紧：列宽合计约 952px，1280 宽视口（内容区约 1004px）下全部列完整展示、
-// 不出现横向滚动条，固定右侧的操作列不再覆盖监控采集列；环境列保持 170px 完整显示 IP。
+// ACG 列表列宽收紧：列宽合计约 1002px，1280 宽视口（内容区约 1004px）下全部列完整展示、
+// 不出现横向滚动条，固定右侧的操作列不再覆盖监控采集列；环境列适当加宽到 220px，
+// 名称/地址左右各留 38px 图标位后仍有约 128px 文字空间，避免 IP / 名称过早省略。
 const ACG_COLUMN_WIDTHS: Record<string, number> = {
   selection: 40,
-  cluster_ip: 170,
-  product: 70,
+  cluster_ip: 220,
+  product: 64,
   version: 76,
   arch: 58,
   node_health: 66,
   status: 88,
   group_info: 60,
-  user_info: 92,
+  user_info: 98,
   purpose: 60,
   monitor: 112,
   actions: 60,

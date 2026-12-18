@@ -161,6 +161,7 @@ test('ACG 环境列表全部列完整展示、环境列不截断、所有列居�
                 return {
                     nameScrollWidth: name.scrollWidth,
                     nameClientWidth: name.clientWidth,
+                    cellWidth: tdRect.width,
                     cellCenter: (tdRect.left + tdRect.right) / 2,
                     nameCenter: (nameRect.left + nameRect.right) / 2,
                     mainCenter: (mainRect.left + mainRect.right) / 2,
@@ -178,6 +179,8 @@ test('ACG 环境列表全部列完整展示、环境列不截断、所有列居�
                 };
             }, { cell: 'td.env-col-cluster_ip' });
             expect(envMetrics.nameScrollWidth).toBeLessThanOrEqual(envMetrics.nameClientWidth + 1);
+            // 环境列加宽到 220px（旧 170px），名称/地址可用文字宽度随之扩大
+            expect(envMetrics.cellWidth).toBeGreaterThanOrEqual(210);
             expect(envMetrics.nameLeft).toBeGreaterThanOrEqual(envMetrics.tdLeft - 1);
             expect(envMetrics.nameRight).toBeLessThanOrEqual(envMetrics.tdRight + 1);
             expect(envMetrics.identityJustify).toBe('center');

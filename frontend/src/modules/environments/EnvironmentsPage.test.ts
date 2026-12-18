@@ -836,8 +836,8 @@ describe('EnvironmentsPage', () => {
       key?: string; width?: number; align?: string; titleAlign?: string;
     }[];
     const widthByKey = Object.fromEntries(tableColumns.map((col) => [String(col.key), col.width]));
-    // 环境列保持 170px 完整显示 IP；监控采集 112px 可容纳「已采集 (N节点)」
-    expect(widthByKey.cluster_ip).toBe(170);
+    // 环境列加宽到 220px 完整展示 IP 与部分环境名称；监控采集 112px 可容纳「已采集 (N节点)」
+    expect(widthByKey.cluster_ip).toBe(220);
     expect(widthByKey.monitor).toBe(112);
     expect(tableColumns.reduce((sum, col) => sum + Number(col.width || 0), 0)).toBe(scrollX);
     for (const col of tableColumns) {
@@ -846,11 +846,19 @@ describe('EnvironmentsPage', () => {
     }
   });
 
-  it('HCI 列表保持原有列宽配置', async () => {
+  it('HCI 列表仅环境列加宽，其余列宽配置保持不变', async () => {
     const wrapper = mountPage();
     await flushPromises();
     const table = wrapper.findComponent(NDataTable);
-    expect(Number(table.props('scrollX'))).toBe(1314);
+    expect(Number(table.props('scrollX'))).toBe(1404);
+    const tableColumns = table.props('columns') as { key?: string; width?: number }[];
+    const widthByKey = Object.fromEntries(tableColumns.map((col) => [String(col.key), col.width]));
+    expect(widthByKey.cluster_ip).toBe(260);
+    expect(widthByKey.product).toBe(90);
+    expect(widthByKey.node_health).toBe(100);
+    expect(widthByKey.group_info).toBe(100);
+    expect(widthByKey.user_info).toBe(120);
+    expect(widthByKey.purpose).toBe(190);
   });
 
   it('资源池加载失败显示错误提示并可重试', async () => {

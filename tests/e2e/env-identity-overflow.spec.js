@@ -130,6 +130,7 @@ test('环境列超长文字截断为省略号，不溢出覆盖产品列（暗�
                     return (rect.left + rect.right) / 2;
                 };
                 return {
+                    cellWidth: tdRect.width,
                     cellCenter: (tdRect.left + tdRect.right) / 2,
                     nameCenter: pick('.env-list-name'),
                     addressCenter: pick('.env-list-address'),
@@ -141,6 +142,8 @@ test('环境列超长文字截断为省略号，不溢出覆盖产品列（暗�
         const headerCenter = headerBox.x + headerBox.width / 2;
         const firstIconOffset = alignMetrics[0].iconLeftOffset;
         for (const rowMetrics of alignMetrics) {
+            // 环境列加宽到 260px（旧 170px），名称可用文字宽度随之扩大
+            expect(rowMetrics.cellWidth).toBeGreaterThanOrEqual(250);
             expect(Math.abs(rowMetrics.nameCenter - rowMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
             expect(Math.abs(rowMetrics.nameCenter - headerCenter)).toBeLessThanOrEqual(1.5);
             expect(Math.abs(rowMetrics.addressCenter - rowMetrics.cellCenter)).toBeLessThanOrEqual(1.5);

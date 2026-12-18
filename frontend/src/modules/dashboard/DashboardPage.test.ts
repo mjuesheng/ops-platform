@@ -16,42 +16,8 @@ vi.mock('naive-ui', async () => {
           ]);
       },
     }),
-    NCard: defineComponent({
-      setup(_, { slots }) {
-        return () => h('div', { class: 'n-card-stub' }, slots.default?.());
-      },
-    }),
-    NStatistic: defineComponent({
-      props: ['label'],
-      setup(props, { slots }) {
-        return () =>
-          h('div', { class: 'n-statistic-stub', 'data-label': props.label }, [
-            h('div', { class: 'n-statistic-label' }, props.label),
-            h('div', { class: 'n-statistic-value' }, slots.default?.()),
-          ]);
-      },
-    }),
-    NAlert: defineComponent({
-      props: ['type', 'showIcon'],
-      setup(props, { slots, attrs }) {
-        return () =>
-          h('div', { ...attrs, class: ['n-alert-stub', attrs.class], 'data-type': props.type }, slots.default?.());
-      },
-    }),
-    NEmpty: defineComponent({
-      props: ['description'],
-      setup(props) {
-        return () => h('div', { class: 'n-empty-stub' }, props.description);
-      },
-    }),
     NSpin: defineComponent({
       setup: () => () => h('div', { class: 'n-spin-stub' }),
-    }),
-    NTag: defineComponent({
-      props: ['type', 'size'],
-      setup(props, { slots }) {
-        return () => h('span', { class: 'n-tag-stub', 'data-type': props.type }, slots.default?.());
-      },
     }),
   };
 });
@@ -146,7 +112,7 @@ describe('DashboardPage · 加载与指标', () => {
     ]);
 
     expect(w.find('#dashboard-status').text()).toBe('已列出近 24 小时最近 2 条异常');
-    expect(w.find('#dashboard-status').attributes('data-type')).toBe('warning');
+    expect(w.find('#dashboard-status').attributes('data-status')).toBe('warning');
     expect(w.find('#dashboard-update-time').text()).not.toBe('—');
 
     expect(w.find('#dashboard-ops-summary').text()).toContain('巡检记录');
@@ -158,17 +124,31 @@ describe('DashboardPage · 加载与指标', () => {
 
     expect(w.find('#dashboard-testclaw-summary').text()).toContain('已完成');
     expect(w.find('#dashboard-testclaw-summary').text()).toContain('15');
-    expect(w.find('#dashboard-testclaw-summary').find('.dashboard-distribution')).toBeTruthy();
+    expect(w.find('#dashboard-testclaw-summary').find('.ring')).toBeTruthy();
+    expect(w.find('#dashboard-testclaw-summary').findAll('.ring .val').length).toBe(4);
     expect(w.find('#dashboard-monitor-summary').text()).toContain('无离线告警');
     expect(w.find('#dashboard-monitor-summary').text()).toContain('24');
     expect(w.find('#dashboard-issue-summary').text()).toContain('17/21');
     expect(w.find('#dashboard-issue-summary').text()).toContain('192.0.2.35');
+    expect(w.find('#dashboard-issue-summary').find('.ring')).toBeTruthy();
+
+    // 全景观测：真实数据驱动的链路节点与编排步骤
+    const panorama = w.find('#dashboard-panorama');
+    expect(panorama.exists()).toBe(true);
+    expect(panorama.text()).toContain('HCI 集群');
+    expect(panorama.text()).toContain('27 台');
+    expect(panorama.text()).toContain('运维编排');
+    expect(panorama.text()).toContain('纳管 27 台 · 问题 4');
+    for (const step of ['统一纳管', '自动巡检', '智能归因', '监控采集', '全量回归']) {
+      expect(panorama.text()).toContain(step);
+    }
+    expect(panorama.findAll('.pnode-num').map((n) => n.text())).toEqual(['17', '2', '20', '2']);
 
     expect(w.text()).toContain('采集异常测试记录');
     expect(w.text()).toContain('环境存储容量预警');
     expect(w.find('#dashboard-issue-summary a').attributes('href')).toBe('#/environments?envIp=192.0.2.35');
     expect(w.find('.dashboard-attention-list a.dashboard-env-link').attributes('href')).toBe('#/environments?envIp=192.0.2.35');
-    expect(w.findAll('.n-tag-stub').map((t) => t.text())).toEqual(['严重', '警告']);
+    expect(w.findAll('.anom-tag').map((t) => t.text())).toEqual(['严重', '警告']);
     w.unmount();
   });
 
@@ -208,7 +188,7 @@ describe('DashboardPage · 加载与指标', () => {
     const w = await mountPage();
 
     expect(w.find('#dashboard-status').text()).toBe('近 24 小时暂无异常记录');
-    expect(w.find('#dashboard-status').attributes('data-type')).toBe('success');
+    expect(w.find('#dashboard-status').attributes('data-status')).toBe('success');
     expect(w.find('#dashboard-activity-list').text()).toContain('暂无近期异常');
     w.unmount();
   });

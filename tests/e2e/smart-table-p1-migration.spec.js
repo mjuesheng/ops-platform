@@ -124,7 +124,7 @@ test.describe('SmartTable P1 迁移验证', () => {
     expect(jsErrors.length).toBe(0);
   });
 
-  test('monitor.js 监控环境表格渲染正常', async ({ page }) => {
+  test('监控中心页面渲染正常', async ({ page }) => {
     const errors = collectConsoleErrors(page);
     await page.click('.nav-item:has-text("监控")');
     await page.waitForTimeout(300);

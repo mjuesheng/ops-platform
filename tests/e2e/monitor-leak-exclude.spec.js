@@ -7,6 +7,7 @@ test.describe('资源泄露 - 排除进程配置', () => {
         await page.waitForSelector('.nav-item', { timeout: 10000 });
         await page.click('.nav-item:has-text("监控")');
         await page.waitForSelector('#page-monitor', { timeout: 10000 });
+        await page.getByRole('button', { name: '诊断工具', exact: true }).click();
         await page.waitForSelector('.tab-btn:has-text("泄露检测")', { timeout: 15000 });
         await page.click('.tab-btn:has-text("泄露检测")');
         await page.waitForTimeout(2000);

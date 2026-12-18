@@ -37,8 +37,43 @@ vi.mock('naive-ui', async () => {
     NSpin: defineComponent({
       setup: () => () => h('div', { class: 'n-spin-stub' }),
     }),
-    NTable: defineComponent({
-      setup: (_, { slots }) => () => h('table', { class: 'n-table-stub' }, slots.default?.()),
+    NDataTable: defineComponent({
+      props: ['columns', 'data'],
+      setup: (props) => () =>
+        h('table', { class: 'n-data-table-stub' }, [
+          h(
+            'thead',
+            {},
+            (props.columns || []).map((column: { title?: string }) =>
+              h('th', {}, column.title),
+            ),
+          ),
+          h(
+            'tbody',
+            {},
+            (props.data || []).map((row: Record<string, unknown>) =>
+              h(
+                'tr',
+                {},
+                (props.columns || []).map(
+                  (column: {
+                    key?: string;
+                    render?: (
+                      row: Record<string, unknown>,
+                    ) => string | undefined | ReturnType<typeof h>;
+                  }) =>
+                    h(
+                      'td',
+                      {},
+                      typeof column.render === 'function'
+                        ? column.render(row)
+                        : String(row[column.key || ''] ?? ''),
+                    ),
+                ),
+              ),
+            ),
+          ),
+        ]),
     }),
     NTag: defineComponent({
       props: ['type'],

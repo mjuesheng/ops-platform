@@ -14,15 +14,12 @@
     <script src="common/data-view.js?v=31eb29b807"></script>
     <script src="common/multi-select-filter.js?v=e22e72f9ed"></script>
     <script src="common/api.js?v=b702d98122"></script>
-    <script src="pages/monitor-processes.js?v=818daac136"></script>
     <!-- 必须在 nav.js 之前：nav.js 的 pageModules 是立即求值，
          其中引用的 init/destroy 函数此刻必须已定义，否则抛 ReferenceError 导致全局导航失效 -->
-    <script src="common/nav.js?v=41cc3a7c81"></script>
+    <script src="common/nav.js?v=752a620032"></script>
     <script src="pages/test-suite.js?v=1bb2fa87ba"></script>
     <script src="pages/detail-actions.js?v=59bf54d7e8"></script>
     <script src="pages/batch-ops.js?v=89479cb005"></script>
-    <script src="pages/monitor.js?v=5d45ab0c9d"></script>
-    <script src="pages/monitor-detail.js?v=e289323cb3"></script>
     <script src="pages/platform-monitor.js?v=6e8b48b0f9"></script>
     <script src="pages/platform-upgrade.js?v=efdf5ab8ba"></script>
     <script src="pages/ops.js?v=f1599e4af1"></script>
@@ -53,9 +50,9 @@
             animation: tcJumpFade 3s ease-out forwards;
         }
     </style>
-    <link rel="stylesheet" href="console-assets/console.css?v=c5a8da0124">
+    <link rel="stylesheet" href="console-assets/console.css?v=9cd1ac04a5">
     <link rel="stylesheet" href="css/component-alignment.css?v=5ed76871d8">
-    <script type="module" src="console-assets/console.js?v=d5476a2814"></script>
+    <script type="module" src="console-assets/console.js?v=70b16ff1cc"></script>
     <link rel="stylesheet" href="css/platform-8191.css?v=7204e27668">
 </head>
 <body>
@@ -218,44 +215,17 @@
 
             <!-- 监控中心 -->
             <div id="page-monitor" class="page-container">
-                <div class="header">
-                    <h1>监控中心</h1>
-                </div>
-                <nav class="monitor-tabs" aria-label="监控中心栏目">
-                    <button type="button" class="tab-btn" data-monitor-tab="dashboard" onclick="switchMonitorTab('dashboard')">监控看板</button>
-                    <button type="button" class="tab-btn" data-monitor-tab="alerts" onclick="switchMonitorTab('alerts')">告警中心</button>
-                    <button type="button" class="tab-btn" data-monitor-tab="access" onclick="switchMonitorTab('access')">接入管理</button>
-                    <button type="button" class="tab-btn" data-monitor-tab="diagnostics" onclick="switchMonitorTab('diagnostics')">诊断工具</button>
-                </nav>
-                <div id="monitor-tab-content"></div>
+                <dfx-monitor-page style="display:flex;flex-direction:column;height:100%;min-height:0;min-width:0"></dfx-monitor-page>
             </div>
 
             <!-- 监控详情页面 -->
             <div id="page-monitor-detail" class="page-container">
-                <div class="header">
-                    <div>
-                        <h1>监控详情</h1>
-                        <p class="sub">主机与进程监控指标</p>
-                    </div>
-                    <div class="btn-group"><dfx-button onclick="switchPage('monitor')" data-label="返回监控列表" data-icon="back"></dfx-button></div>
-                </div>
-                <div style="padding:0 8px" id="monitor-detail-body">
-                    <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-                </div>
+                <dfx-monitor-detail-page style="display:flex;flex-direction:column;height:100%;min-height:0;min-width:0"></dfx-monitor-detail-page>
             </div>
 
             <!-- 进程配置页面 -->
             <div id="page-monitor-processes" class="page-container">
-                <div class="header">
-                    <div>
-                        <h1>配置监控进程</h1>
-                        <p class="sub" id="mp-subtitle">选择要监控的进程</p>
-                    </div>
-                    <dfx-button onclick="switchPage('monitor')" data-kind="default" data-label="返回监控列表" data-icon="back"></dfx-button>
-                </div>
-                <div style="padding:0 8px" id="mp-body">
-                    <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-                </div>
+                <dfx-monitor-processes-page style="display:flex;flex-direction:column;height:100%;min-height:0;min-width:0"></dfx-monitor-processes-page>
             </div>
 
             <!-- 运维页面 -->
@@ -1292,100 +1262,6 @@
         </div>
     </div>
 
-
-    <!-- 进程模板管理弹窗 -->
-    <div class="modal" id="template-modal">
-        <div class="mb" style="max-width:1000px;width:95%">
-            <div class="mh">
-                <h2>进程模板管理</h2>
-                <dfx-button onclick="closeTemplateModal()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <div id="template-modal-content" style="max-height:70vh;overflow-y:auto"></div>
-        </div>
-    </div>
-
-    <!-- 资源泄露排除进程配置弹窗 -->
-    <div class="modal" id="leak-exclude-modal">
-        <div class="mb" style="max-width:560px;width:95%">
-            <div class="mh">
-                <h2>排除进程配置</h2>
-                <dfx-button onclick="closeLeakExcludeModal()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <div style="padding:16px 20px">
-                <div style="margin-bottom:4px;display:flex;gap:8px;align-items:center">
-                    <div style="position:relative;flex:1">
-                        <input type="text" id="leak-exclude-pattern" placeholder="输入进程名或从下拉选择" style="width:100%;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box">
-                        <div id="leak-exclude-suggest" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface-solid);border:1px solid var(--bd);border-top:none;border-radius:0 0 6px 6px;max-height:240px;overflow-y:auto;z-index:10;box-shadow:0 4px 12px var(--shadow)"></div>
-                    </div>
-                    <input type="text" id="leak-exclude-reason" placeholder="原因（可选）" style="flex:1;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px">
-                    <dfx-button onclick="addLeakExclude()" data-kind="primary" data-label="添加排除"></dfx-button>
-                </div>
-                <div id="leak-exclude-list" style="max-height:50vh;overflow-y:auto"></div>
-            </div>
-        </div>
-    </div>
-
-    <!-- 已知泄露标注弹窗（is_known=1，保留显示并打标签用于人工对比） -->
-    <div class="modal" id="leak-known-modal">
-        <div class="mb" style="max-width:640px;width:95%">
-            <div class="mh">
-                <h2>已知泄露标注</h2>
-                <dfx-button onclick="closeLeakKnownModal()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <div style="padding:16px 20px">
-                <div style="margin-bottom:10px;padding:8px 10px;background:rgba(14,165,233,0.06);border:1px solid rgba(14,165,233,0.25);border-radius:6px;font-size:12px;color:var(--t2)">
-                    「已知」标签的进程仍会出现在泄露列表里，仅打徽章用于人工对比，不会被剔除。原因和 TD 号会以 tooltip 形式展示。
-                </div>
-                <div style="margin-bottom:4px;display:flex;gap:8px;align-items:center">
-                    <div style="position:relative;flex:1.4">
-                        <input type="text" id="leak-known-pattern" placeholder="输入进程名或从下拉选择" style="width:100%;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box">
-                        <div id="leak-known-suggest" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface-solid);border:1px solid var(--bd);border-top:none;border-radius:0 0 6px 6px;max-height:240px;overflow-y:auto;z-index:10;box-shadow:0 4px 12px var(--shadow)"></div>
-                    </div>
-                    <input type="text" id="leak-known-reason" placeholder="原因（如：业务常驻内存）" style="flex:1.6;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px">
-                    <input type="text" id="leak-known-tdid" placeholder="TD号" style="width:90px;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;font-family:monospace">
-                    <dfx-button onclick="addLeakKnown()" data-kind="primary" data-label="添加标注"></dfx-button>
-                </div>
-                <div id="leak-known-list" style="max-height:50vh;overflow-y:auto"></div>
-            </div>
-        </div>
-    </div>
-
-    <!-- 已知泄露单条标注小弹窗（从「泄露实例」弹窗某行点「标注为已知」唤起） -->
-    <div class="modal" id="leak-known-edit-modal">
-        <div class="mb" style="max-width:420px;width:95%">
-            <div class="mh">
-                <h2>标注为已知泄露</h2>
-                <dfx-button onclick="closeLeakKnownEditModal()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <div style="padding:16px 20px">
-                <div style="font-family:monospace;font-size:13px;color:var(--c);margin-bottom:10px;padding:6px 10px;background:var(--bg2);border-radius:6px;border:1px solid var(--bd)" id="leak-known-edit-pattern-display"></div>
-                <input type="hidden" id="leak-known-edit-pattern">
-                <div style="margin-bottom:8px">
-                    <label style="display:block;font-size:12px;color:var(--t2);margin-bottom:4px">原因</label>
-                    <input type="text" id="leak-known-edit-reason" placeholder="如：业务常驻内存、缓存设计如此" style="width:100%;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box">
-                </div>
-                <div style="margin-bottom:12px">
-                    <label style="display:block;font-size:12px;color:var(--t2);margin-bottom:4px">TD号</label>
-                    <input type="text" id="leak-known-edit-tdid" placeholder="TD12345" style="width:100%;background:var(--bg2);color:var(--t);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;font-size:13px;font-family:monospace;box-sizing:border-box">
-                </div>
-                <div style="display:flex;gap:8px;justify-content:flex-end">
-                    <dfx-button onclick="closeLeakKnownEditModal()" data-kind="default" data-label="取消"></dfx-button>
-                    <dfx-button onclick="submitLeakKnownEdit()" data-kind="primary" data-label="保存"></dfx-button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- 资源泄露实例弹窗 -->
-    <div class="modal" id="leak-instances-modal">
-        <div class="mb" style="max-width:1100px;width:95%">
-            <div class="mh">
-                <h2 id="leak-modal-title">进程实例</h2>
-                <dfx-button onclick="closeLeakInstancesModal()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <div id="leak-modal-content" style="max-height:70vh;overflow-y:auto"></div>
-        </div>
-    </div>
 
     <!-- 导入环境弹窗 -->
     <dialog id="import-modal" class="env-import-dialog" aria-labelledby="env-import-title" oncancel="event.preventDefault(); closeImportModal()">

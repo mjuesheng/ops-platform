@@ -5,6 +5,7 @@
 <script setup lang="ts">
 import {
   computed,
+  h,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -12,13 +13,14 @@ import {
 } from 'vue';
 import {
   NButton,
+  NDataTable,
   NDatePicker,
   NEmpty,
   NSelect,
   NSpin,
-  NTable,
   NTag,
 } from 'naive-ui';
+import type { DataTableColumn } from 'naive-ui';
 import { ExternalLink, Plus, RefreshCw } from 'lucide-vue-next';
 import Panel from '../../components/Panel.vue';
 // 静态引入 echarts 图表：懒加载拆出的 chunk 会再执行一次入口模块并二次挂载应用，
@@ -84,6 +86,32 @@ const shortcuts = Object.fromEntries(
 const range = ref<[number, number]>(rangeOf(60));
 const time = (date: string | number) =>
   new Date(date).toLocaleString('zh-CN', { hour12: false });
+function alertStateText(state: string): string {
+  if (state === 'firing') return '告警中';
+  if (state === 'pending') return '待触发';
+  return state;
+}
+const alertColumns: DataTableColumn<MonitorAlert>[] = [
+  { title: '告警', key: 'name' },
+  { title: '范围', key: 'target' },
+  { title: '等级', key: 'severity', render: (row) => row.severity || '—' },
+  {
+    title: '状态',
+    key: 'state',
+    render: (row) =>
+      h(
+        NTag,
+        { size: 'small', type: row.state === 'firing' ? 'error' : 'warning' },
+        { default: () => alertStateText(row.state) },
+      ),
+  },
+  {
+    title: '触发时间',
+    key: 'active_at',
+    render: (row) => (row.active_at ? time(row.active_at) : '—'),
+  },
+  { title: '说明', key: 'summary' },
+];
 let controller: AbortController | undefined;
 
 async function refresh(loadInventory = false) {
@@ -153,6 +181,15 @@ watch(range, () => {
   board.value = undefined;
   void refresh();
 });
+watch(
+  () => props.mode,
+  () => {
+    error.value = '';
+    board.value = undefined;
+    alerts.value = undefined;
+    void refresh(true);
+  },
+);
 onMounted(() => {
   void refresh(true);
   window.addEventListener(
@@ -317,40 +354,12 @@ onBeforeUnmount(() => {
       </template>
     </template>
     <div v-else-if="alerts" class="monitor-alert-table">
-      <NTable v-if="visibleAlerts.length" size="small">
-        <thead>
-          <tr>
-            <th>告警</th>
-            <th>范围</th>
-            <th>等级</th>
-            <th>状态</th>
-            <th>触发时间</th>
-            <th>说明</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(item, index) in visibleAlerts" :key="index">
-            <td>{{ item.name }}</td>
-            <td>{{ item.target }}</td>
-            <td>{{ item.severity || '—' }}</td>
-            <td>
-              <NTag
-                size="small"
-                :type="item.state === 'firing' ? 'error' : 'warning'"
-                >{{
-                  item.state === 'firing'
-                    ? '告警中'
-                    : item.state === 'pending'
-                      ? '待触发'
-                      : item.state
-                }}</NTag
-              >
-            </td>
-            <td>{{ item.active_at ? time(item.active_at) : '—' }}</td>
-            <td>{{ item.summary }}</td>
-          </tr>
-        </tbody>
-      </NTable>
+      <NDataTable
+        v-if="visibleAlerts.length"
+        size="small"
+        :columns="alertColumns"
+        :data="visibleAlerts"
+      />
       <NEmpty v-else description="当前筛选下没有告警" />
     </div>
   </section>

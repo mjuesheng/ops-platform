@@ -43,6 +43,12 @@ if (!customElements.get('dfx-test-plan-page'))
   customElements.define('dfx-test-plan-page', class extends WidgetHost {});
 if (!customElements.get('dfx-environments-page'))
   customElements.define('dfx-environments-page', class extends WidgetHost {});
+if (!customElements.get('dfx-monitor-page'))
+  customElements.define('dfx-monitor-page', class extends WidgetHost {});
+if (!customElements.get('dfx-monitor-detail-page'))
+  customElements.define('dfx-monitor-detail-page', class extends WidgetHost {});
+if (!customElements.get('dfx-monitor-processes-page'))
+  customElements.define('dfx-monitor-processes-page', class extends WidgetHost {});
 </script>
 <script setup lang="ts">
 import ListPagination from './ListPagination.vue';
@@ -57,6 +63,9 @@ import ModelLibraryPage from '../modules/model-library/ModelLibraryPage.vue';
 import KnowledgeLibraryPage from '../modules/knowledge-library/KnowledgeLibraryPage.vue';
 import TestPlanPage from '../modules/test-plan/TestPlanPage.vue';
 import EnvironmentsPage from '../modules/environments/EnvironmentsPage.vue';
+import MonitorPage from '../modules/monitoring/MonitorPage.vue';
+import MonitorDetailPage from '../modules/monitoring/MonitorDetailPage.vue';
+import MonitorProcessesPage from '../modules/monitoring/MonitorProcessesPage.vue';
 import { NButton, NCard, NEmpty, NSpin, NStatistic } from 'naive-ui';
 import {
   Activity,
@@ -141,6 +150,9 @@ function typeFor(host: HTMLElement) {
     <KnowledgeLibraryPage v-else-if="host.localName === 'dfx-knowledge-library-page'" />
     <TestPlanPage v-else-if="host.localName === 'dfx-test-plan-page'" />
     <EnvironmentsPage v-else-if="host.localName === 'dfx-environments-page'" />
+    <MonitorPage v-else-if="host.localName === 'dfx-monitor-page'" />
+    <MonitorDetailPage v-else-if="host.localName === 'dfx-monitor-detail-page'" />
+    <MonitorProcessesPage v-else-if="host.localName === 'dfx-monitor-processes-page'" />
     <SmartTable
       v-else-if="host.localName === 'dfx-smart-table'"
       :host="host"

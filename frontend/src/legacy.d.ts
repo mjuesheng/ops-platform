@@ -1,4 +1,5 @@
 export {};
+import type { LeakIssuePayload } from './api/monitor';
 declare global {
   interface Window {
     __OPS_BASE__?: string;
@@ -45,6 +46,9 @@ declare global {
     initEnvironmentsPage?: () => void;
     destroyEnvironmentsPage?: () => void;
     goMonitorProcesses?: (clusterIp: string, isEdit?: boolean) => void;
+    _leakCache?: Record<string, { total?: number }>;
+    _leakIssuePayloads?: Record<string, LeakIssuePayload>;
+    _openLeakIssueModal?: (payload: LeakIssuePayload) => void;
     nicModelLabel?: (nic: Record<string, unknown> | null | undefined) => string;
     detailAllData?: { envs?: unknown[] } & Record<string, unknown>;
   }

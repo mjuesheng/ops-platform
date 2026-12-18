@@ -19,7 +19,7 @@ const pageModules = {
     'environments': { init: initEnvironments, destroy: destroyEnvironments },
     'monitor': { init: initMonitor, destroy: destroyMonitor },
     'monitor-detail': { init: initMonitorDetail, destroy: destroyMonitorDetail },
-    'monitor-processes': { init: initMonitorProcessesPage, destroy: destroyMonitorProcessesPage },
+    'monitor-processes': { init: initMonitorProcesses, destroy: destroyMonitorProcesses },
     'ops': { init: initOps, destroy: destroyOps },
     'log-detail': { init: initLogDetail, destroy: destroyLogDetail },
     'inspection-detail': { init: initInspectionDetail, destroy: destroyInspectionDetail },
@@ -296,17 +296,37 @@ function destroyEnvironments() {
 }
 
 function initMonitor() {
-    if (typeof initMonitor === 'function') initMonitor();
+    // 监控中心已迁到 Vue（<dfx-monitor-page>）：进入页面时通知组件初始化。
+    if (document.querySelector('dfx-monitor-page')) {
+        window.dispatchEvent(new Event('monitor-activate'));
+    }
 }
 function destroyMonitor() {
-    if (typeof destroyMonitor === 'function') destroyMonitor();
+    if (document.querySelector('dfx-monitor-page')) {
+        window.dispatchEvent(new Event('monitor-deactivate'));
+    }
 }
 
 function initMonitorDetail() {
-    if (typeof initMonitorDetailPage === 'function') initMonitorDetailPage();
+    if (document.querySelector('dfx-monitor-detail-page')) {
+        window.dispatchEvent(new Event('monitor-detail-activate'));
+    }
 }
 function destroyMonitorDetail() {
-    if (typeof destroyMonitorDetailPage === 'function') destroyMonitorDetailPage();
+    if (document.querySelector('dfx-monitor-detail-page')) {
+        window.dispatchEvent(new Event('monitor-detail-deactivate'));
+    }
+}
+
+function initMonitorProcesses() {
+    if (document.querySelector('dfx-monitor-processes-page')) {
+        window.dispatchEvent(new Event('monitor-processes-activate'));
+    }
+}
+function destroyMonitorProcesses() {
+    if (document.querySelector('dfx-monitor-processes-page')) {
+        window.dispatchEvent(new Event('monitor-processes-deactivate'));
+    }
 }
 
 function initOps() {

@@ -158,3 +158,30 @@ test('环境详情抽屉关闭按钮图标尺寸正常且可关闭', async ({ pa
     await closeButton.click();
     await expect(dialog).toBeHidden();
 });
+
+test('弹窗内环境类型下拉菜单可见且可选中（浮层不被弹窗遮挡）', async ({ page }) => {
+    const { dialog, pageErrors } = await openAcgOnboard(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    const field = dialog.locator('.acg-field').filter({ hasText: '环境类型' });
+    await field.locator('.n-base-selection').click();
+
+    const menu = page.locator('.n-base-select-menu');
+    await expect(menu).toBeVisible();
+    const single = menu.locator('.n-base-select-option').filter({ hasText: '单节点' });
+    await expect(single).toBeVisible();
+
+    // 命中检测：选项中心元素就在菜单选项内（未被弹窗遮罩或弹窗面板盖住）
+    const hit = await single.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return Boolean(top && (top === el || el.contains(top)));
+    });
+    expect(hit).toBe(true);
+
+    await single.click();
+    await expect(field).toContainText('单节点');
+    await expect(menu).toBeHidden();
+    await expect(dialog).toBeVisible();
+    expect(pageErrors).toEqual([]);
+});

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 /**
- * 环境管理页通用弹窗容器：原生 <dialog> 提供 top-layer / Escape / 焦点归还，
+ * 环境管理页通用弹窗容器：普通遮罩层弹窗（z-index 1900，低于 naive-ui 浮层 2000），
+ * 避免弹窗内下拉菜单被原生 <dialog> top-layer 遮挡；保留 <dialog> 标签以兼容既有
+ * dialog 后代样式选择器。支持 Escape 关闭、点击遮罩关闭、Tab 焦点圈定与焦点归还。
  * 可通过 teleport 属性渲染到 body（用于需要跨页打开的升级弹窗）。
  */
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
@@ -27,50 +29,105 @@ const props = withDefaults(
 
 const emit = defineEmits<{ close: [] }>();
 const dialogRef = useTemplateRef<HTMLDialogElement>('dialogRef');
+const panelRef = useTemplateRef<HTMLDivElement>('panelRef');
 
-function syncOpen() {
-  const el = dialogRef.value;
-  if (!el) return;
-  if (props.open) {
-    if (!el.open) el.showModal();
-  } else if (el.open) {
-    el.close();
-  }
-}
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-onMounted(syncOpen);
-watch(() => props.open, syncOpen, { flush: 'post' });
+let lastActive: HTMLElement | null = null;
+let listening = false;
 
 function requestClose() {
   if (props.closable) emit('close');
 }
 
-function onCancel(event: Event) {
-  event.preventDefault();
-  requestClose();
+function focusables(): HTMLElement[] {
+  const panel = panelRef.value;
+  if (!panel) return [];
+  return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
 }
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    requestClose();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const panel = panelRef.value;
+  if (!panel) return;
+  const items = focusables();
+  if (items.length === 0) {
+    event.preventDefault();
+    panel.focus();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  const inside = active instanceof Node && panel.contains(active);
+  if (event.shiftKey) {
+    if (!inside || active === first || active === panel) {
+      event.preventDefault();
+      last.focus();
+    }
+  } else if (!inside || active === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function start() {
+  if (listening) return;
+  listening = true;
+  lastActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  document.addEventListener('keydown', onKeydown);
+  panelRef.value?.focus();
+}
+
+function stop() {
+  if (!listening) return;
+  listening = false;
+  document.removeEventListener('keydown', onKeydown);
+  const target = lastActive;
+  lastActive = null;
+  if (target && target.isConnected) target.focus();
+}
+
+onMounted(() => {
+  if (props.open) start();
+});
+watch(
+  () => props.open,
+  (open) => {
+    if (open) start();
+    else stop();
+  },
+  { flush: 'post' },
+);
+onBeforeUnmount(stop);
 
 function onBackdropClick(event: MouseEvent) {
   if (event.target === dialogRef.value) requestClose();
 }
-
-onBeforeUnmount(() => {
-  const el = dialogRef.value;
-  if (el?.open) el.close();
-});
 </script>
 
 <template>
   <Teleport to="body" :disabled="!teleport">
     <dialog
       ref="dialogRef"
+      :open="open"
       class="env-dialog"
+      role="dialog"
+      aria-modal="true"
       :aria-label="label || title"
-      :style="width ? { width } : undefined"
-      @cancel="onCancel"
       @click="onBackdropClick"
     >
-      <div class="env-dialog-panel">
+      <div
+        ref="panelRef"
+        class="env-dialog-panel"
+        tabindex="-1"
+        :style="width ? { width } : undefined"
+      >
         <header class="env-dialog-head">
           <h2 class="env-dialog-title">{{ title }}</h2>
           <button
@@ -96,25 +153,43 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .env-dialog {
-  padding: 0;
-  margin: auto;
-  border: 1px solid var(--bd);
-  border-radius: var(--radius, 12px);
-  background: var(--surface-solid);
-  color: var(--t1);
-  width: min(680px, calc(100vw - 32px));
+  position: fixed;
+  inset: 0;
+  z-index: 1900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
   max-width: none;
-  max-height: calc(100vh - 48px);
-  overflow: hidden;
-  box-shadow: 0 8px 32px var(--overlay);
-}
-.env-dialog::backdrop {
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   background: var(--overlay);
+  color: var(--t1);
+  box-shadow: none;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.env-dialog:not([open]) {
+  display: none;
 }
 .env-dialog-panel {
   display: flex;
   flex-direction: column;
+  width: min(680px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
+  border: 1px solid var(--bd);
+  border-radius: var(--radius, 12px);
+  background: var(--surface-solid);
+  color: var(--t1);
+  overflow: hidden;
+  box-shadow: 0 8px 32px var(--overlay);
+}
+.env-dialog-panel:focus {
+  outline: none;
 }
 .env-dialog-head {
   display: flex;

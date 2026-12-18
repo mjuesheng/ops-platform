@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   OWNER_COLUMNS,
   OWNER_COLUMNS_DEFAULT,
+  calcMaintainerEnvCounts,
   calcOwnerStats,
   calcOwnerSummary,
   type Suite,
@@ -116,12 +117,65 @@ describe('calcOwnerStats · 进度累加', () => {
   });
 });
 
-describe('calcOwnerStats · 恒为 0 的字段', () => {
-  it('envCount 与 pendingIssues 没有数据来源，保持 0', () => {
-    // 原始实现里这两个字段从未被赋值。保持一致性，不擅自补逻辑。
+describe('calcOwnerStats · 未关联数据时保持 0', () => {
+  it('未传维护人环境数时 envCount 为 0，pendingIssues 始终为 0', () => {
     const r = calcOwnerStats([s('甲', '执行中', 9)]);
     expect(r[0].envCount).toBe(0);
     expect(r[0].pendingIssues).toBe(0);
+    // 即使传了维护人环境数，pendingIssues 也没有数据来源
+    const r2 = calcOwnerStats([s('甲', '执行中', 9)], new Map([['甲', 3]]));
+    expect(r2[0].envCount).toBe(3);
+    expect(r2[0].pendingIssues).toBe(0);
+  });
+});
+
+describe('calcMaintainerEnvCounts · 运维总览维护人环境覆盖度', () => {
+  it('按使用人提取应巡环境数（与运维总览同口径）', () => {
+    const counts = calcMaintainerEnvCounts({
+      maintainerCoverage: [
+        { maintainer: '张三', expected: 3, inspected: 1 },
+        { maintainer: '李四', expected: 2 },
+      ],
+    });
+    expect(counts.get('张三')).toBe(3);
+    expect(counts.get('李四')).toBe(2);
+    expect(counts.size).toBe(2);
+  });
+
+  it('名称去首尾空白，非法/非正数量与空名称被忽略', () => {
+    const counts = calcMaintainerEnvCounts({
+      maintainerCoverage: [
+        { maintainer: ' 张三 ', expected: 4 },
+        { maintainer: '', expected: 5 },
+        { maintainer: null, expected: 5 },
+        { maintainer: '李四', expected: 0 },
+        { maintainer: '王五', expected: -1 },
+        { maintainer: '赵六', expected: 'abc' },
+        null,
+        'x',
+      ],
+    });
+    expect([...counts.entries()]).toEqual([['张三', 4]]);
+  });
+
+  it('同名多条累加；结构缺失或非数组时返回空 Map', () => {
+    expect(calcMaintainerEnvCounts({
+      maintainerCoverage: [
+        { maintainer: '张三', expected: 2 },
+        { maintainer: '张三', expected: 1 },
+      ],
+    }).get('张三')).toBe(3);
+    expect(calcMaintainerEnvCounts(null).size).toBe(0);
+    expect(calcMaintainerEnvCounts({}).size).toBe(0);
+    expect(calcMaintainerEnvCounts({ maintainerCoverage: 'bad' }).size).toBe(0);
+  });
+});
+
+describe('calcOwnerStats · 关联维护环境数', () => {
+  it('按姓名精确匹配 envCount，未匹配到的人为 0', () => {
+    const envCounts = new Map([['张三', 3], ['李四', 1]]);
+    const r = calcOwnerStats([s('张三', '执行中', 1), s('李四', '已完成', 2), s('王五', '已完成', 3)], envCounts);
+    expect(r.map((o) => [o.name, o.envCount])).toEqual([['张三', 3], ['李四', 1], ['王五', 0]]);
   });
 });
 
@@ -162,9 +216,9 @@ describe('列定义与原页面一致', () => {
     ]);
   });
 
-  it('只有人员和操作列的 filterable/sortable 与原来一致', () => {
+  it('人员列不再提供筛选；所有列可排序/不可筛选口径不变', () => {
     const name = OWNER_COLUMNS.find((c) => c.key === 'name')!;
-    expect(name.filterable).toBe(true);
+    expect(name.filterable).toBe(false);
     expect(name.sortable).toBe(true);
     expect(name.filterType).toBe('text');
 

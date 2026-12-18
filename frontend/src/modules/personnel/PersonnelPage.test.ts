@@ -20,10 +20,17 @@ const SUITES = [
   { name: '套D', tester: '张三,李四', status: '已完成', progress: 1 },
 ];
 
-const okFetcher = (rows: unknown[]) => vi.fn(async (endpoint: string) => {
+const okFetcher = (rows: unknown[], overview?: unknown) => vi.fn(async (endpoint: string) => {
   if (endpoint.startsWith('/api/pipelines')) return { data: rows };
+  if (endpoint.startsWith('/api/ops/overview-stats')) return overview ?? { maintainerCoverage: [] };
   return { data: [] };
 });
+
+/** 读取页面写到 dfx-smart-table 元素上的 options */
+function tableOptionsOf(w: Awaited<ReturnType<typeof mountPage>>['w'] | ReturnType<typeof mount>) {
+  const host = w.find('dfx-smart-table');
+  return (host.element as unknown as { options?: Record<string, unknown> }).options;
+}
 
 async function mountPage(rows: unknown[] = SUITES) {
   const fetcher = okFetcher(rows);
@@ -33,12 +40,68 @@ async function mountPage(rows: unknown[] = SUITES) {
 }
 
 describe('人员管理页 · 取数', () => {
-  it('挂载后并行取三个接口', async () => {
+  it('挂载后并行取测试套与运维总览两个接口，不再请求未使用的 /api/envs 与 /api/gitlab/repos', async () => {
     const { fetcher } = await mountPage();
-    const endpoints = fetcher.mock.calls.map((c) => c[0]);
-    expect(endpoints).toContain('/api/pipelines?limit=1000');
-    expect(endpoints).toContain('/api/envs');
-    expect(endpoints).toContain('/api/gitlab/repos');
+    const endpoints = fetcher.mock.calls.map((c) => c[0]).sort();
+    expect(endpoints).toEqual(['/api/ops/overview-stats', '/api/pipelines?limit=1000']);
+    expect(endpoints).not.toContain('/api/envs');
+    expect(endpoints).not.toContain('/api/gitlab/repos');
+  });
+
+  it('接口未返回前就把列定义写入表格（避免 SmartTable 8 秒报表格配置未就绪）', async () => {
+    let resolveAll: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { resolveAll = resolve; });
+    const w = mount(PersonnelPage, {
+      props: {
+        fetcher: async (endpoint: string) => {
+          await gate;
+          return endpoint.startsWith('/api/pipelines') ? { data: SUITES } : { maintainerCoverage: [] };
+        },
+      },
+    });
+    await flushPromises();
+    const early = tableOptionsOf(w);
+    expect(early, '取数返回前 options 应已就绪').toBeTruthy();
+    expect(Array.isArray(early!.columns)).toBe(true);
+    expect((early!.columns as unknown[]).length).toBe(7);
+    expect(Array.isArray(early!.data)).toBe(true);
+    resolveAll();
+    await flushPromises();
+    const later = tableOptionsOf(w);
+    expect((later!.data as unknown[]).length).toBe(2);
+  });
+
+  it('人员列的「维护环境」数来自运维总览的 maintainerCoverage', async () => {
+    const fetcher = okFetcher(SUITES, {
+      maintainerCoverage: [
+        { maintainer: '张三', expected: 4, inspected: 2 },
+        { maintainer: '李四', expected: 1, inspected: 1 },
+      ],
+    });
+    const w = mount(PersonnelPage, {
+      props: { fetcher },
+    });
+    await flushPromises();
+    const data = tableOptionsOf(w)!.data as Array<{ name: string; envCount: number }>;
+    const byName = Object.fromEntries(data.map((o) => [o.name, o.envCount]));
+    expect(byName['张三']).toBe(4);
+    expect(byName['李四']).toBe(1);
+  });
+
+  it('运维总览接口失败/为空时维护环境数按 0 处理，测试套列表照常展示', async () => {
+    const w = mount(PersonnelPage, {
+      props: {
+        fetcher: async (endpoint: string) => {
+          if (endpoint.startsWith('/api/pipelines')) return { data: SUITES };
+          if (endpoint.startsWith('/api/ops/overview-stats')) throw new Error('overview down');
+          return null;
+        },
+      },
+    });
+    await flushPromises();
+    expect(w.findAll('.summary-item .value')[0].text()).toBe('2');
+    const data = tableOptionsOf(w)!.data as Array<{ envCount: number }>;
+    expect(data.every((o) => o.envCount === 0)).toBe(true);
   });
 
   it('更新时间写进页面（原 #detail-update-time 的位置）', async () => {

@@ -23,8 +23,9 @@ const SUITES = [
   { name: '套C', tester: '王五', status: '执行中', progress: 2 },
 ];
 
-const fetcher = (rows: unknown[]) => vi.fn(async (endpoint: string) => {
+const fetcher = (rows: unknown[], overview?: unknown) => vi.fn(async (endpoint: string) => {
   if (endpoint.startsWith('/api/pipelines')) return { data: rows };
+  if (endpoint.startsWith('/api/ops/overview-stats')) return overview ?? { maintainerCoverage: [] };
   return { data: [] };
 });
 
@@ -206,6 +207,84 @@ describe('人员管理页 · 真实渲染结果', () => {
     const heading = w.find('.detail-suites h4').text();
     expect(heading).toContain('(2个)');
 
+    cleanup(w);
+  });
+});
+
+describe('人员管理页 · 维护环境关联与筛选按钮', () => {
+  it('维护环境列取运维总览的维护人环境数，未匹配显示 -', async () => {
+    const w = mount(PersonnelPage, {
+      props: {
+        fetcher: fetcher(SUITES, {
+          maintainerCoverage: [
+            { maintainer: '张三', expected: 2, inspected: 0 },
+            { maintainer: '王五', expected: 1, inspected: 1 },
+          ],
+        }),
+      },
+      attachTo: document.body,
+    });
+    for (let i = 0; i < 6; i++) {
+      await flushPromises();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const container = document.getElementById('detail-owner-table-container')!;
+    const rowText = (name: string) => {
+      const tr = Array.from(container.querySelectorAll('tbody tr')).find((r) => (r.textContent || '').includes(name));
+      return tr ? Array.from(tr.children).map((td) => (td.textContent || '').trim()) : null;
+    };
+    const zhang = rowText('张三')!;
+    expect(zhang[1]).toBe('2');
+    const li = rowText('李四')!;
+    expect(li[1]).toBe('-');
+    cleanup(w);
+  });
+
+  it('人员列（及所有列）都没有筛选按钮', async () => {
+    const w = await mountPage();
+    const container = document.getElementById('detail-owner-table-container')!;
+    expect(container.querySelectorAll('thead .st-filter').length).toBe(0);
+    const nameTh = Array.from(container.querySelectorAll('thead th')).find((th) => (th.textContent || '').includes('人员'))!;
+    expect(nameTh).toBeTruthy();
+    // 排序按钮仍在
+    expect(nameTh.querySelector('.st-sort')).toBeTruthy();
+    cleanup(w);
+  });
+});
+
+describe('人员管理页 · 表格配置未就绪修复', () => {
+  it('接口挂起超过 8 秒时列定义已就绪，不出现「表格配置未就绪」报错', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const w = mount(PersonnelPage, {
+      props: {
+        fetcher: async (endpoint: string) => {
+          await gate;
+          if (endpoint.startsWith('/api/pipelines')) return { data: SUITES };
+          return { maintainerCoverage: [] };
+        },
+      },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 30));
+    const host = document.querySelector('dfx-smart-table') as HTMLElement;
+    expect(host).toBeTruthy();
+    const options = (host as unknown as { options?: Record<string, unknown> }).options;
+    expect(options, '接口未返回前 options 应已写入').toBeTruthy();
+    expect((options!.columns as unknown[]).length).toBe(7);
+    // SmartTable 8 秒检查时配置已就绪，不会进入错误分支
+    const alertText = w.findAll('[role="alert"]').map((a) => a.text()).join(' ');
+    expect(alertText).not.toContain('表格配置未就绪');
+
+    release();
+    for (let i = 0; i < 6; i++) {
+      await flushPromises();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const container = document.getElementById('detail-owner-table-container')!;
+    expect(container.querySelectorAll('tbody tr').length).toBe(3);
+    expect(w.findAll('[role="alert"]').map((a) => a.text()).join(' ')).not.toContain('表格配置未就绪');
     cleanup(w);
   });
 });

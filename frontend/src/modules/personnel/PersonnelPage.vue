@@ -14,6 +14,7 @@ import { PERSONNEL_ENDPOINTS, fetchPersonnelResource } from '../../api/personnel
 import {
   OWNER_COLUMNS,
   OWNER_COLUMNS_DEFAULT,
+  calcMaintainerEnvCounts,
   calcOwnerStats,
   calcOwnerSummary,
   type OwnerStats,
@@ -61,11 +62,9 @@ function escapeCell(v: unknown): string {
     .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 
-/** 把配置挂到 dfx-smart-table 元素上并让它重建 */
-function syncTable(rows: OwnerStats[]) {
-  const el = tableEl.value;
-  if (!el) return;
-  (el as unknown as { options?: Record<string, unknown> }).options = {
+/** 表格选项：列定义固定给出，data 随取数结果更新 */
+function tableOptions(rows: OwnerStats[]): Record<string, unknown> {
+  return {
     // 容器 id 沿用原页面的，避免破坏任何依赖它的样式/查询
     containerId: 'detail-owner-table-container',
     columns: OWNER_COLUMNS,
@@ -89,7 +88,14 @@ function syncTable(rows: OwnerStats[]) {
       filteredRows.value = next;
     },
   };
-  (el as unknown as { dfxRefresh?: () => void }).dfxRefresh?.();
+}
+
+/** 把配置挂到 dfx-smart-table 元素上；refresh=false 仅先让配置就绪（避免接口慢时 SmartTable 8 秒报错） */
+function syncTable(rows: OwnerStats[], refresh = true) {
+  const el = tableEl.value;
+  if (!el) return;
+  (el as unknown as { options?: Record<string, unknown> }).options = tableOptions(rows);
+  if (refresh) (el as unknown as { dfxRefresh?: () => void }).dfxRefresh?.();
 }
 
 async function load() {
@@ -97,15 +103,18 @@ async function load() {
   error.value = '';
   const fetchApi = props.fetcher || fetchPersonnelResource;
   try {
-    // 与原实现一致：三个接口并行（只有 suites 参与聚合，其余保持调用）
-    const [suitesRes] = await Promise.all([
+    // 只请求用于页面展示的两个接口：测试套列表 + 运维总览维护人环境覆盖度。
+    // 总览接口失败不影响测试套列表展示，维护环境列按 0 兜底。
+    const [pipelinesResult, overviewResult] = await Promise.allSettled([
       fetchApi(PERSONNEL_ENDPOINTS.pipelines),
-      fetchApi(PERSONNEL_ENDPOINTS.envs),
-      fetchApi(PERSONNEL_ENDPOINTS.repos),
+      fetchApi(PERSONNEL_ENDPOINTS.overviewStats),
     ]);
+    if (pipelinesResult.status === 'rejected') throw pipelinesResult.reason;
+    const suitesRes = pipelinesResult.value;
+    const overviewRes = overviewResult.status === 'fulfilled' ? overviewResult.value : null;
     const list = ((suitesRes as { data?: Suite[] } | null)?.data) || [];
     suites.value = list;
-    owners.value = calcOwnerStats(list);
+    owners.value = calcOwnerStats(list, calcMaintainerEnvCounts(overviewRes));
     filteredRows.value = [];
     updatedAt.value = new Date().toLocaleString('zh-CN');
     await nextTick();
@@ -152,6 +161,8 @@ onMounted(async () => {
   // 表格单元格按钮走内联 onclick，需要挂到 window
   (window as unknown as { __personnelOpenDetail?: (n: string) => void }).__personnelOpenDetail = openOwnerDetail;
   (window as unknown as { __personnelOpenSuites?: (n: string) => void }).__personnelOpenSuites = openSuites;
+  // 先把列定义写上，接口慢/挂起时 SmartTable 不会误报「表格配置未就绪」
+  syncTable([], false);
   await load();
 });
 

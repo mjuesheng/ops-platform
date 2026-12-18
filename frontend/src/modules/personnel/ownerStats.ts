@@ -10,7 +10,10 @@
  *   - tester 按逗号拆分、trim、去空 → 一个人可能挂在多个 suite 上
  *   - 每个 tester 累加：suiteCount++、status==='执行中' 则 runningCount++、
  *     completedRounds += suite.progress || 0
- *   - envCount / pendingIssues 在原始实现里**从未赋值**（始终 0）
+ *   - envCount / pendingIssues 在原始实现里**从未赋值**（始终 0）；
+ *     现需求把「维护环境」列与运维数据关联：由调用方传入
+ *     `/api/ops/overview-stats` 的 maintainerCoverage（使用人 → 应巡环境数）赋值，
+ *     pendingIssues 仍无数据来源保持 0
  */
 
 export interface Suite {
@@ -29,13 +32,40 @@ export interface OwnerStats {
     completedRounds: number;
 }
 
+/** 运维总览 maintainerCoverage 项（GET /api/ops/overview-stats） */
+export interface MaintainerCoverageEntry {
+    maintainer?: string | null;
+    expected?: number | string | null;
+}
+
+/**
+ * 从运维总览统计中提取「使用人 → 维护环境数」。
+ *
+ * 口径与运维总览「环境覆盖度（按使用人）」一致：maintainerCoverage 按 maintainer
+ * 分组后的 expected（应巡环境数）。名称为空或数量非正的项忽略。
+ */
+export function calcMaintainerEnvCounts(overview: unknown): Map<string, number> {
+    const coverage = (overview as { maintainerCoverage?: unknown } | null | undefined)?.maintainerCoverage;
+    const counts = new Map<string, number>();
+    if (!Array.isArray(coverage)) return counts;
+    for (const item of coverage) {
+        if (!item || typeof item !== 'object') continue;
+        const entry = item as MaintainerCoverageEntry;
+        const name = typeof entry.maintainer === 'string' ? entry.maintainer.trim() : '';
+        const expected = Number(entry.expected);
+        if (!name || !Number.isFinite(expected) || expected <= 0) continue;
+        counts.set(name, (counts.get(name) || 0) + expected);
+    }
+    return counts;
+}
+
 /**
  * 把测试套列表聚合成人员统计。
  *
- * 注意：`envCount` 与 `pendingIssues` 在原始实现里没有数据来源，
- * 恒为 0。这里保持一致——不改语义，只搬代码。
+ * `envCount` 来自 `envCounts`（使用人 → 维护环境数，见 calcMaintainerEnvCounts），
+ * 未传或没有对应环境时为 0；`pendingIssues` 仍没有数据来源，恒为 0。
  */
-export function calcOwnerStats(suites: Suite[]): OwnerStats[] {
+export function calcOwnerStats(suites: Suite[], envCounts?: Map<string, number>): OwnerStats[] {
     const map = new Map<string, OwnerStats>();
 
     for (const suite of suites || []) {
@@ -49,7 +79,7 @@ export function calcOwnerStats(suites: Suite[]): OwnerStats[] {
             if (!map.has(name)) {
                 map.set(name, {
                     name,
-                    envCount: 0,
+                    envCount: envCounts?.get(name) ?? 0,
                     suiteCount: 0,
                     runningCount: 0,
                     pendingIssues: 0,
@@ -83,9 +113,9 @@ export function calcOwnerSummary(owners: OwnerStats[]): OwnerSummary {
     };
 }
 
-/** 页面列定义：key、顺序、标签与原 detail.js 一致；列宽按百分比重新分配以适配平台表格并居中 */
+/** 页面列定义：key、顺序、标签与原 detail.js 一致；列宽按百分比分配并居中；人员列不提供筛选 */
 export const OWNER_COLUMNS = [
-    { key: 'name', label: '人员', width: '18%', sortable: true, filterable: true, filterType: 'text' as const },
+    { key: 'name', label: '人员', width: '18%', sortable: true, filterable: false, filterType: 'text' as const },
     { key: 'envCount', label: '维护环境', width: '12%', sortable: true, filterable: false, filterType: 'text' as const },
     { key: 'suiteCount', label: '负责测试套', width: '14%', sortable: true, filterable: false, filterType: 'text' as const },
     { key: 'runningCount', label: '执行中', width: '12%', sortable: true, filterable: false, filterType: 'text' as const },

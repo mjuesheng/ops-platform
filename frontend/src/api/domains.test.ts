@@ -425,13 +425,12 @@ describe('personnel 域', () => {
     expect(calls[0].url).toBe('/api/pipelines?limit=1000');
     expect(Object.values(PERSONNEL_ENDPOINTS)).toEqual([
       '/api/pipelines?limit=1000',
-      '/api/envs',
-      '/api/gitlab/repos',
+      '/api/ops/overview-stats',
     ]);
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     installFetch(() => ({ body: {}, ok: false, status: 503 }));
-    await expect(fetchPersonnelResource(PERSONNEL_ENDPOINTS.envs)).resolves.toBeNull();
+    await expect(fetchPersonnelResource(PERSONNEL_ENDPOINTS.overviewStats)).resolves.toBeNull();
     expect(errorSpy).toHaveBeenCalledTimes(1);
   });
 });

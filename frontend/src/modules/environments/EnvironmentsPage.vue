@@ -560,6 +560,26 @@ const COLUMN_WIDTHS: Record<string, number> = {
   monitor: 130,
   actions: 80,
 };
+// ACG 列表列宽收紧：列宽合计约 952px，1280 宽视口（内容区约 1004px）下全部列完整展示、
+// 不出现横向滚动条，固定右侧的操作列不再覆盖监控采集列；环境列保持 170px 完整显示 IP。
+const ACG_COLUMN_WIDTHS: Record<string, number> = {
+  selection: 40,
+  cluster_ip: 170,
+  product: 70,
+  version: 76,
+  arch: 58,
+  node_health: 66,
+  status: 88,
+  group_info: 60,
+  user_info: 92,
+  purpose: 60,
+  monitor: 112,
+  actions: 60,
+};
+
+function envColumnWidths(): Record<string, number> {
+  return acgProduct.value ? ACG_COLUMN_WIDTHS : COLUMN_WIDTHS;
+}
 const POOL_COLUMN_WIDTHS: Record<string, number> = {
   cluster_ip: 150,
   local_status: 110,
@@ -904,7 +924,9 @@ const poolPagination = computed(() => ({
   },
 }));
 
-const envTableWidth = computed(() => envColumnKeys().reduce((sum, key) => sum + (COLUMN_WIDTHS[key] || 100), 0));
+const envTableWidth = computed(() =>
+  envColumnKeys().reduce((sum, key) => sum + (envColumnWidths()[key] || 100), 0),
+);
 const poolTableWidth = computed(() =>
   Object.keys(POOL_COLUMN_WIDTHS).reduce((sum, key) => sum + (POOL_COLUMN_WIDTHS[key] || 100), 0),
 );
@@ -1178,7 +1200,7 @@ function buildEnvColumns(): DataTableColumns<EnvRecord> {
   void batchBusy.value;
   const columns: DataTableColumns<EnvRecord> = [];
   for (const key of envColumnKeys()) {
-    const width = COLUMN_WIDTHS[key] || 100;
+    const width = envColumnWidths()[key] || 100;
     const base = {
       key,
       width,
@@ -1215,8 +1237,6 @@ function buildEnvColumns(): DataTableColumns<EnvRecord> {
     if (key === 'cluster_ip') {
       columns.push({
         ...base,
-        align: 'left',
-        titleAlign: 'left',
         className: 'env-col-cluster_ip env-col-identity',
         title: '环境',
         render: (row) => identityCell(row),
@@ -2390,7 +2410,7 @@ onBeforeUnmount(() => {
 .env-page :deep(.env-list-identity) {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 10px;
   width: 100%;
   max-width: 100%;
@@ -2413,9 +2433,9 @@ onBeforeUnmount(() => {
 
 .env-page :deep(.env-list-main) {
   display: flex;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;

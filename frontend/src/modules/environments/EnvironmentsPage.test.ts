@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { defineComponent } from 'vue';
 import EnvironmentsPage from './EnvironmentsPage.vue';
+import { NDataTable } from 'naive-ui';
 
 const messageMocks = vi.hoisted(() => ({
   success: vi.fn(),
@@ -788,22 +789,61 @@ describe('EnvironmentsPage', () => {
     expect(rowTexts(wrapper)).toHaveLength(2);
   });
 
-  it('环境列左对齐，其余数据列保持居中', async () => {
+  it('所有列居中对齐，环境列保留图标与名称结构', async () => {
     const wrapper = mountPage();
     await flushPromises();
     const headers = wrapper.findAll('#env-data-view-container thead th');
     const headerClasses = headers.map((th) => th.classes());
     const envHeaderIndex = headerClasses.findIndex((classes) => classes.includes('env-col-cluster_ip'));
     expect(envHeaderIndex).toBeGreaterThanOrEqual(0);
-    expect(headers[envHeaderIndex].attributes('style') || '').toContain('text-align: left');
+    expect(headers[envHeaderIndex].attributes('style') || '').toContain('text-align: center');
     const firstRowCells = wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].findAll('td');
-    expect(firstRowCells[envHeaderIndex].attributes('style') || '').toContain('text-align: left');
+    expect(firstRowCells[envHeaderIndex].attributes('style') || '').toContain('text-align: center');
     expect(firstRowCells[envHeaderIndex].find('.env-list-identity').exists()).toBe(true);
 
-    const productIndex = headerClasses.findIndex((classes) => classes.includes('env-col-product'));
-    expect(productIndex).toBeGreaterThanOrEqual(0);
-    expect(headers[productIndex].attributes('style') || '').toContain('text-align: center');
-    expect(firstRowCells[productIndex].attributes('style') || '').toContain('text-align: center');
+    // 每一列（含环境列）表头与单元格均居中
+    expect(headers.length).toBeGreaterThan(0);
+    for (let i = 0; i < headers.length; i += 1) {
+      expect(headers[i].attributes('style') || '').toContain('text-align: center');
+      expect(firstRowCells[i].attributes('style') || '').toContain('text-align: center');
+    }
+  });
+
+  it('ACG 列表收紧列宽后完整展示全部列，环境列保持完整宽度且全部居中', async () => {
+    window.PlatformProduct = {
+      current: () => 'acg',
+      select: vi.fn(),
+      catalog: vi.fn(),
+      authenticate: vi.fn(),
+    } as unknown as Window['PlatformProduct'];
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const table = wrapper.findComponent(NDataTable);
+    expect(table.exists()).toBe(true);
+    const scrollX = Number(table.props('scrollX'));
+    // 1280 宽视口内容区约 1004px：列宽合计必须小于该值，避免横向滚动条与操作列遮挡
+    expect(scrollX).toBeLessThanOrEqual(1004);
+
+    const tableColumns = table.props('columns') as {
+      key?: string; width?: number; align?: string; titleAlign?: string;
+    }[];
+    const widthByKey = Object.fromEntries(tableColumns.map((col) => [String(col.key), col.width]));
+    // 环境列保持 170px 完整显示 IP；监控采集 112px 可容纳「已采集 (N节点)」
+    expect(widthByKey.cluster_ip).toBe(170);
+    expect(widthByKey.monitor).toBe(112);
+    expect(tableColumns.reduce((sum, col) => sum + Number(col.width || 0), 0)).toBe(scrollX);
+    for (const col of tableColumns) {
+      expect(col.align).toBe('center');
+      expect(col.titleAlign).toBe('center');
+    }
+  });
+
+  it('HCI 列表保持原有列宽配置', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    const table = wrapper.findComponent(NDataTable);
+    expect(Number(table.props('scrollX'))).toBe(1314);
   });
 
   it('资源池加载失败显示错误提示并可重试', async () => {

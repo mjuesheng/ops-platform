@@ -794,11 +794,16 @@ onBeforeUnmount(() => {
               <path id="ds-out3" class="conn" d="M506 142 C580 142, 610 215, 670 215" />
             </g>
             <g class="arrows" aria-hidden="true">
-              <path class="arrow" transform="translate(300.9 128.9) rotate(-1.2)" d="M-6 -3.6 L2.4 0 L-6 3.6" />
-              <path class="arrow" transform="translate(596.2 78.5) rotate(-34.7)" d="M-6 -3.6 L2.4 0 L-6 3.6" />
-              <path class="arrow" transform="translate(599.9 112.9) rotate(-12.3)" d="M-6 -3.6 L2.4 0 L-6 3.6" />
-              <path class="arrow" transform="translate(599.9 146.3) rotate(15.7)" d="M-6 -3.6 L2.4 0 L-6 3.6" />
-              <path class="arrow" transform="translate(596.2 180.7) rotate(37.1)" d="M-6 -3.6 L2.4 0 L-6 3.6" />
+              <path class="arrow" transform="translate(277 129.4) rotate(-1.0)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
+              <path class="arrow" transform="translate(572.3 94.2) rotate(-30.7)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
+              <path class="arrow" transform="translate(575.7 117.8) rotate(-10.3)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
+              <path class="arrow" transform="translate(575.7 140) rotate(13.1)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
+              <path class="arrow" transform="translate(572.3 163.6) rotate(32.9)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
+              <path class="arrow arrow-rev" transform="translate(318.1 128.6) rotate(178.9)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
+              <path class="arrow arrow-rev" transform="translate(613.4 66.8) rotate(147.2)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
+              <path class="arrow arrow-rev" transform="translate(616.9 109.2) rotate(168.3)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
+              <path class="arrow arrow-rev" transform="translate(616.9 151) rotate(195)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
+              <path class="arrow arrow-rev" transform="translate(613.4 193.4) rotate(215)" d="M-4 -2.3 L1.8 0 L-4 2.3" />
             </g>
             <g class="comet-layer" aria-hidden="true">
               <g v-for="edge in COMET_EDGES" :key="edge.id">
@@ -2041,10 +2046,14 @@ onBeforeUnmount(() => {
 .pano-svg .arrow {
   fill: none;
   stroke: var(--hx-teal);
-  stroke-width: 1.8;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-  opacity: .8;
+  opacity: .78;
+}
+.pano-svg .arrow-rev {
+  stroke: var(--hx-ice);
+  opacity: .62;
 }
 .pano-svg .pk {
   fill: var(--pk);

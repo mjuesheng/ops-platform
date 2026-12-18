@@ -74,6 +74,8 @@ function dashboardMetrics() {
         pnodeNames: [...document.querySelectorAll('#dashboard-panorama .pnode .pnode-name')].map((n) => (n.textContent || '').trim()),
         pnodeNums: [...document.querySelectorAll('#dashboard-panorama .pnode-num')].map((n) => (n.textContent || '').trim()),
         pnodeSubs: [...document.querySelectorAll('#dashboard-panorama .pnode .pnode-sub')].map((n) => (n.textContent || '').trim()),
+        arrowCount: document.querySelectorAll('#dashboard-panorama .pano-svg .arrow').length,
+        arrowRevCount: document.querySelectorAll('#dashboard-panorama .pano-svg .arrow-rev').length,
         statsBig: (document.querySelector('#dashboard-panorama .ps-big')?.textContent || '').trim(),
         statRows: [...document.querySelectorAll('#dashboard-panorama .ps-rows > div')].map((row) => [
             (row.querySelector('dt')?.textContent || '').trim(),
@@ -138,6 +140,9 @@ test('运维看板按全景观测样式重做，使用真实数据并适配浅/�
             expect(metrics.pnodeSubs[2]).toBe('共 56 台环境');
             expect(metrics.pnodeSubs[3]).toBe('完成 200 · 失败 3');
             expect(metrics.pnodeSubs[4]).toBe('近 24 小时');
+            // 链路双向箭头：5 条链路各 1 个正向 + 1 个回流
+            expect(metrics.arrowCount).toBe(10);
+            expect(metrics.arrowRevCount).toBe(5);
 
             // 统计栏与时间轴：全部为接口真实指标，不含 Demo 示例数字
             expect(metrics.statsBig).toBe('56台');

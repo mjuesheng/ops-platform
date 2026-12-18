@@ -143,6 +143,9 @@ describe('DashboardPage · 加载与指标', () => {
       expect(panorama.text()).toContain(step);
     }
     expect(panorama.findAll('.pnode-num').map((n) => n.text())).toEqual(['17', '2', '20', '2']);
+    // 链路双向箭头：5 条链路各 1 个正向 + 1 个回流
+    expect(panorama.findAll('.arrow')).toHaveLength(10);
+    expect(panorama.findAll('.arrow-rev')).toHaveLength(5);
 
     expect(w.text()).toContain('采集异常测试记录');
     expect(w.text()).toContain('环境存储容量预警');

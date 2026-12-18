@@ -67,13 +67,18 @@ function tableMetrics() {
         baseScrollWidth: baseTable ? baseTable.scrollWidth : 0,
         baseClientWidth: baseTable ? baseTable.clientWidth : 0,
         scrollOverflow: scrollContainers.some((el) => el.scrollWidth > el.clientWidth + 1),
-        headers: headers.map((th) => ({
-            text: (th.textContent || '').trim(),
-            left: th.getBoundingClientRect().left,
-            right: th.getBoundingClientRect().right,
-            width: th.getBoundingClientRect().width,
-            textAlign: getComputedStyle(th).textAlign,
-        })),
+        headers: headers.map((th) => {
+            const range = document.createRange();
+            range.selectNodeContents(th);
+            return {
+                text: (th.textContent || '').trim(),
+                left: th.getBoundingClientRect().left,
+                right: th.getBoundingClientRect().right,
+                width: th.getBoundingClientRect().width,
+                textAlign: getComputedStyle(th).textAlign,
+                textLeft: range.getBoundingClientRect().left,
+            };
+        }),
         cells: firstRow
             ? [...firstRow.querySelectorAll('td')].map((td) => ({
                 left: td.getBoundingClientRect().left,
@@ -86,7 +91,7 @@ function tableMetrics() {
     };
 }
 
-test('ACG 环境列表全部列完整展示、环境列不截断、所有列居中（暗色与浅色）', async ({ page }) => {
+test('ACG 环境列表全部列完整展示、环境列左对齐、其余列居中（暗色与浅色）', async ({ page }) => {
     const shotDir = path.resolve(__dirname, '../../_work/env-col-layout');
     fs.mkdirSync(shotDir, { recursive: true });
     const pageErrors = [];
@@ -151,25 +156,29 @@ test('ACG 环境列表全部列完整展示、环境列不截断、所有列居�
             const envMetrics = await page.evaluate(({ cell }) => {
                 const td = document.querySelector(cell);
                 const name = td.querySelector('.env-list-name');
+                const address = td.querySelector('.env-list-address');
                 const main = td.querySelector('.env-list-main');
                 const icon = td.querySelector('.env-list-icon');
                 const identity = td.querySelector('.env-list-identity');
                 const tdRect = td.getBoundingClientRect();
                 const nameRect = name.getBoundingClientRect();
+                const addressRect = address ? address.getBoundingClientRect() : nameRect;
                 const iconRect = icon.getBoundingClientRect();
                 const mainRect = main.getBoundingClientRect();
                 return {
                     nameScrollWidth: name.scrollWidth,
                     nameClientWidth: name.clientWidth,
                     cellWidth: tdRect.width,
-                    cellCenter: (tdRect.left + tdRect.right) / 2,
-                    nameCenter: (nameRect.left + nameRect.right) / 2,
-                    mainCenter: (mainRect.left + mainRect.right) / 2,
+                    nameLeft: nameRect.left,
+                    addressLeft: addressRect.left,
+                    nameRight: nameRect.right,
+                    iconLeft: iconRect.left,
                     iconRight: iconRect.right,
                     mainLeft: mainRect.left,
+                    mainLeftOffset: mainRect.left - tdRect.left,
                     iconLeftOffset: iconRect.left - tdRect.left,
-                    nameLeft: nameRect.left,
-                    nameRight: nameRect.right,
+                    nameLeftOffset: nameRect.left - tdRect.left,
+                    addressLeftOffset: addressRect.left - tdRect.left,
                     tdLeft: tdRect.left,
                     tdRight: tdRect.right,
                     identityJustify: getComputedStyle(identity).justifyContent,
@@ -183,42 +192,48 @@ test('ACG 环境列表全部列完整展示、环境列不截断、所有列居�
             expect(envMetrics.cellWidth).toBeGreaterThanOrEqual(210);
             expect(envMetrics.nameLeft).toBeGreaterThanOrEqual(envMetrics.tdLeft - 1);
             expect(envMetrics.nameRight).toBeLessThanOrEqual(envMetrics.tdRight + 1);
-            expect(envMetrics.identityJustify).toBe('center');
+            expect(envMetrics.identityJustify).toBe('flex-start');
             expect(envMetrics.identityPosition).toBe('relative');
             expect(envMetrics.iconPosition).toBe('absolute');
-            expect(envMetrics.mainAlign).toBe('center');
-            // 名称文字中心与单元格/表头中心对齐；图标固定在单元格左侧，不遮挡文字
-            expect(Math.abs(envMetrics.nameCenter - envMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
-            expect(Math.abs(envMetrics.mainCenter - envMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
+            expect(envMetrics.mainAlign).toBe('flex-start');
+            // 环境列左对齐：名称/地址左边界一致（td 左内边距 8 + 图标位 38 = 46px），图标固定贴左不遮挡文字
+            expect(Math.abs(envMetrics.nameLeftOffset - 46)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(envMetrics.addressLeftOffset - 46)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(envMetrics.iconLeftOffset - 8)).toBeLessThanOrEqual(1.5);
             expect(envMetrics.iconRight).toBeLessThanOrEqual(envMetrics.mainLeft + 1);
 
-            // 所有列表头与单元格水平居中
-            for (const header of metrics.headers) {
-                expect(header.textAlign).toBe('center');
+            // 环境列表头与单元格左对齐（与左侧图标起始位置对齐），其余列表头与单元格保持水平居中
+            const envHeaderIndex = EXPECTED_HEADERS.indexOf('环境');
+            for (let i = 0; i < metrics.headers.length; i += 1) {
+                expect(metrics.headers[i].textAlign).toBe(i === envHeaderIndex ? 'left' : 'center');
             }
-            for (const cell of metrics.cells) {
-                expect(cell.textAlign).toBe('center');
+            for (let i = 0; i < metrics.cells.length; i += 1) {
+                expect(metrics.cells[i].textAlign).toBe(i === envHeaderIndex ? 'left' : 'center');
             }
-            // 环境列每行：名称中心、图标位置一致（与表头中心对齐，行间不漂移）
-            const headerCenter = (metrics.headers[EXPECTED_HEADERS.indexOf('环境')].left
-                + metrics.headers[EXPECTED_HEADERS.indexOf('环境')].right) / 2;
-            const envCenters = await page.evaluate(() => {
+            expect(Math.abs(metrics.headers[envHeaderIndex].textLeft - envMetrics.iconLeft)).toBeLessThanOrEqual(2);
+
+            // 环境列每行：名称/地址左边界、图标位置行间一致（左侧对齐不漂移）
+            const envLefts = await page.evaluate(() => {
                 return [...document.querySelectorAll('#env-data-view-container tbody tr.env-row')].map((tr) => {
                     const td = tr.querySelector('td.env-col-cluster_ip');
                     const rect = td.getBoundingClientRect();
                     const icon = td.querySelector('.env-list-icon').getBoundingClientRect();
                     const name = td.querySelector('.env-list-name').getBoundingClientRect();
+                    const addressEl = td.querySelector('.env-list-address');
+                    const address = addressEl ? addressEl.getBoundingClientRect() : name;
                     const main = td.querySelector('.env-list-main').getBoundingClientRect();
                     return {
-                        nameCenter: (name.left + name.right) / 2,
-                        mainCenter: (main.left + main.right) / 2,
+                        nameLeftOffset: name.left - rect.left,
+                        addressLeftOffset: address.left - rect.left,
+                        mainLeftOffset: main.left - rect.left,
                         iconLeftOffset: icon.left - rect.left,
                     };
                 });
             });
-            for (const rowMetrics of envCenters) {
-                expect(Math.abs(rowMetrics.nameCenter - headerCenter)).toBeLessThanOrEqual(1.5);
-                expect(Math.abs(rowMetrics.mainCenter - headerCenter)).toBeLessThanOrEqual(1.5);
+            for (const rowMetrics of envLefts) {
+                expect(Math.abs(rowMetrics.nameLeftOffset - envMetrics.nameLeftOffset)).toBeLessThanOrEqual(1);
+                expect(Math.abs(rowMetrics.addressLeftOffset - envMetrics.addressLeftOffset)).toBeLessThanOrEqual(1);
+                expect(Math.abs(rowMetrics.mainLeftOffset - envMetrics.mainLeftOffset)).toBeLessThanOrEqual(1);
                 expect(Math.abs(rowMetrics.iconLeftOffset - envMetrics.iconLeftOffset)).toBeLessThanOrEqual(1);
             }
             await expect(envCell).toBeVisible();

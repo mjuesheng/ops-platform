@@ -116,8 +116,25 @@ test('环境列超长文字截断为省略号，不溢出覆盖产品列（暗�
         });
         expect(cellStyle.scrollWidth).toBeLessThanOrEqual(cellStyle.clientWidth + 1);
 
-        // 环境列对齐：名称/地址的中心与单元格中心、表头「环境」中心对齐，图标固定左侧偏移行间一致
-        const headerBox = await container.locator('thead th').filter({ hasText: '环境' }).first().boundingBox();
+        // 环境列左对齐：名称/地址左边界一致、行间不漂移，图标固定贴左且与表头「环境」左侧对齐
+        const headerInfo = await page.evaluate(() => {
+            const th = [...document.querySelectorAll('#env-data-view-container thead th')]
+                .find((el) => (el.textContent || '').trim() === '环境');
+            if (!th) return null;
+            const range = document.createRange();
+            range.selectNodeContents(th);
+            const thRect = th.getBoundingClientRect();
+            return {
+                textLeftOffset: range.getBoundingClientRect().left - thRect.left,
+                textAlign: getComputedStyle(th).textAlign,
+                cellTextAlign: getComputedStyle(
+                    document.querySelector('#env-data-view-container tbody tr.env-row td.env-col-cluster_ip'),
+                ).textAlign,
+            };
+        });
+        expect(headerInfo).not.toBeNull();
+        expect(headerInfo.textAlign).toBe('left');
+        expect(headerInfo.cellTextAlign).toBe('left');
         const alignMetrics = await page.evaluate(() => {
             return [...document.querySelectorAll('#env-data-view-container tbody tr.env-row')].map((tr) => {
                 const td = tr.querySelector('td.env-col-cluster_ip');
@@ -126,29 +143,29 @@ test('环境列超长文字截断为省略号，不溢出覆盖产品列（暗�
                 const pick = (sel) => {
                     const el = td.querySelector(sel);
                     if (!el) return null;
-                    const rect = el.getBoundingClientRect();
-                    return (rect.left + rect.right) / 2;
+                    return el.getBoundingClientRect().left - tdRect.left;
                 };
                 return {
                     cellWidth: tdRect.width,
-                    cellCenter: (tdRect.left + tdRect.right) / 2,
-                    nameCenter: pick('.env-list-name'),
-                    addressCenter: pick('.env-list-address'),
+                    nameLeftOffset: pick('.env-list-name'),
+                    addressLeftOffset: pick('.env-list-address'),
                     iconLeftOffset: icon.left - tdRect.left,
                 };
             });
         });
         expect(alignMetrics.length).toBe(rows.length);
-        const headerCenter = headerBox.x + headerBox.width / 2;
         const firstIconOffset = alignMetrics[0].iconLeftOffset;
         for (const rowMetrics of alignMetrics) {
             // 环境列加宽到 260px（旧 170px），名称可用文字宽度随之扩大
             expect(rowMetrics.cellWidth).toBeGreaterThanOrEqual(250);
-            expect(Math.abs(rowMetrics.nameCenter - rowMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
-            expect(Math.abs(rowMetrics.nameCenter - headerCenter)).toBeLessThanOrEqual(1.5);
-            expect(Math.abs(rowMetrics.addressCenter - rowMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
+            // 名称/地址左边界一致（td 左内边距 8 + 图标位 38 = 46px），左对齐不随文字长度漂移
+            expect(Math.abs(rowMetrics.nameLeftOffset - 46)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(rowMetrics.addressLeftOffset - 46)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(rowMetrics.nameLeftOffset - rowMetrics.addressLeftOffset)).toBeLessThanOrEqual(1);
             expect(Math.abs(rowMetrics.iconLeftOffset - firstIconOffset)).toBeLessThanOrEqual(1);
         }
+        // 表头「环境」文字左边界与图标左侧起始位置对齐（均距单元格左边界 8px）
+        expect(Math.abs(headerInfo.textLeftOffset - firstIconOffset)).toBeLessThanOrEqual(2);
 
         await page.screenshot({ path: path.join(shotDir, `${theme}.png`), fullPage: false });
     }

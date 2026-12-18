@@ -1238,6 +1238,8 @@ function buildEnvColumns(): DataTableColumns<EnvRecord> {
     if (key === 'cluster_ip') {
       columns.push({
         ...base,
+        align: 'left' as const,
+        titleAlign: 'left' as const,
         className: 'env-col-cluster_ip env-col-identity',
         title: '环境',
         render: (row) => identityCell(row),
@@ -2412,20 +2414,20 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  /* 左右对称留出图标位：名称/地址的中心与单元格、表头中心对齐，图标固定贴左不随每行文字宽度漂移 */
-  padding: 0 38px;
+  /* 图标固定贴左，名称/地址从固定左起点左对齐（与表头「环境」左侧对齐），行间不随文字长度漂移 */
+  padding: 0 0 0 38px;
   overflow: hidden;
-  text-align: center;
+  text-align: left;
 }
 
 .env-page :deep(.env-list-icon) {
   position: absolute;
   top: 50%;
-  left: 8px;
+  left: 0;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -2442,7 +2444,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;

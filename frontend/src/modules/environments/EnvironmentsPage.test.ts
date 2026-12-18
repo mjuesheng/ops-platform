@@ -789,18 +789,18 @@ describe('EnvironmentsPage', () => {
     expect(rowTexts(wrapper)).toHaveLength(2);
   });
 
-  it('所有列居中对齐，环境列保留图标与名称结构', async () => {
+  it('环境列左侧对齐（表头与内容左对齐），其余列居中对齐', async () => {
     const wrapper = mountPage();
     await flushPromises();
     const headers = wrapper.findAll('#env-data-view-container thead th');
     const headerClasses = headers.map((th) => th.classes());
     const envHeaderIndex = headerClasses.findIndex((classes) => classes.includes('env-col-cluster_ip'));
     expect(envHeaderIndex).toBeGreaterThanOrEqual(0);
-    expect(headers[envHeaderIndex].attributes('style') || '').toContain('text-align: center');
+    expect(headers[envHeaderIndex].attributes('style') || '').toContain('text-align: left');
     const firstRowCells = wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].findAll('td');
-    expect(firstRowCells[envHeaderIndex].attributes('style') || '').toContain('text-align: center');
+    expect(firstRowCells[envHeaderIndex].attributes('style') || '').toContain('text-align: left');
     expect(firstRowCells[envHeaderIndex].find('.env-list-identity').exists()).toBe(true);
-    // 环境列结构：图标固定槽位 + 名称/地址纵向居中列（名称与地址居中在同一中线上）
+    // 环境列结构：图标固定槽位 + 名称/地址左对齐列（名称与地址左侧对齐）
     const envCell = firstRowCells[envHeaderIndex];
     expect(envCell.find('.env-list-identity .env-list-icon').exists()).toBe(true);
     const envMain = envCell.find('.env-list-main');
@@ -808,15 +808,16 @@ describe('EnvironmentsPage', () => {
     expect(envMain.find('.env-list-name').exists()).toBe(true);
     expect(envMain.find('.env-list-address').exists()).toBe(true);
 
-    // 每一列（含环境列）表头与单元格均居中
+    // 其余列表头与单元格仍居中，环境列表头与单元格左对齐
     expect(headers.length).toBeGreaterThan(0);
     for (let i = 0; i < headers.length; i += 1) {
-      expect(headers[i].attributes('style') || '').toContain('text-align: center');
-      expect(firstRowCells[i].attributes('style') || '').toContain('text-align: center');
+      const expected = i === envHeaderIndex ? 'text-align: left' : 'text-align: center';
+      expect(headers[i].attributes('style') || '').toContain(expected);
+      expect(firstRowCells[i].attributes('style') || '').toContain(expected);
     }
   });
 
-  it('ACG 列表收紧列宽后完整展示全部列，环境列保持完整宽度且全部居中', async () => {
+  it('ACG 列表收紧列宽后完整展示全部列，环境列保持完整宽度且环境列左对齐、其余列居中', async () => {
     window.PlatformProduct = {
       current: () => 'acg',
       select: vi.fn(),
@@ -841,8 +842,13 @@ describe('EnvironmentsPage', () => {
     expect(widthByKey.monitor).toBe(112);
     expect(tableColumns.reduce((sum, col) => sum + Number(col.width || 0), 0)).toBe(scrollX);
     for (const col of tableColumns) {
-      expect(col.align).toBe('center');
-      expect(col.titleAlign).toBe('center');
+      if (col.key === 'cluster_ip') {
+        expect(col.align).toBe('left');
+        expect(col.titleAlign).toBe('left');
+      } else {
+        expect(col.align).toBe('center');
+        expect(col.titleAlign).toBe('center');
+      }
     }
   });
 

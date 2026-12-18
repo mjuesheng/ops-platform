@@ -12,6 +12,7 @@ jest.mock('../../config', () => ({
 }));
 
 const hardwareApi = require('../../Service/export_service/hardware_api');
+const config = require('../../config');
 
 function makeJwt(expSeconds) {
   const payload = Buffer.from(JSON.stringify({ exp: expSeconds })).toString('base64url');
@@ -34,6 +35,14 @@ describe('硬件 API 客户端', () => {
 
   beforeEach(() => {
     hardwareApi.resetCache();
+    config.loadHardwareApiConfig.mockReturnValue({
+      base_url: 'http://api.test:80',
+      username: 'admin',
+      password: 'pwd',
+      timeout_ms: 1000,
+      cache_ttl_ms: 60000,
+      page_size: 2
+    });
     fetchMock = jest.fn(async (input, options = {}) => {
       const url = parseUrl(input);
       if (url.pathname === '/api/v1/auth/login') {
@@ -50,6 +59,10 @@ describe('硬件 API 客户端', () => {
 
   function callsTo(pathname) {
     return fetchMock.mock.calls.filter(([input]) => parseUrl(input).pathname === pathname);
+  }
+
+  async function flushMicrotasks() {
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
   }
 
   test('登录一次并缓存 token，数据集请求携带 Bearer 并复用缓存', async () => {
@@ -96,6 +109,91 @@ describe('硬件 API 客户端', () => {
     expect(envCalls).toHaveLength(2);
     expect(parseUrl(envCalls[0][0]).searchParams.get('page_size')).toBe('2');
     expect(parseUrl(envCalls[1][0]).searchParams.get('page')).toBe('2');
+  });
+
+  test('数据集缓存过期后先返回旧数据并在后台刷新', async () => {
+    config.loadHardwareApiConfig.mockReturnValue({
+      base_url: 'http://api.test:80',
+      username: 'admin',
+      password: 'pwd',
+      timeout_ms: 1000,
+      cache_ttl_ms: 20,
+      page_size: 2
+    });
+    jest.useFakeTimers();
+    try {
+      let version = 1;
+      fetchMock.mockImplementation(async (input) => {
+        const url = parseUrl(input);
+        if (url.pathname === '/api/v1/auth/login') return jsonResponse({ access_token: TOKEN });
+        if (url.pathname === '/api/v1/environments') {
+          return jsonResponse({ items: [{ id: version }], total: 1 });
+        }
+        return jsonResponse({ items: [], total: 0 });
+      });
+
+      const first = await hardwareApi.loadDatasets();
+      expect(first.environments).toEqual([{ id: 1 }]);
+
+      version = 2;
+      jest.advanceTimersByTime(25);
+      const second = await hardwareApi.loadDatasets();
+      expect(second.environments).toEqual([{ id: 1 }]);
+
+      await flushMicrotasks();
+      const third = await hardwareApi.loadDatasets();
+      expect(third.environments).toEqual([{ id: 2 }]);
+      expect(callsTo('/api/v1/environments')).toHaveLength(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('数据集后台刷新失败时保留旧缓存并在下次请求重试', async () => {
+    config.loadHardwareApiConfig.mockReturnValue({
+      base_url: 'http://api.test:80',
+      username: 'admin',
+      password: 'pwd',
+      timeout_ms: 1000,
+      cache_ttl_ms: 20,
+      page_size: 2
+    });
+    jest.useFakeTimers();
+    try {
+      let version = 1;
+      let failNext = false;
+      fetchMock.mockImplementation(async (input) => {
+        const url = parseUrl(input);
+        if (url.pathname === '/api/v1/auth/login') return jsonResponse({ access_token: TOKEN });
+        if (url.pathname === '/api/v1/environments') {
+          if (failNext) return jsonResponse({ detail: '刷新失败' }, 500);
+          return jsonResponse({ items: [{ id: version }], total: 1 });
+        }
+        return jsonResponse({ items: [], total: 0 });
+      });
+
+      const first = await hardwareApi.loadDatasets();
+      expect(first.environments).toEqual([{ id: 1 }]);
+
+      version = 2;
+      failNext = true;
+      jest.advanceTimersByTime(25);
+      const second = await hardwareApi.loadDatasets();
+      expect(second.environments).toEqual([{ id: 1 }]);
+      await jest.advanceTimersByTimeAsync(2000);
+      await flushMicrotasks();
+
+      failNext = false;
+      const third = await hardwareApi.loadDatasets();
+      expect(third.environments).toEqual([{ id: 1 }]);
+      await flushMicrotasks();
+
+      const fourth = await hardwareApi.loadDatasets();
+      expect(fourth.environments).toEqual([{ id: 2 }]);
+      expect(callsTo('/api/v1/environments')).toHaveLength(5);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('401 时清除 token 重新登录并重试一次', async () => {

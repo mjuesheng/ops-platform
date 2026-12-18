@@ -5,7 +5,7 @@
  * - 登录：POST /api/v1/auth/login（form: username/password）获取 Bearer token，过期前自动续期，401 时重登一次
  * - 列表：GET /api/v1/environments|nodes|servers|users|external-storages，按 page/page_size 分页拉取全量
  * - 组件：GET /api/v1/servers/{server_id}/components 返回 { server_id, components: {...} }
- * - 全量数据集按 cache_ttl_ms 缓存并合并并发请求；写操作后自动失效
+ * - 全量数据集按 cache_ttl_ms 缓存并合并并发请求；过期后先返回旧缓存并后台刷新；写操作后自动失效
  *
  * 调用方一般不直接使用本模块，而是通过 export_service/hardware_db.js 的旧库字段契约访问。
  */
@@ -35,7 +35,7 @@ const LIST_CACHE_TTL_MS = {
 
 let tokenCache = null; // { token, expiresAt }
 let tokenPromise = null;
-let datasetCache = null; // { expiresAt, promise }
+let datasetCache = null; // { expiresAt, promise, resolved, refresh }
 const componentsCache = new Map(); // serverId -> { expiresAt, promise }
 
 function getConfig() {
@@ -290,12 +290,12 @@ function loadNodesCached() {
   });
 }
 
-function loadDatasets() {
-  const ttl = getCacheTtlMs();
-  if (datasetCache && datasetCache.expiresAt > Date.now()) {
-    return datasetCache.promise;
-  }
-  const promise = (async () => {
+/**
+ * 拉取全量数据集（environment/node/server/user）
+ * @returns {Promise<{environments: object[], nodes: object[], servers: object[], users: object[]}>}
+ */
+function fetchDatasets() {
+  return (async () => {
     const [environments, nodes, servers, users] = await Promise.all([
       fetchAllPages('/api/v1/environments'),
       loadNodesCached(),
@@ -304,13 +304,62 @@ function loadDatasets() {
     ]);
     return { environments, nodes, servers, users };
   })();
-  if (ttl > 0) {
-    datasetCache = { expiresAt: Date.now() + ttl, promise };
-    promise.catch(() => {
-      if (datasetCache && datasetCache.promise === promise) datasetCache = null;
-    });
+}
+
+function makeDatasetCacheEntry(ttl, promise, resolved) {
+  return { expiresAt: Date.now() + ttl, promise, resolved, refresh: null };
+}
+
+/**
+ * 加载全量数据集（environment/node/server/user），并发合并
+ * 缓存有效期内复用结果；过期后先返回旧缓存并后台刷新（stale-while-revalidate），
+ * 刷新失败保留旧缓存、下次请求重试；无缓存时等待首次加载。
+ * @returns {Promise<{environments: object[], nodes: object[], servers: object[], users: object[]}>}
+ */
+function loadDatasets() {
+  const ttl = getCacheTtlMs();
+  const now = Date.now();
+  if (ttl <= 0) {
+    return fetchDatasets();
   }
-  return promise;
+
+  const cache = datasetCache;
+  if (cache) {
+    if (cache.expiresAt > now || !cache.resolved) {
+      return cache.promise;
+    }
+    if (!cache.refresh) {
+      const refresh = fetchDatasets()
+        .then((ds) => {
+          if (datasetCache === cache) {
+            datasetCache = makeDatasetCacheEntry(ttl, Promise.resolve(ds), true);
+          }
+          return ds;
+        })
+        .catch((err) => {
+          log.warn(`[硬件管理 API] 数据集后台刷新失败，继续使用旧缓存: ${err.message}`);
+        })
+        .finally(() => {
+          if (datasetCache === cache) cache.refresh = null;
+        });
+      cache.refresh = refresh;
+    }
+    return cache.promise;
+  }
+
+  const entry = { expiresAt: now + ttl, resolved: false, refresh: null, promise: null };
+  entry.promise = fetchDatasets().then(
+    (ds) => {
+      entry.resolved = true;
+      return ds;
+    },
+    (err) => {
+      if (datasetCache === entry) datasetCache = null;
+      throw err;
+    }
+  );
+  datasetCache = entry;
+  return entry.promise;
 }
 
 /**

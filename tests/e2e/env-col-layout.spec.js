@@ -162,12 +162,18 @@ test('ACG 环境列表全部列完整展示、环境列不截断、所有列居�
                     nameScrollWidth: name.scrollWidth,
                     nameClientWidth: name.clientWidth,
                     cellCenter: (tdRect.left + tdRect.right) / 2,
-                    groupCenter: (iconRect.left + mainRect.right) / 2,
+                    nameCenter: (nameRect.left + nameRect.right) / 2,
+                    mainCenter: (mainRect.left + mainRect.right) / 2,
+                    iconRight: iconRect.right,
+                    mainLeft: mainRect.left,
+                    iconLeftOffset: iconRect.left - tdRect.left,
                     nameLeft: nameRect.left,
                     nameRight: nameRect.right,
                     tdLeft: tdRect.left,
                     tdRight: tdRect.right,
                     identityJustify: getComputedStyle(identity).justifyContent,
+                    identityPosition: getComputedStyle(identity).position,
+                    iconPosition: getComputedStyle(icon).position,
                     mainAlign: getComputedStyle(main).alignItems,
                 };
             }, { cell: 'td.env-col-cluster_ip' });
@@ -175,8 +181,13 @@ test('ACG 环境列表全部列完整展示、环境列不截断、所有列居�
             expect(envMetrics.nameLeft).toBeGreaterThanOrEqual(envMetrics.tdLeft - 1);
             expect(envMetrics.nameRight).toBeLessThanOrEqual(envMetrics.tdRight + 1);
             expect(envMetrics.identityJustify).toBe('center');
+            expect(envMetrics.identityPosition).toBe('relative');
+            expect(envMetrics.iconPosition).toBe('absolute');
             expect(envMetrics.mainAlign).toBe('center');
-            expect(Math.abs(envMetrics.groupCenter - envMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
+            // 名称文字中心与单元格/表头中心对齐；图标固定在单元格左侧，不遮挡文字
+            expect(Math.abs(envMetrics.nameCenter - envMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(envMetrics.mainCenter - envMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
+            expect(envMetrics.iconRight).toBeLessThanOrEqual(envMetrics.mainLeft + 1);
 
             // 所有列表头与单元格水平居中
             for (const header of metrics.headers) {
@@ -185,18 +196,27 @@ test('ACG 环境列表全部列完整展示、环境列不截断、所有列居�
             for (const cell of metrics.cells) {
                 expect(cell.textAlign).toBe('center');
             }
-            // 环境列每行内容整体居中（图标 + IP 组合）
+            // 环境列每行：名称中心、图标位置一致（与表头中心对齐，行间不漂移）
+            const headerCenter = (metrics.headers[EXPECTED_HEADERS.indexOf('环境')].left
+                + metrics.headers[EXPECTED_HEADERS.indexOf('环境')].right) / 2;
             const envCenters = await page.evaluate(() => {
                 return [...document.querySelectorAll('#env-data-view-container tbody tr.env-row')].map((tr) => {
                     const td = tr.querySelector('td.env-col-cluster_ip');
                     const rect = td.getBoundingClientRect();
                     const icon = td.querySelector('.env-list-icon').getBoundingClientRect();
+                    const name = td.querySelector('.env-list-name').getBoundingClientRect();
                     const main = td.querySelector('.env-list-main').getBoundingClientRect();
-                    return Math.abs((rect.left + rect.right) / 2 - (icon.left + main.right) / 2);
+                    return {
+                        nameCenter: (name.left + name.right) / 2,
+                        mainCenter: (main.left + main.right) / 2,
+                        iconLeftOffset: icon.left - rect.left,
+                    };
                 });
             });
-            for (const diff of envCenters) {
-                expect(diff).toBeLessThanOrEqual(1.5);
+            for (const rowMetrics of envCenters) {
+                expect(Math.abs(rowMetrics.nameCenter - headerCenter)).toBeLessThanOrEqual(1.5);
+                expect(Math.abs(rowMetrics.mainCenter - headerCenter)).toBeLessThanOrEqual(1.5);
+                expect(Math.abs(rowMetrics.iconLeftOffset - envMetrics.iconLeftOffset)).toBeLessThanOrEqual(1);
             }
             await expect(envCell).toBeVisible();
 

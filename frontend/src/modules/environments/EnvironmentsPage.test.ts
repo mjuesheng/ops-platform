@@ -800,6 +800,13 @@ describe('EnvironmentsPage', () => {
     const firstRowCells = wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].findAll('td');
     expect(firstRowCells[envHeaderIndex].attributes('style') || '').toContain('text-align: center');
     expect(firstRowCells[envHeaderIndex].find('.env-list-identity').exists()).toBe(true);
+    // 环境列结构：图标固定槽位 + 名称/地址纵向居中列（名称与地址居中在同一中线上）
+    const envCell = firstRowCells[envHeaderIndex];
+    expect(envCell.find('.env-list-identity .env-list-icon').exists()).toBe(true);
+    const envMain = envCell.find('.env-list-main');
+    expect(envMain.exists()).toBe(true);
+    expect(envMain.find('.env-list-name').exists()).toBe(true);
+    expect(envMain.find('.env-list-address').exists()).toBe(true);
 
     // 每一列（含环境列）表头与单元格均居中
     expect(headers.length).toBeGreaterThan(0);

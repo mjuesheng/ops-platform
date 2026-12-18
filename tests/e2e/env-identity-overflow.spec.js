@@ -116,6 +116,37 @@ test('环境列超长文字截断为省略号，不溢出覆盖产品列（暗�
         });
         expect(cellStyle.scrollWidth).toBeLessThanOrEqual(cellStyle.clientWidth + 1);
 
+        // 环境列对齐：名称/地址的中心与单元格中心、表头「环境」中心对齐，图标固定左侧偏移行间一致
+        const headerBox = await container.locator('thead th').filter({ hasText: '环境' }).first().boundingBox();
+        const alignMetrics = await page.evaluate(() => {
+            return [...document.querySelectorAll('#env-data-view-container tbody tr.env-row')].map((tr) => {
+                const td = tr.querySelector('td.env-col-cluster_ip');
+                const tdRect = td.getBoundingClientRect();
+                const icon = td.querySelector('.env-list-icon').getBoundingClientRect();
+                const pick = (sel) => {
+                    const el = td.querySelector(sel);
+                    if (!el) return null;
+                    const rect = el.getBoundingClientRect();
+                    return (rect.left + rect.right) / 2;
+                };
+                return {
+                    cellCenter: (tdRect.left + tdRect.right) / 2,
+                    nameCenter: pick('.env-list-name'),
+                    addressCenter: pick('.env-list-address'),
+                    iconLeftOffset: icon.left - tdRect.left,
+                };
+            });
+        });
+        expect(alignMetrics.length).toBe(rows.length);
+        const headerCenter = headerBox.x + headerBox.width / 2;
+        const firstIconOffset = alignMetrics[0].iconLeftOffset;
+        for (const rowMetrics of alignMetrics) {
+            expect(Math.abs(rowMetrics.nameCenter - rowMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(rowMetrics.nameCenter - headerCenter)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(rowMetrics.addressCenter - rowMetrics.cellCenter)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(rowMetrics.iconLeftOffset - firstIconOffset)).toBeLessThanOrEqual(1);
+        }
+
         await page.screenshot({ path: path.join(shotDir, `${theme}.png`), fullPage: false });
     }
 

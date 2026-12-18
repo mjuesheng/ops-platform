@@ -2408,24 +2408,30 @@ onBeforeUnmount(() => {
 }
 
 .env-page :deep(.env-list-identity) {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  /* 左右对称留出图标位：名称/地址的中心与单元格、表头中心对齐，图标固定贴左不随每行文字宽度漂移 */
+  padding: 0 38px;
   overflow: hidden;
-  text-align: left;
+  text-align: center;
 }
 
 .env-page :deep(.env-list-icon) {
+  position: absolute;
+  top: 50%;
+  left: 8px;
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   width: 28px;
   height: 28px;
+  transform: translateY(-50%);
   border-radius: var(--radius-sm, 6px);
   background: var(--surface-2);
   color: var(--c);

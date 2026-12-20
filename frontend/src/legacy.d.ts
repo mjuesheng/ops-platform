@@ -51,5 +51,30 @@ declare global {
     _openLeakIssueModal?: (payload: LeakIssuePayload) => void;
     nicModelLabel?: (nic: Record<string, unknown> | null | undefined) => string;
     detailAllData?: { envs?: unknown[] } & Record<string, unknown>;
+    initTestSuitePage?: () => void;
+    destroyTestSuitePage?: () => void;
+    switchPipelineWorkspace?: (workspace: string) => void;
+    testSuiteSwitchTab?: (tab: string) => Promise<void>;
+    refreshTestSuite?: () => Promise<void>;
+    syncPipelines?: () => Promise<void>;
+    syncAllBuilds?: () => Promise<void>;
+    openConfigModal?: () => void;
+    closeConfigModal?: () => void;
+    closeDetailModal?: () => void;
+    closeBatchEditModal?: () => void;
+    exitBatchMode?: () => void;
+    jumpToSuiteListByEnv?: (envIp: string) => void;
+    filterSuiteByEnv?: (envIp: string) => void;
+    loadTestSuiteData?: () => void;
+    loadTestSuiteSuiteData?: (page?: number, forceRefresh?: boolean) => void;
+    testSuiteSuiteAllData?: unknown[];
+    closeClassifyModal?: () => void;
+    openBatchClassifyModal?: () => void | Promise<void>;
+    closeBatchClassifyModal?: () => void;
+    switchPage?: (page: string, params?: Record<string, string> | null) => void;
+    openIssueModal?: (id: number | string, caseName: string, failureReason: string) => void;
+    submitIssue?: () => void;
+    loadGitLabConfig?: () => Promise<void>;
+    showTokenModal?: (baseUrl: string) => void;
   }
 }

@@ -346,10 +346,10 @@ function destroyLogDetail() {
 }
 
 function initPipelineDetail() {
-    if (typeof initPipelineDetailPage === 'function') initPipelineDetailPage();
+    if (document.querySelector('dfx-pipeline-detail-page')) window.dispatchEvent(new Event('pipeline-detail-activate'));
 }
 function destroyPipelineDetail() {
-    if (typeof destroyPipelineDetailPage === 'function') destroyPipelineDetailPage();
+    if (document.querySelector('dfx-pipeline-detail-page')) window.dispatchEvent(new Event('pipeline-detail-deactivate'));
 }
 
 function initSettings() {
@@ -377,10 +377,10 @@ function destroyInspectionDetail() {
 }
 
 function initPipelineInspection() {
-    if (typeof initPipelineInspectionPage === 'function') initPipelineInspectionPage();
+    if (document.querySelector('dfx-pipeline-inspection-page')) window.dispatchEvent(new Event('pipeline-inspection-activate'));
 }
 function destroyPipelineInspection() {
-    if (typeof destroyPipelineInspectionPage === 'function') destroyPipelineInspectionPage();
+    if (document.querySelector('dfx-pipeline-inspection-page')) window.dispatchEvent(new Event('pipeline-inspection-deactivate'));
 }
 
 function initTestclawDetail() {

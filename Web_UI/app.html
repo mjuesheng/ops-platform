@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -16,8 +16,8 @@
     <script src="common/api.js?v=b702d98122"></script>
     <!-- 必须在 nav.js 之前：nav.js 的 pageModules 是立即求值，
          其中引用的 init/destroy 函数此刻必须已定义，否则抛 ReferenceError 导致全局导航失效 -->
-    <script src="common/nav.js?v=752a620032"></script>
-    <script src="pages/test-suite.js?v=1bb2fa87ba"></script>
+    <script src="common/nav.js?v=7ee5d0c4f2"></script>
+    <script src="pages/issue-shared.js?v=af08d965fa"></script>
     <script src="pages/detail-actions.js?v=59bf54d7e8"></script>
     <script src="pages/batch-ops.js?v=89479cb005"></script>
     <script src="pages/platform-monitor.js?v=6e8b48b0f9"></script>
@@ -25,9 +25,7 @@
     <script src="pages/ops.js?v=f1599e4af1"></script>
     <script src="pages/log-detail.js?v=6028841935"></script>
     <script src="pages/inspection-detail.js?v=63a2b3b72e"></script>
-    <script src="pages/pipeline-inspection.js?v=d1b60c41c6"></script>
     <script src="pages/testclaw-detail.js?v=45d3f6840e"></script>
-    <script src="pages/pipeline-detail.js?v=05d529a0b7"></script>
     <script src="pages/settings.js?v=c7d9763b1d"></script>
     <script src="pages/ai-assistant.js?v=ceaa5c9f17"></script>
     <script src="pages/ai-chat.js?v=859bc3be24"></script>
@@ -50,9 +48,9 @@
             animation: tcJumpFade 3s ease-out forwards;
         }
     </style>
-    <link rel="stylesheet" href="console-assets/console.css?v=9cd1ac04a5">
+    <link rel="stylesheet" href="console-assets/console.css?v=12618fcf5e">
     <link rel="stylesheet" href="css/component-alignment.css?v=5ed76871d8">
-    <script type="module" src="console-assets/console.js?v=70b16ff1cc"></script>
+    <script type="module" src="console-assets/console.js?v=e9d8574f73"></script>
     <link rel="stylesheet" href="css/platform-8191.css?v=7204e27668">
 </head>
 <body>
@@ -90,119 +88,7 @@
 
             <!-- 流水线页面 -->
             <div id="page-test-suite" class="page-container">
-                <div class="header">
-                    <div><h1>流水线</h1></div>
-                    <div class="btn-group pipeline-header-actions">
-                        <button type="button" class="btn btn-secondary" onclick="syncPipelines()" id="ts-sync-pipelines-btn">同步流水线</button>
-                        <button type="button" class="btn btn-secondary" onclick="syncAllBuilds()" id="ts-sync-builds-btn">同步构建</button>
-                        <dfx-button onclick="openConfigModal()" data-kind="default" data-label="默认配置" data-icon="settings"></dfx-button>
-                        <dfx-button onclick="refreshTestSuite()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
-                    </div>
-                </div>
-
-                <nav class="env-tabs pipeline-workspaces" aria-label="流水线功能">
-                    <button type="button" class="tab-btn active" data-pipeline-workspace="management" aria-pressed="true" aria-controls="pipeline-management-workspace" onclick="switchPipelineWorkspace('management')">流水线管理</button>
-                    <button type="button" class="tab-btn" data-pipeline-workspace="analysis" aria-pressed="false" aria-controls="pipeline-analysis-workspace" onclick="switchPipelineWorkspace('analysis')">执行分析</button>
-                    <button type="button" class="tab-btn" data-pipeline-workspace="scene" aria-pressed="false" aria-controls="test-suite-tab-scene" onclick="switchPipelineWorkspace('scene')">测试场景</button>
-                </nav>
-
-                <section id="pipeline-management-workspace">
-                    <details class="pipeline-overview" id="pipeline-overview-details" ontoggle="if (this.open) loadPipelineEnvironmentViews()">
-                        <summary>
-                            <span>运行总览</span>
-                            <span class="pipeline-overview-count" id="env-pipeline-count"></span>
-                        </summary>
-                        <div class="pipeline-overview-body" id="test-suite-tab-env-pipeline">
-                            <div id="env-pipeline-overview"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-                            <div id="env-pipeline-summary"></div>
-                            <div id="env-pipeline-timeline"></div>
-                        </div>
-                    </details>
-                    <div class="pipeline-toolbar">
-                        <div class="pipeline-view-switch" role="group" aria-label="流水线视角">
-                            <button type="button" data-pipeline-view="suite" aria-pressed="true" aria-controls="test-suite-tab-suite" onclick="testSuiteSwitchTab('suite')">按流水线</button>
-                            <button type="button" data-pipeline-view="env-pipeline-matrix" aria-pressed="false" aria-controls="test-suite-tab-env-pipeline-matrix" onclick="testSuiteSwitchTab('env-pipeline-matrix')">按环境</button>
-                        </div>
-                    </div>
-                    <div class="tab-content active" id="test-suite-tab-suite">
-                        <div id="ts-suite-table-container"></div>
-                    </div>
-                    <div class="tab-content" id="test-suite-tab-env-pipeline-matrix">
-                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
-                            <span class="pipeline-view-label">环境流水线矩阵</span>
-                            <div style="display:flex;gap:8px;align-items:center">
-                                <button class="btn btn-secondary" onclick="setEnvPipelineTimeRange('today')" id="env-matrix-btn-today" aria-pressed="true">今天</button>
-                                <button class="btn btn-secondary" onclick="setEnvPipelineTimeRange('yesterday')" id="env-matrix-btn-yesterday" aria-pressed="false">昨天</button>
-                                <button class="btn btn-secondary" onclick="setEnvPipelineTimeRange('7days')" id="env-matrix-btn-7days" aria-pressed="false">最近7天</button>
-                            </div>
-                        </div>
-                        <div id="env-pipeline-matrix-container">
-                            <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-                        </div>
-                    </div>
-                </section>
-
-                <section id="pipeline-analysis-workspace" hidden>
-                    <div class="pipeline-toolbar">
-                        <div class="pipeline-view-switch" role="group" aria-label="分析视角">
-                            <button type="button" data-pipeline-view="failure" aria-pressed="true" aria-controls="test-suite-tab-failure" onclick="testSuiteSwitchTab('failure')">失败分析</button>
-                            <button type="button" data-pipeline-view="env" aria-pressed="false" aria-controls="test-suite-tab-env" onclick="testSuiteSwitchTab('env')">执行统计</button>
-                        </div>
-                    </div>
-                    <div class="tab-content" id="test-suite-tab-failure">
-                        <div id="fail-overview-cards" class="fail-overview-cards"></div>
-                        <div id="fail-view-switch" style="display:flex;gap:6px;margin-bottom:8px;padding:4px;background:var(--surface-2);border-radius:6px;width:fit-content;align-items:center">
-                            <button id="fail-view-list-btn" class="btn btn-secondary is-active" style="padding:4px 12px;font-size:12px" onclick="switchFailView('list')">按用例列表</button>
-                            <button id="fail-view-similar-btn" class="btn btn-secondary" style="padding:4px 12px;font-size:12px" onclick="switchFailView('similar')">按相似原因</button>
-                            <select id="fail-date-range" onchange="onFailDateRangeChange(this.value)" style="padding:4px 8px;background:var(--surface);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px;margin-left:8px;cursor:pointer" title="按失败时间过滤">
-                                <option value="all">全部时间</option>
-                                <option value="today">今天</option>
-                                <option value="yesterday">昨天</option>
-                                <option value="7d">最近7天</option>
-                            </select>
-                        </div>
-                        <div id="fail-view-list" style="display:block">
-                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                                <span id="test-suite-count" style="font-size:12px;color:var(--t2)">共 0 条</span>
-                            </div>
-                            <div id="test-suite-table-container">
-                                <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-                            </div>
-                        </div>
-                        <div id="fail-view-similar" style="display:none">
-                            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-                                <span id="fail-similar-count" style="font-size:12px;color:var(--t2)"></span>
-                                <input type="text" id="fail-similar-keyword" placeholder="按关键字过滤原因..." oninput="onFailSimilarKeywordInput(this.value)"
-                                    style="padding:5px 10px;background:var(--surface-2);border:1px solid var(--bd);border-radius:6px;color:var(--t);font-size:12px;width:240px">
-                            </div>
-                            <div style="display:flex;gap:8px;align-items:flex-start">
-                                <div id="fail-similar-list" style="flex:0 0 38%;max-height:calc(100vh - 280px);overflow:auto;border:1px solid var(--bd);border-radius:6px;background:var(--surface)"></div>
-                                <div id="fail-similar-detail" style="flex:1;min-width:0;max-height:calc(100vh - 280px);overflow:auto;border:1px solid var(--bd);border-radius:6px;background:var(--surface);padding:8px;font-size:13px;color:var(--t2)">点击左侧原因查看详情</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="tab-content" id="test-suite-tab-env">
-                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                            <span id="test-suite-env-count" style="font-size:12px;color:var(--t2)">共 0 条</span>
-                        </div>
-                        <div id="env-fail-table-container">
-                            <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-                        </div>
-                    </div>
-                </section>
-
-                <div class="tab-content" id="test-suite-tab-scene">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
-                        <div style="display:flex;gap:12px">
-                            <dfx-button onclick="openCreateSceneModal()" data-kind="primary" data-label="➕ 创建场景"></dfx-button>
-                            <dfx-button onclick="loadTestScenes()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
-                        </div>
-                        <span id="scene-count" style="color:var(--t2);font-size:13px">共 0 个场景</span>
-                    </div>
-                    <div id="scene-container" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(350px,1fr));gap:20px">
-                        <!-- 场景卡片动态生成 -->
-                    </div>
-                </div>
+                <dfx-test-suite-page style="display:flex;flex-direction:column;height:100%;min-height:0;min-width:0"></dfx-test-suite-page>
             </div>
 
         <!-- 测试用例页面 -->
@@ -476,49 +362,7 @@
 
             <!-- 流水线巡检页面（与日志巡检同级别） -->
             <div id="page-pipeline-inspection" class="page-container">
-                <div class="header">
-                    <div>
-                        <h1>流水线巡检</h1>
-                        <p class="sub">巡检ID: <span id="pipeline-insp-id">-</span> | 环境: <span id="pipeline-insp-env-ip">-</span> | 类型: <span id="pipeline-insp-type">-</span> | 巡检时间: <span id="pipeline-insp-time">-</span></p>
-                    </div>
-                    <div class="btn-group">
-                        <dfx-button onclick="backToInspectionFromPipeline()" data-kind="default" data-label="返回巡检详情" data-icon="back"></dfx-button>
-                        <dfx-button onclick="refreshPipelineInspection()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
-                    </div>
-                </div>
-
-                <!-- 巡检信息概览 -->
-                <div class="control-panel" style="padding:20px">
-                    <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:center">
-                        <div>
-                            <div style="font-size:12px;color:var(--t2);margin-bottom:4px">巡检时间范围</div>
-                            <div style="font-size:14px;color:var(--t)" id="pipeline-insp-range">-</div>
-                        </div>
-                        <div style="margin-left:auto">
-                            <div style="font-size:12px;color:var(--t2);text-align:right" id="pipeline-insp-count">共 0 条</div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- tab 切换：失败用例 / AI 分析 -->
-                <div style="display:flex;gap:8px;margin-bottom:12px;border-bottom:1px solid var(--bd)">
-                    <button class="btn btn-secondary" id="pipeline-insp-tab-failures" onclick="switchPipelineInspTab('failures')" style="border:none;border-bottom:2px solid var(--primary);border-radius:0;background:transparent;font-weight:600">失败用例</button>
-                    <button class="btn btn-secondary" id="pipeline-insp-tab-ai" onclick="switchPipelineInspTab('ai')" style="border:none;border-bottom:2px solid transparent;border-radius:0;background:transparent">AI 分析</button>
-                </div>
-
-                <!-- 失败用例 tab -->
-                <div id="pipeline-insp-panel-failures">
-                    <div id="pipeline-insp-table-container" style="background:var(--surface-solid);border:1px solid var(--bd);border-radius:12px;padding:16px">
-                        <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-                    </div>
-                </div>
-
-                <!-- AI 分析 tab -->
-                <div id="pipeline-insp-panel-ai" style="display:none">
-                    <div id="pipeline-insp-ai-container" style="background:var(--surface-solid);border:1px solid var(--bd);border-radius:12px;padding:16px">
-                        <div class="loading" style="text-align:center;padding:40px"><dfx-state data-kind="loading" data-label="点击「AI 分析失败」按钮触发分析"></dfx-state></div>
-                    </div>
-                </div>
+                <dfx-pipeline-inspection-page style="display:flex;flex-direction:column;height:100%;min-height:0;min-width:0"></dfx-pipeline-inspection-page>
             </div>
 
             <!-- AI 运维详情页面 -->
@@ -589,90 +433,7 @@
 
             <!-- 流水线详情页面 -->
             <div id="page-pipeline-detail" class="page-container">
-                <div class="header">
-                    <h1 id="pipeline-detail-title">测试套详情</h1>
-                    <div class="btn-group">
-                        <dfx-button onclick="switchPage('test-suite')" data-kind="default" data-label="返回测试套" data-icon="back"></dfx-button>
-                        <dfx-button onclick="syncPipelineDetailBuilds()" data-kind="primary" data-label="同步构建" data-icon="refresh"></dfx-button>
-                    </div>
-                </div>
-
-                <!-- 流水线信息 -->
-                <div class="control-panel" style="padding:20px;display:flex;gap:24px;flex-wrap:wrap">
-                    <div style="display:flex;flex-direction:column;gap:4px;min-width:150px">
-                        <span style="font-size:12px;color:var(--t2)">流水线名称</span>
-                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-name">加载中...</span>
-                    </div>
-                    <div style="display:flex;flex-direction:column;gap:4px;min-width:100px">
-                        <span style="font-size:12px;color:var(--t2)">版本</span>
-                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-version">-</span>
-                    </div>
-                    <div style="display:flex;flex-direction:column;gap:4px;min-width:100px">
-                        <span style="font-size:12px;color:var(--t2)">类型</span>
-                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-type">-</span>
-                    </div>
-                    <div style="display:flex;flex-direction:column;gap:4px;min-width:120px">
-                        <span style="font-size:12px;color:var(--t2)">环境版本</span>
-                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-env">-</span>
-                    </div>
-                    <div style="display:flex;flex-direction:column;gap:4px;min-width:150px">
-                        <span style="font-size:12px;color:var(--t2)">责任人</span>
-                        <span style="font-size:15px;font-weight:500" id="pipeline-detail-info-tester">-</span>
-                    </div>
-                </div>
-
-                <!-- 统计卡片 -->
-                <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px">
-                    <div class="stat-card">
-                        <div class="stat-value" id="pipeline-detail-stat-total" style="color:var(--c)">0</div>
-                        <div class="stat-label">用例总数</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value" id="pipeline-detail-stat-pending" style="color:var(--r)">0</div>
-                        <div class="stat-label">失败用例数</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value" id="pipeline-detail-stat-issues" style="color:var(--y)">0</div>
-                        <div class="stat-label">问题数</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value" id="pipeline-detail-stat-classified" style="color:var(--g)">0</div>
-                        <div class="stat-label">成功用例数</div>
-                    </div>
-                </div>
-
-                <!-- 关联测试任务（千流 Plan）-->
-                <div style="font-size:18px;font-weight:600;margin-bottom:16px">关联测试任务</div>
-                <div id="pipeline-detail-tp-plans" style="margin-bottom:24px;min-height:40px">
-                    <div class="empty" style="padding:10px"><dfx-state data-kind="empty" data-label="加载中..."></dfx-state></div>
-                </div>
-
-                <!-- 环境统计 -->
-                <div style="font-size:18px;font-weight:600;margin-bottom:16px">已执行环境</div>
-                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:24px" id="pipeline-detail-env-grid">
-                    <div class="stat-card" style="padding:16px"><div class="empty" style="padding:10px"><dfx-state data-kind="empty" data-label="加载中..."></dfx-state></div></div>
-                </div>
-
-                <!-- 用例列表 -->
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px">
-                    <div style="font-size:18px;font-weight:600">用例列表</div>
-                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                        <input id="pipeline-detail-case-filter" type="text" placeholder="按用例名过滤..." oninput="onPipelineDetailCaseFilterInput(this.value)" oncompositionstart="onPipelineDetailCaseFilterCompositionStart()" oncompositionend="onPipelineDetailCaseFilterCompositionEnd(this.value)" style="padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--surface);color:var(--c);font-size:13px;width:220px">
-                        <select id="pipeline-detail-reason-filter" aria-label="失败原因" onchange="onPipelineDetailReasonFilterChange(this.value)" style="padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--surface);color:var(--c);font-size:13px;max-width:260px">
-                            <option value="">所有失败原因</option>
-                        </select>
-                        <select id="pipeline-detail-date-range" aria-label="日期范围" onchange="onPipelineDetailDateRangeChange(this.value)" style="padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--surface);color:var(--c);font-size:13px">
-                            <option value="all">全部时间</option>
-                            <option value="today">今天</option>
-                            <option value="yesterday">昨天</option>
-                            <option value="7d">最近7天</option>
-                        </select>
-                        <dfx-button onclick="clearPipelineDetailAllFilters()" data-kind="default" data-label="清除"></dfx-button>
-                    </div>
-                </div>
-                <div class="table-container" id="pipeline-detail-case-list">
-                    <div class="empty"><dfx-state data-kind="empty" data-label="加载中..."></dfx-state></div>
-                </div>
+                <dfx-pipeline-detail-page style="display:flex;flex-direction:column;height:100%;min-height:0;min-width:0"></dfx-pipeline-detail-page>
             </div>
 
             <!-- 问题页面 -->
@@ -974,70 +735,6 @@
         </div>
     </div>
 
-    <!-- 配置弹窗 -->
-    <div class="modal" id="config-modal">
-        <div class="modal-content" style="max-width:720px">
-            <div class="modal-header">
-                <div class="modal-title">⚙️ 默认配置</div>
-                <dfx-button onclick="closeConfigModal()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <!-- 内容由 test-suite.js 的 renderPipelineSyncConfig 动态渲染（同步配置） -->
-            <div class="modal-body" id="pipeline-sync-config-body">
-                <dfx-state data-kind="loading" data-label="加载中..."></dfx-state>
-            </div>
-            <div class="modal-footer">
-                <dfx-button onclick="closeConfigModal()" data-kind="default" data-label="取消"></dfx-button>
-                <dfx-button onclick="saveConfig()" data-kind="primary" data-label="保存"></dfx-button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 详情弹窗 -->
-    <div class="modal" id="detail-modal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <div class="modal-title" id="detail-modal-title">构建详情</div>
-                <dfx-button onclick="closeDetailModal()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <div class="modal-body" id="detail-modal-body">
-                <div class="loading"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-            </div>
-        </div>
-    </div>
-
-    <!-- 分类弹窗（CRH 对齐） -->
-    <div class="modal" id="classify-modal">
-        <div class="modal-content" style="max-width:560px">
-            <div class="modal-header">
-                <div class="modal-title">用例标记分类</div>
-                <dfx-button onclick="closeClassifyModal()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <div class="modal-body" id="classify-modal-body">
-                <!-- 由 JS 动态生成 -->
-            </div>
-            <div class="modal-footer">
-                <dfx-button onclick="closeClassifyModal()" data-kind="default" data-label="取消"></dfx-button>
-                <dfx-button onclick="saveClassify()" data-kind="primary" data-label="保存"></dfx-button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 批量分类弹窗（按 failure_reason 批量标注） -->
-    <div class="modal" id="batch-classify-modal">
-        <div class="modal-content" style="max-width:600px">
-            <div class="modal-header">
-                <div class="modal-title">📝 批量分类（按失败原因）</div>
-                <dfx-button onclick="closeBatchClassifyModal()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <div class="modal-body" id="batch-classify-modal-body">
-                <!-- 由 JS 动态生成 -->
-            </div>
-            <div class="modal-footer" id="batch-classify-modal-footer">
-                <dfx-button onclick="closeBatchClassifyModal()" data-kind="default" data-label="取消"></dfx-button>
-                <dfx-button onclick="submitBatchClassify()" data-kind="primary" data-label="提交"></dfx-button>
-            </div>
-        </div>
-    </div>
 
     <!-- Issue弹窗 -->
     <div class="modal" id="issue-modal">
@@ -1639,17 +1336,6 @@
         </div>
     </div>
 
-    <!-- 批量编辑流水线弹窗 -->
-    <div class="modal" id="batch-edit-modal">
-        <div class="modal-content" style="max-width:520px">
-            <div class="modal-header">
-                <div class="modal-title" id="batch-edit-modal-title">批量编辑</div>
-                <button onclick="closeBatchEditModal()" style="background:none;border:none;color:var(--t2);font-size:20px;cursor:pointer" aria-label="关闭"><svg class="console-line-icon" width="14" height="14" aria-hidden="true" focusable="false"><use href="common/nav-icons.svg#x"></use></svg></button>
-            </div>
-            <div class="modal-body" id="batch-edit-modal-body"></div>
-            <div class="modal-footer" id="batch-edit-modal-footer"></div>
-        </div>
-    </div>
 
 
     <!-- AI 环境定时配置 -->

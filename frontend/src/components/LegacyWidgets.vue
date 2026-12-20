@@ -49,6 +49,12 @@ if (!customElements.get('dfx-monitor-detail-page'))
   customElements.define('dfx-monitor-detail-page', class extends WidgetHost {});
 if (!customElements.get('dfx-monitor-processes-page'))
   customElements.define('dfx-monitor-processes-page', class extends WidgetHost {});
+if (!customElements.get('dfx-test-suite-page'))
+  customElements.define('dfx-test-suite-page', class extends WidgetHost {});
+if (!customElements.get('dfx-pipeline-detail-page'))
+  customElements.define('dfx-pipeline-detail-page', class extends WidgetHost {});
+if (!customElements.get('dfx-pipeline-inspection-page'))
+  customElements.define('dfx-pipeline-inspection-page', class extends WidgetHost {});
 </script>
 <script setup lang="ts">
 import ListPagination from './ListPagination.vue';
@@ -66,6 +72,9 @@ import EnvironmentsPage from '../modules/environments/EnvironmentsPage.vue';
 import MonitorPage from '../modules/monitoring/MonitorPage.vue';
 import MonitorDetailPage from '../modules/monitoring/MonitorDetailPage.vue';
 import MonitorProcessesPage from '../modules/monitoring/MonitorProcessesPage.vue';
+import TestSuitePage from '../modules/pipeline/TestSuitePage.vue';
+import PipelineDetailPage from '../modules/pipeline/PipelineDetailPage.vue';
+import PipelineInspectionPage from '../modules/pipeline/PipelineInspectionPage.vue';
 import { NButton, NCard, NEmpty, NSpin, NStatistic } from 'naive-ui';
 import {
   Activity,
@@ -153,6 +162,9 @@ function typeFor(host: HTMLElement) {
     <MonitorPage v-else-if="host.localName === 'dfx-monitor-page'" />
     <MonitorDetailPage v-else-if="host.localName === 'dfx-monitor-detail-page'" />
     <MonitorProcessesPage v-else-if="host.localName === 'dfx-monitor-processes-page'" />
+    <TestSuitePage v-else-if="host.localName === 'dfx-test-suite-page'" />
+    <PipelineDetailPage v-else-if="host.localName === 'dfx-pipeline-detail-page'" />
+    <PipelineInspectionPage v-else-if="host.localName === 'dfx-pipeline-inspection-page'" />
     <SmartTable
       v-else-if="host.localName === 'dfx-smart-table'"
       :host="host"

@@ -43,10 +43,9 @@ if [ "$QUIET" = "1" ]; then :; else echo "== Web_UI 关键锚点校验 =="; fi
 
 if [ -s "$APP" ] && grep -q '</html>' "$APP"; then ok "app.html 完整"; else bad "app.html 不完整或为空"; fi
 
-need "默认配置弹窗容器" 'id="pipeline-sync-config-body"'
-need "默认配置弹窗" 'id="config-modal"'
-need_asset "流水线脚本" 'pages/test-suite.js'
+need "流水线页面元素" '<dfx-test-suite-page'
 need_asset "流水线样式" 'css/pages.css'
+need_asset "Issue 弹窗脚本" 'pages/issue-shared.js'
 
 need "页面容器 运维看板" 'id="page-dashboard"'
 need "页面容器 流水线" 'id="page-test-suite"'
@@ -58,7 +57,7 @@ need "页面容器 DFX计划" 'id="page-test-plan"'
 # 环境升级页由 pages/platform-upgrade.js 动态渲染，没有静态容器，用脚本引用兜底
 need_asset "升级脚本" 'pages/platform-upgrade.js'
 
-need "版本号 test-suite.js" 'pages/test-suite.js?v='
+need "版本号 issue-shared.js" 'pages/issue-shared.js?v='
 need "版本号 pages.css" 'css/pages.css?v='
 need "版本号 utils.js" 'common/utils.js?v='
 

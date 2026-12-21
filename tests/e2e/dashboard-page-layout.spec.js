@@ -225,3 +225,73 @@ test('运维看板按全景观测样式重做，使用真实数据并适配浅/�
 
     expect(pageErrors).toEqual([]);
 });
+
+test('运维看板告警卡片固定约 5 行高度，最多展示 20 条并可下滑查看', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+    const manyAlerts = Array.from({ length: 25 }, (_, i) => ({
+        name: `主机 CPU 使用率过高 ${i + 1}`,
+        target: `192.0.2.${100 + i}:9100`,
+        severity: i < 20 ? 'critical' : 'warning',
+        state: i < 20 ? 'firing' : 'pending',
+        summary: '',
+        active_at: '2026-12-17T19:10:00Z',
+    }));
+    await page.route('**/api/platform-monitor/alerts', (route) => route.fulfill({ json: manyAlerts }));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(base + '/app.html?platform_product=hci#/dashboard');
+    await expect(page.locator('#dashboard-panorama')).toBeVisible();
+
+    const metrics = await page.evaluate(() => {
+        const list = document.querySelector('.dashboard-attention-list');
+        const items = [...document.querySelectorAll('.dashboard-attention-list .anom-item')];
+        const listRect = list.getBoundingClientRect();
+        const visibleFromTop = items.filter((li) => {
+            const r = li.getBoundingClientRect();
+            return r.top >= listRect.top - 1 && r.bottom <= listRect.bottom + 1;
+        });
+        list.scrollTop = list.scrollHeight;
+        const visibleAtBottom = items.filter((li) => {
+            const r = li.getBoundingClientRect();
+            return r.bottom <= listRect.bottom + 1 && r.bottom > listRect.top;
+        });
+        return {
+            total: items.length,
+            clientHeight: list.clientHeight,
+            scrollHeight: list.scrollHeight,
+            overflowY: getComputedStyle(list).overflowY,
+            visibleFromTop: visibleFromTop.length,
+            visibleAtBottom: visibleAtBottom.length,
+            firstTitle: (items[0]?.querySelector('strong')?.textContent || '').trim(),
+            lastTitle: (items[items.length - 1]?.textContent || '').trim(),
+            status: (document.querySelector('#dashboard-status')?.textContent || '').trim(),
+        };
+    });
+
+    // 最多 20 条：18 条告警 + 2 条异常
+    expect(metrics.total).toBe(20);
+    expect(metrics.overflowY).toBe('auto');
+    expect(metrics.clientHeight).toBeLessThanOrEqual(310);
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight + 100);
+    // 初始可见约 5 行，下滑后可见底部条目
+    expect(metrics.visibleFromTop).toBeGreaterThanOrEqual(4);
+    expect(metrics.visibleFromTop).toBeLessThanOrEqual(6);
+    expect(metrics.visibleAtBottom).toBeGreaterThanOrEqual(4);
+    expect(metrics.firstTitle).toBe('主机 CPU 使用率过高 1');
+    expect(metrics.lastTitle).toContain('流水线「DFX」失败');
+    expect(metrics.status).toBe('监控告警 25 条（告警中 20） · 已列出近 24 小时最近 2 条异常');
+    fs.mkdirSync(shotDir, { recursive: true });
+    for (const theme of ['dark', 'light']) {
+        const isLight = (await page.locator('html').getAttribute('data-theme')) === 'light';
+        if (theme === 'light' && !isLight) {
+            await page.getByRole('button', { name: '切换浅色主题', exact: true }).click();
+            await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+        } else if (theme === 'dark' && isLight) {
+            await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+            await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        }
+        await page.locator('.row-anoms').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(shotDir, `alerts-scroll-${theme}.png`), fullPage: false });
+    }
+    expect(pageErrors).toEqual([]);
+});

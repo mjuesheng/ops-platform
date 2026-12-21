@@ -240,6 +240,54 @@ describe('DashboardPage · 加载与指标', () => {
     w.unmount();
   });
 
+  it('告警与异常列表最多展示 20 条，头部计数仍按完整数据统计', async () => {
+    currentData['/api/platform-monitor/alerts'] = Array.from({ length: 25 }, (_, i) => ({
+      name: `主机 CPU 使用率过高 ${i + 1}`,
+      target: `192.0.2.${100 + i}:9100`,
+      severity: i < 20 ? 'critical' : 'warning',
+      state: i < 20 ? 'firing' : 'pending',
+      summary: '',
+      active_at: '2026-11-20T08:05:00Z',
+    }));
+    const w = await mountPage();
+
+    const rows = w.findAll('.dashboard-attention-list .anom-item');
+    expect(rows).toHaveLength(20);
+    expect(rows.filter((r) => r.attributes('data-kind') === 'alert')).toHaveLength(18);
+    expect(rows.filter((r) => r.attributes('data-kind') === 'anomaly')).toHaveLength(2);
+    expect(rows[0].text()).toContain('主机 CPU 使用率过高 1');
+    expect(w.find('.row-anoms').text()).toContain('告警中 20 · 待触发 5');
+    expect(w.find('#dashboard-status').text()).toBe('监控告警 25 条（告警中 20） · 已列出近 24 小时最近 2 条异常');
+    expect(w.findAll('.pnode-num').map((n) => n.text())[3]).toBe('25');
+    w.unmount();
+  });
+
+  it('异常条数达到上限时与告警合计不超过 20 条', async () => {
+    currentData['/api/platform-monitor/alerts'] = Array.from({ length: 25 }, (_, i) => ({
+      name: `主机内存使用率过高 ${i + 1}`,
+      target: `192.0.3.${100 + i}:9100`,
+      severity: 'critical',
+      state: 'firing',
+      summary: '',
+      active_at: '2026-11-20T08:05:00Z',
+    }));
+    currentData['/api/dashboard/anomalies?limit=6'] = {
+      data: Array.from({ length: 6 }, (_, i) => ({
+        level: i % 2 ? 'critical' : 'warning',
+        message: `异常记录 ${i + 1}`,
+        env_ip: `192.0.4.${10 + i}`,
+        time: '2026-11-20T08:00:00Z',
+      })),
+    };
+    const w = await mountPage();
+
+    const rows = w.findAll('.dashboard-attention-list .anom-item');
+    expect(rows).toHaveLength(20);
+    expect(rows.filter((r) => r.attributes('data-kind') === 'alert')).toHaveLength(14);
+    expect(rows.filter((r) => r.attributes('data-kind') === 'anomaly')).toHaveLength(6);
+    w.unmount();
+  });
+
   it('监控告警接口失败时提示监控告警，异常列表仍展示且不出现告警计数', async () => {
     currentData['/api/platform-monitor/alerts'] = undefined;
     const w = await mountPage();

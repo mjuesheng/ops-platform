@@ -435,6 +435,13 @@ const alertItems = computed<AlertItem[]>(() => {
     );
 });
 
+// 告警与异常列表最多展示 20 条；面板固定约 5 行高度，其余通过列表内下滑查看
+const ATTENTION_MAX_ROWS = 20;
+const visibleAnomalyItems = computed(() => anomalyItems.value.slice(0, ATTENTION_MAX_ROWS));
+const visibleAlertItems = computed<AlertItem[]>(() =>
+  alertItems.value.slice(0, Math.max(0, ATTENTION_MAX_ROWS - visibleAnomalyItems.value.length)),
+);
+
 // 告警与异常合并展示：有任意数据即列表，两者都成功返回且为空才算空态
 const attentionMode = computed<'empty' | 'list' | 'unavailable'>(() => {
   if (alertItems.value.length || anomalyItems.value.length) return 'list';
@@ -1202,7 +1209,7 @@ onBeforeUnmount(() => {
           <div v-else-if="attentionMode === 'empty'" class="ds-empty">暂无近期告警与异常</div>
           <ul v-else-if="attentionMode === 'list'" class="anom-list dashboard-attention-list">
             <li
-              v-for="alert in alertItems"
+              v-for="alert in visibleAlertItems"
               :key="alert.key"
               class="anom-item"
               :data-level="alert.severity"
@@ -1230,7 +1237,7 @@ onBeforeUnmount(() => {
               >查看</RouterLink>
             </li>
             <li
-              v-for="(anomaly, index) in anomalyItems"
+              v-for="(anomaly, index) in visibleAnomalyItems"
               :key="`anomaly-${index}`"
               class="anom-item"
               data-kind="anomaly"
@@ -1693,6 +1700,11 @@ onBeforeUnmount(() => {
   flex-direction: row;
   flex-wrap: wrap;
   gap: 0;
+  /* 固定约 5 行高度，最多 20 条的其余内容在列表内下滑查看 */
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 #dashboard-root .anom-list.dashboard-attention-list > li {
   display: grid;

@@ -28,7 +28,7 @@ detect_arch() {
     esac
 }
 
-ensure_dir() { mkdir -p "$1"; }
+ensure_dir() { mkdir -p "$@"; }
 
 copy_if_changed() {
     local src="$1" dst="$2"
@@ -56,11 +56,13 @@ write_if_allowed() {
 ARCH="$(detect_arch)"
 ensure_dir "$PROM_DIR" "$PROM_TARGETS_DIR" "$PROM_DATA_DIR" "$PROCESS_CONFIG_DIR" "$BIN_DIR"
 
-# 1. 本机采集器：node_exporter（所有节点都要有）+ process_exporter
+# 1. 本机采集器：node_exporter（所有节点都要有）+ process-exporter（进程采集）
+NODE_BIN="${BIN_DIR}/node_exporter"
+PROCESS_BIN="${BIN_DIR}/process-exporter"
 NODE_SRC="${REPO_DIR}/exporters/node_exporter_${ARCH}/node_exporter"
 if [ ! -f "$NODE_SRC" ]; then NODE_SRC="${REPO_DIR}/exporters/node_exporter/node_exporter"; fi
 if [ -f "$NODE_SRC" ]; then
-    copy_if_changed "$NODE_SRC" "${BIN_DIR}/node_exporter"
+    copy_if_changed "$NODE_SRC" "$NODE_BIN"
 else
     log "仓库缺少 node_exporter 二进制（${ARCH}），跳过本机安装"
 fi
@@ -71,7 +73,7 @@ else
     PROCESS_SRC="${REPO_DIR}/exporters/process_exporter/process_exporter"
 fi
 if [ -f "$PROCESS_SRC" ]; then
-    copy_if_changed "$PROCESS_SRC" "${BIN_DIR}/process_exporter"
+    copy_if_changed "$PROCESS_SRC" "$PROCESS_BIN"
 else
     log "仓库缺少 process_exporter 二进制（${ARCH}），跳过本机安装"
 fi
@@ -84,14 +86,14 @@ write_if_allowed "${PROCESS_CONFIG_DIR}/config.yml" 0644 'process_names:
 '
 
 # 3. systemd 单元
-write_if_allowed /etc/systemd/system/node-exporter.service 0644 "[Unit]
+write_if_allowed /etc/systemd/system/node_exporter.service 0644 "[Unit]
 Description=Node Exporter
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=${BIN_DIR}/node_exporter --web.listen-address=:${NODE_PORT}
+ExecStart=${NODE_BIN} --web.listen-address=:${NODE_PORT}
 Restart=on-failure
 RestartSec=10s
 StartLimitInterval=0
@@ -107,7 +109,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=${BIN_DIR}/process_exporter -config.path ${PROCESS_CONFIG_DIR}/config.yml -web.listen-address=:${PROCESS_PORT}
+ExecStart=${PROCESS_BIN} -config.path ${PROCESS_CONFIG_DIR}/config.yml -web.listen-address=:${PROCESS_PORT}
 Restart=on-failure
 RestartSec=10s
 StartLimitInterval=0
@@ -177,13 +179,14 @@ scrape_configs:
 
 if [ -n "$PROM_BIN" ]; then
     write_if_allowed /etc/systemd/system/prometheus.service 0644 "[Unit]
-Description=Prometheus
+Description=Prometheus Monitoring
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=${PROM_BIN} --config.file=${PROM_DIR}/prometheus.yml --storage.tsdb.path=${PROM_DATA_DIR} --web.enable-lifecycle --web.listen-address=:${PROM_PORT}
+User=root
+ExecStart=${PROM_BIN} --config.file=${PROM_DIR}/prometheus.yml --storage.tsdb.path=${PROM_DATA_DIR} --storage.tsdb.retention.time=15d --web.enable-lifecycle --web.listen-address=:${PROM_PORT} --query.max-concurrency=8
 Restart=on-failure
 RestartSec=10s
 StartLimitInterval=0
@@ -213,8 +216,12 @@ WantedBy=multi-user.target
 "
     if [ -f "${REPO_DIR}/config/monitor.json" ]; then
         ensure_dir /var/lib/grafana/dashboards
-        cp "${REPO_DIR}/config/monitor.json" /var/lib/grafana/dashboards/monitor.json
-        log "已同步 Grafana 仪表板到 /var/lib/grafana/dashboards/monitor.json"
+        if cmp -s "${REPO_DIR}/config/monitor.json" /var/lib/grafana/dashboards/monitor.json; then
+            log "Grafana 仪表板已是归档版本，保持不变"
+        else
+            cp "${REPO_DIR}/config/monitor.json" /var/lib/grafana/dashboards/monitor.json
+            log "已同步 Grafana 仪表板到 /var/lib/grafana/dashboards/monitor.json"
+        fi
     else
         log "未发现 config/monitor.json，跳过 Grafana 仪表板同步"
     fi
@@ -224,7 +231,7 @@ fi
 
 if [ "$START_SERVICES" = "1" ] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload
-    systemctl enable --now node-exporter.service process-exporter.service >/dev/null 2>&1 || log "警告: 本机采集器服务启动失败，请检查 systemctl status node-exporter / process-exporter"
+    systemctl enable --now node_exporter.service process-exporter.service >/dev/null 2>&1 || log "警告: 本机采集器服务启动失败，请检查 systemctl status node_exporter / process-exporter"
     if [ -n "$PROM_BIN" ]; then
         systemctl enable --now prometheus.service >/dev/null 2>&1 || log "警告: Prometheus 服务启动失败，请检查 systemctl status prometheus"
     fi

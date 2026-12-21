@@ -42,7 +42,7 @@
 3. 监控中心内置化：
    - 后端产品适配：所有监控诊断总览（进程/节点/存储/网卡）与 `status`、`queryDataAnomalies`、`leak-list`、`node-process-count` 按产品 `exporter_ports`（HCI 9100/9256、SCP 9254/9255、ACG 9100/9257）取端口，不再硬编码 9256/9100；`extractGroups` 与泄露检测产品归属按 `platform_product_code`，ACG 不再被归入 HCI。
    - 环境接入部署 agent：`enableEnvMonitoring` 按勾选的 `node`/`process`/`k8s` 组件执行（`planEnable`）。HCI/SCP 通过 SSH 安装 node_exporter 与 process_exporter，进程列表取产品最新进程模板 essential 清单并经 `listRunningProcesses` 过滤；ACG 若登记了 `collect_password` 则 SSH 安装主机与进程采集器，否则只探测设备自带 9100/9257 并写 targets；K8s 组件在集群节点部署主机+进程采集器（不引入 kube-state-metrics，与生产 Prometheus 采集口径一致）。`service.js` 首次接入的口令先注入 `env` 再 `enable`，成功后保存。
-   - 部署阶段：新增 `scripts/deploy_monitor_stack.sh`，安装并启动 node_exporter、process_exporter、Prometheus、Grafana（存在二进制时），生成与生产一致的 `prometheus.yml`（node/process file_sd）与 process-exporter 配置，幂等可重复执行；`DEPLOY.md` 3.5 与 `docs/api/monitor.md` 15.5 记录部署步骤。
+   - 部署阶段：新增 `scripts/deploy_monitor_stack.sh`，安装并启动 node_exporter（`/usr/local/bin/node_exporter`）、process-exporter（`/usr/local/bin/process-exporter`）、Prometheus、Grafana（存在二进制时），生成与生产一致的 `prometheus.yml`（node/process file_sd）与 process-exporter 配置，systemd 单元沿用部署约定名称（`node_exporter.service`、`process-exporter.service`、`prometheus.service`、`grafana-server.service`），幂等可重复执行；`DEPLOY.md` 3.5 与 `docs/api/monitor.md` 15.5 记录部署步骤。
 4. 前端资源重建：`cd frontend && npm run build` 后 `node scripts/check_console_assets.js --write`、`node scripts/stamp_asset_versions.js --write`，产物版本号与源码树指纹一致。
 
 ## 验证命令与结果
@@ -55,7 +55,7 @@
   - `node --check` 修改后 JS 全部通过；`npm run test:versions`、`npm run test:assets` 通过
   - e2e：`npx playwright test tests/e2e/env-drawer-edit-gc.spec.js --reporter=line`：2 passed
 - 远端（`/root/workspace/ops-platform-v2`，`export PATH=/usr/local/nodejs/bin:$PATH`）：
-  - `bash -n scripts/deploy_monitor_stack.sh`：通过
+  - `bash -n scripts/deploy_monitor_stack.sh`：通过；`OPS_MONITOR_START=0 bash scripts/deploy_monitor_stack.sh`：本机二进制一致、已有配置全部保留、未发现 `config/monitor.json` 跳过 Grafana 仪表板同步（幂等）
   - `node --check` 4 个后端 JS 通过；`node --test tests/monitor-product.node.cjs`：10 passed
   - `npm run test:node`：55 passed；`npx jest tests/api/monitor.test.js tests/api/mysql_monitor.test.js --runInBand`：46 passed
   - `npm run test:versions`：版本号全部与文件内容一致；`npm run test:assets`：`[ok] 前端产物与源码树一致`；`bash scripts/check_webui_anchors.sh`：全部通过

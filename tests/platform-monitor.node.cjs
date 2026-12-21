@@ -37,8 +37,12 @@ function fixture(t, options = {}) {
         async attempts(product) { return [...jobs.values()].filter(j => j.product === product); },
     };
     const { rangeWindow } = require('../Service/api_server/modules/platform-monitor/metrics');
+    const upMap = options.upMap || new Map([['192.0.2.5:9100', 1], ['192.0.2.5:9256', 1], ['192.0.2.5:9254', 1], ['192.0.2.5:9255', 1]]);
     const metrics = {
-        async check() { },
+        async check() {
+            if (options.dataSourceDown) throw new MonitorError(502, '无法读取 Prometheus 数据，请检查监控数据源');
+        },
+        async up() { calls.push(['up']); return new Map(upMap); },
         async board(scope, input) {
             // 用真实的时间范围校验，保证 400 契约与生产一致
             const window = rangeWindow(input || {});
@@ -106,7 +110,7 @@ function fixture(t, options = {}) {
         assert.fail('attempt did not finish');
     }
     return {
-        request, final, calls, env, jobs,
+        request, final, calls, env, jobs, upMap,
         async start() { api = await listen(t, app); return api; },
         reassign: p => { env.product = p; },
     };
@@ -132,8 +136,48 @@ test('接入：调用本平台安装/登记，回执可查，清单显示已采�
     assert.equal(view.console_url, 'http://monitor.example');
     assert.equal(view.can_write, true);
     assert.equal(view.attempts.length, 1);
+    assert.equal(view.items[0].health, 'ok');
+    assert.equal(view.items[0].health_detail, '');
+    assert.deepEqual(view.items[0].components, ['node', 'process']);
     // 平台自建：不再有任何外部监控平台调用
     assert.equal(f.calls.filter(c => c[0] === 'install' || c[0] === 'dashboard').length, 0);
+});
+
+test('接入清单刷新检查监控：采集目标不可达标为异常，恢复后正常，清除后未接入', async t => {
+    const f = fixture(t, { upMap: new Map([['192.0.2.5:9100', 1], ['192.0.2.5:9254', 1]]) });
+    await f.start();
+    const onboard = await f.request('/onboard', { env_id: 11, components: ['node', 'process'] });
+    await f.final((await onboard.json()).attempt_id);
+
+    const abnormal = await (await f.request()).json();
+    assert.equal(abnormal.items[0].health, 'abnormal');
+    assert.match(abnormal.items[0].health_detail, /采集目标不可达：192\.0\.2\.5:9256/);
+    assert.deepEqual(abnormal.items[0].components, ['node', 'process']);
+    assert.ok(f.calls.some(c => c[0] === 'up'));
+
+    f.upMap.set('192.0.2.5:9256', 1);
+    const ok = await (await f.request()).json();
+    assert.equal(ok.items[0].health, 'ok');
+    assert.equal(ok.items[0].health_detail, '');
+
+    const undo = await f.request('/unlink', { env_id: 11 });
+    await f.final((await undo.json()).attempt_id);
+    const cleared = await (await f.request()).json();
+    assert.equal(cleared.items[0].health, 'unmonitored');
+    assert.equal(cleared.items[0].bound, false);
+});
+
+test('接入清单刷新检查监控：数据源不可用时记无法检查，不误判异常', async t => {
+    const f = fixture(t, { dataSourceDown: true });
+    await f.start();
+    const onboard = await f.request('/onboard', { env_id: 11, components: ['node', 'process'] });
+    await f.final((await onboard.json()).attempt_id);
+
+    const view = await (await f.request()).json();
+    assert.equal(view.upstream_available, false);
+    assert.equal(view.items[0].health, 'unknown');
+    assert.match(view.items[0].health_detail, /无法读取 Prometheus 数据，请检查监控数据源，无法检查监控状态/);
+    assert.equal(f.calls.filter(c => c[0] === 'up').length, 0);
 });
 
 test('产品隔离、登录、写权限与组件校验', async t => {

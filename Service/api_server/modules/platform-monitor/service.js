@@ -29,6 +29,46 @@ function collectorsOf(env) {
     return [all('nodeExporter') ? 'node' : '', all('processExporter') ? 'process' : ''].filter(Boolean);
 }
 
+/** 重新接入时沿用的采集组件：按上次安装/探测记录推断。 */
+function desiredComponents(env) {
+    const states = Object.values(env.states || {});
+    if (!states.length) return ['node', 'process'];
+    const picked = [];
+    if (states.some(s => s.nodeExporter && s.nodeExporter !== 'skipped')) picked.push('node');
+    if (states.some(s => s.processExporter && s.processExporter !== 'skipped')) picked.push('process');
+    return picked.length ? picked : ['node', 'process'];
+}
+
+/**
+ * 监控健康检查：已绑定环境按采集目标（Prometheus up 指标）判断监控是否正常；
+ * 采集目标缺失或 up 不为 1 记为异常，供接入清单提示重新接入或清除。
+ */
+function healthOf(env, check, ports) {
+    if (!env.enabled) return { health: 'unmonitored', health_detail: '' };
+    if (!check.available) return { health: 'unknown', health_detail: check.error };
+    const nodes = env.nodes || [];
+    if (!nodes.length) return { health: 'abnormal', health_detail: '未登记采集节点' };
+    const states = env.states || {};
+    const stateList = Object.values(states);
+    const failedIps = Object.entries(states)
+        .filter(([, state]) => state.nodeExporter === 'failed' || state.processExporter === 'failed')
+        .map(([ip]) => ip);
+    const wantNode = stateList.length === 0 || stateList.some(s => s.nodeExporter === 'ok' || s.nodeExporter === 'failed');
+    const wantProcess = stateList.some(s => s.processExporter === 'ok' || s.processExporter === 'failed');
+    const expected = [];
+    for (const ip of nodes) {
+        if (wantNode) expected.push(`${ip}:${ports.node}`);
+        if (wantProcess) expected.push(`${ip}:${ports.process}`);
+    }
+    if (!expected.length) return { health: 'abnormal', health_detail: '未登记采集目标' };
+    const down = expected.filter(instance => check.up.get(instance) !== 1);
+    if (!down.length) return { health: 'ok', health_detail: '' };
+    const reasons = [];
+    if (failedIps.length) reasons.push(`采集器安装失败：${failedIps.join('、')}`);
+    reasons.push(`采集目标不可达：${down.join('、')}`);
+    return { health: 'abnormal', health_detail: reasons.join('；') };
+}
+
 /** 监控平台（Grafana）上的同款看板；没配地址就不给跳转。 */
 function jumpUrl(base, env) {
     const root = String(base || '').replace(/\/+$/, '');
@@ -67,22 +107,49 @@ function createService({ store, connections, environments, enable, disable, save
         ]);
         let consoleUrl = '';
         try { ({ consoleUrl } = await connection()); } catch { consoleUrl = ''; }
-        const items = local.map(env => ({
-            id: env.id,
-            env_key: env.env_key,
-            cluster_ip: env.cluster_ip,
-            configured: !!env.configured,
-            // bound 语义：已在本平台登记采集（前端据此显示「查看接入 / 接入监控」）。
-            bound: !!env.enabled,
-            observed: !!env.enabled,
-            monitored: (env.nodes || []).length > 0,
-            nodes: env.nodes || [],
-            remote_id: null,
-            remote_status: statusOf(env),
-            collectors: collectorsOf(env),
-            // 不再有远端候选集群；前端「远端集群」下拉因此不渲染。
-            candidates: [],
-        }));
+        // 刷新清单时检查已接入环境的监控：只对已绑定且有采集节点的环境查询一次采集目标状态。
+        const ports = portsOf(product);
+        let check = {
+            available: false,
+            error: `${source.error || 'Prometheus 数据源不可用'}，无法检查监控状态`,
+            up: new Map(),
+        };
+        if (source.available) {
+            const needCheck = local.some(env => env.enabled && (env.nodes || []).length);
+            if (!needCheck) {
+                check = { available: true, error: '', up: new Map() };
+            } else {
+                try {
+                    const { metrics } = await connection();
+                    check = { available: true, error: '', up: await metrics.up() };
+                } catch {
+                    check = { available: false, error: '无法读取采集目标状态，无法检查监控状态', up: new Map() };
+                }
+            }
+        }
+        const items = local.map(env => {
+            const { health, health_detail } = healthOf(env, check, ports);
+            return {
+                id: env.id,
+                env_key: env.env_key,
+                cluster_ip: env.cluster_ip,
+                configured: !!env.configured,
+                // bound 语义：已在本平台登记采集（前端据此显示「查看接入 / 接入监控」）。
+                bound: !!env.enabled,
+                observed: !!env.enabled,
+                monitored: (env.nodes || []).length > 0,
+                nodes: env.nodes || [],
+                remote_id: null,
+                remote_status: statusOf(env),
+                collectors: collectorsOf(env),
+                // 重新接入时沿用上次的采集组件选择。
+                components: desiredComponents(env),
+                health,
+                health_detail,
+                // 不再有远端候选集群；前端「远端集群」下拉因此不渲染。
+                candidates: [],
+            };
+        });
         return {
             items, attempts,
             upstream_available: source.available,
@@ -161,4 +228,4 @@ function createService({ store, connections, environments, enable, disable, save
     }
     return { overview, start, dashboard, alerts };
 }
-module.exports = { createService, supportedComponents, statusOf, collectorsOf };
+module.exports = { createService, supportedComponents, statusOf, collectorsOf, healthOf, desiredComponents };

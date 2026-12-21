@@ -1009,6 +1009,31 @@ Content-Type: application/json
   `{"applied":false,"apply_error":"..."}` 且规则文件已写入，页面提示「已保存，但
   Prometheus 重载失败：...」。
 
+### 15.7 接入清单健康检查
+
+`GET /api/platform-monitor`（监控中心 → 接入管理 → 平台接入清单，需 `x-platform-product`）
+每次刷新时检查已接入环境的监控采集目标是否正常，`items[]` 在原有字段外新增：
+
+| 字段 | 说明 |
+| --- | --- |
+| `health` | 监控健康状态：`ok` 正常 / `abnormal` 异常 / `unknown` 无法检查 / `unmonitored` 未接入 |
+| `health_detail` | 异常或无法检查时的原因（如 `采集目标不可达：10.x.x.x:9256`、`采集器安装失败：10.x.x.x`） |
+| `components` | 上次接入的采集组件（`node`/`process`），重新接入时沿用 |
+
+判定口径：
+
+- `unmonitored`：环境未绑定（`monitor_enabled=0`）；
+- `unknown`：Prometheus 数据源不可用，或读取 `up` 指标失败（`health_detail` 给出原因，不误判为异常）；
+- `abnormal`：已绑定但未登记采集节点/采集目标，或按产品端口（HCI `9100/9256`、SCP
+  `9254/9255`、ACG `9100/9257`）推算的采集目标在 Prometheus `up` 中不为 1；
+- `ok`：所有推算采集目标 `up=1`（以实时 `up` 为准，历史安装状态记为失败但已恢复也判正常）。
+
+- 仅当本产品存在已绑定且有采集节点的环境时才查询一次 Prometheus `up`，避免无接入环境时多余请求。
+- 页面（接入清单）对 `abnormal` 行提供「重新接入」与「清除」：重新接入调用
+  `POST /api/platform-monitor/onboard`（`{ env_id, components }`，沿用原采集组件）；
+  清除调用 `POST /api/platform-monitor/unlink`（`{ env_id }`，移除本平台采集目标并清空本地
+  监控状态，设备上的采集器保留）。两者均为异步作业，需写权限（`can_write`）。
+
 ---
 
 更新时间：2026-12-21

@@ -96,6 +96,18 @@ function createMetrics(baseUrl, fetchImpl = globalThis.fetch) {
         if (!Array.isArray(result?.result)) throw new MonitorError(502, 'Prometheus 查询响应无效');
     }
 
-    return { board, alerts, check };
+    /** 采集目标真实可达性：Prometheus 的 up 指标（instance="ip:port"）。 */
+    async function up() {
+        const result = await get('query', { query:'up' });
+        const map = new Map();
+        for (const item of result?.result || []) {
+            const instance = item.metric?.instance;
+            const value = Number(item.value?.[1]);
+            if (instance && Number.isFinite(value)) map.set(instance, value);
+        }
+        return map;
+    }
+
+    return { board, alerts, check, up };
 }
 module.exports = { createMetrics, rangeWindow };

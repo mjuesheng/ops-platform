@@ -1,3 +1,4 @@
+export type MonitorHealth = 'ok' | 'abnormal' | 'unknown' | 'unmonitored';
 export interface Environment {
   id: number;
   env_key: string;
@@ -9,6 +10,11 @@ export interface Environment {
   nodes: string[];
   remote_status?: string;
   collectors: string[];
+  /** 刷新清单时按 Prometheus up 检查的采集健康状态。 */
+  health?: MonitorHealth;
+  health_detail?: string;
+  /** 原接入时选择的采集组件，用于重新接入沿用同样组件。 */
+  components?: string[];
   candidates: { id: string; cluster: string }[];
 }
 export interface Attempt {

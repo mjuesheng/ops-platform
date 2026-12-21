@@ -1,0 +1,25 @@
+# 2026-12-21 20:09:12 监控接入清单刷新检查健康与异常重新接入/清除
+
+- 时间：2026-12-21 20:09:12
+- 范围：
+  - `Service/api_server/modules/platform-monitor/metrics.js`
+  - `Service/api_server/modules/platform-monitor/service.js`
+  - `frontend/src/modules/monitoring/types.ts`
+  - `frontend/src/modules/monitoring/InventoryPanel.vue`
+  - `frontend/src/modules/monitoring/InventoryPanel.test.ts`（新增）
+  - `tests/platform-monitor.node.cjs`
+  - `tests/e2e/monitor-inventory-health.spec.js`（新增）
+  - `docs/api/monitor.md`
+  - `docs/platform-integration.md`
+  - `Web_UI/console-assets/console.js`、`console.css`、`Web_UI/console-assets.manifest.json`、`Web_UI/app.html`
+- 备份路径：`/root/backups/monitor-inventory-health-20261221_200912/`（含 MANIFEST.sha256，覆盖改动前文件；`Web_UI/base-path.js` 未改动）
+- 生产变更：无（生产 `/root/workspace/ops-platform` 只读未动）
+- 改动：
+  - 监控中心「接入管理 → 平台接入清单」每次刷新检查已接入环境的监控采集目标是否正常，`GET /api/platform-monitor` 的 `items[]` 新增 `health`（`ok`/`abnormal`/`unknown`/`unmonitored`）、`health_detail`、`components`；健康检查以 Prometheus `up` 指标为准（node 端口 HCI/ACG 9100、SCP 9254；process 端口 HCI 9256、SCP 9255、ACG 9257）；数据源不可用或读取 `up` 失败记为 `unknown`，不误判异常；未登记采集节点记为 `abnormal`。
+  - 前端清单新增「监控状态」列与异常原因展示；异常行提供「重新接入」（确认后 `POST /api/platform-monitor/onboard`，沿用上次采集组件）与「清除」（确认后 `POST /api/platform-monitor/unlink`，移除本平台采集目标并清空本地监控状态，设备上的采集器保留），受 `can_write` 权限控制。
+  - 后端新增 `metrics.up()`；`platform-monitor/service.js` 新增 `desiredComponents`、`healthOf` 并接入 `overview()`；更新 `docs/api/monitor.md` §15.7 与 `docs/platform-integration.md`。
+  - 重建前端产物并盖章：`console.js?v=a07ba4331b`、`console.css?v=c08bb4ebee`；`app.html` 保留 `base-path.js?v=a60e31d94b`（本地 `base-path.js` 未上传）；接入清单表格改用 `NDataTable` 以满足仓库 UI 规范（改动行不得手写 `table`/`th`/`td`）。
+- 验证命令与结果：
+  - 本地：`npx vue-tsc --noEmit` 通过；`npx vitest run src/modules/monitoring` 18 文件 195 passed；`node --test tests/platform-monitor.node.cjs tests/platform-monitor-configuration.node.cjs` 10 passed；`npm run test:node` 62 passed；`npx jest tests/api/monitor.test.js tests/api/mysql_monitor.test.js` 46 passed；`npx playwright test tests/e2e/monitor-inventory-health.spec.js` 1 passed（浅/暗截图 `_work/monitor-inventory-health/`）；`node scripts/check_console_assets.js --write`、`node scripts/stamp_asset_versions.js --write` 完成；`npm run test:assets` 通过。
+  - 远端（测试环境 `/root/workspace/ops-platform-v2`）：见下方补记。
+- 回滚步骤：从 `/root/backups/monitor-inventory-health-20261221_200912/` 按原相对路径拷回改动文件并删除新增的 `frontend/src/modules/monitoring/InventoryPanel.test.ts`、`tests/e2e/monitor-inventory-health.spec.js`，然后 `systemctl restart ops-platform-v2-test.service`；或对新提交执行 `git revert <commit>`。

@@ -1,16 +1,17 @@
 <script setup lang="ts">
 /**
  * GC 存储垃圾处理弹窗（旧 Web_UI/pages/environments.js openGcModal 等逻辑）。
- * 选择阶段加载存储列表，开始扫描后进入进度阶段并每 2 秒轮询；
- * GC 进度同步到 envOps 运维动作条（envOpsStart / envOpsSyncGc）。
+ * 选择阶段加载存储列表，开始扫描后进入进度阶段；
+ * 进度轮询由 gcTasks 统一托管：关闭弹窗后继续在后台同步 envOps 与列表状态。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { NButton, NCheckbox, NEmpty, NProgress } from 'naive-ui';
 import { Check, Circle, LoaderCircle, X } from 'lucide-vue-next';
 import EnvDialog from './EnvDialog.vue';
-import { fetchGcList, fetchGcStatus, startGcScan } from '../../api/environments';
+import { fetchGcList, startGcScan } from '../../api/environments';
 import type { GcStorageItem } from '../../api/environments';
-import { envOpsStart, envOpsSyncGc, envOpsTasks } from './envOps';
+import { gcProgressStates, startGcPolling } from './gcTasks';
+import { envOpsStart, envOpsTasks } from './envOps';
 import type { EnvOpsTask } from './envOps';
 
 const props = withDefaults(
@@ -22,8 +23,6 @@ const props = withDefaults(
   { initialProgress: null },
 );
 const emit = defineEmits<{ close: [] }>();
-
-const POLL_MS = 2000;
 
 type Phase = 'select' | 'progress';
 type StepKey = 'pending' | 'scanning' | 'querying' | 'deleting' | 'done' | 'error';
@@ -55,14 +54,18 @@ const scanning = ref(false);
 const listError = ref('');
 const storages = ref<GcStorageItem[]>([]);
 const selectedIds = ref<string[]>([]);
-const progressItems = ref<unknown[]>([]);
-const statusSummary = ref<Record<string, unknown> | null>(null);
-const activeTask = ref<EnvOpsTask | null>(null);
-const done = ref(false);
-const summaryError = ref('');
-let pollTimer: number | undefined;
-let pollToken = 0;
+const progressTaskId = ref('');
 let loadToken = 0;
+
+const progressState = computed(() =>
+  progressTaskId.value ? gcProgressStates.value[progressTaskId.value] ?? null : null,
+);
+const progressItems = computed<unknown[]>(() => progressState.value?.items ?? []);
+const statusSummary = computed<Record<string, unknown> | null>(
+  () => progressState.value?.summary ?? null,
+);
+const done = computed(() => progressState.value?.done ?? false);
+const summaryError = computed(() => progressState.value?.error ?? '');
 
 function toast(message: string, type = 'info'): void {
   window.showToast?.(message, type);
@@ -120,32 +123,18 @@ const canScan = computed(
   () => selectedIds.value.length > 0 && !scanning.value && !loading.value,
 );
 
-function stopPolling(): void {
-  pollToken += 1;
-  if (pollTimer !== undefined) {
-    window.clearInterval(pollTimer);
-    pollTimer = undefined;
-  }
-}
-
 function resetState(): void {
   loadToken += 1;
-  stopPolling();
   phase.value = 'select';
   loading.value = false;
   scanning.value = false;
   listError.value = '';
   storages.value = [];
   selectedIds.value = [];
-  progressItems.value = [];
-  statusSummary.value = null;
-  activeTask.value = null;
-  done.value = false;
-  summaryError.value = '';
+  progressTaskId.value = '';
 }
 
 function requestClose(): void {
-  stopPolling();
   emit('close');
 }
 
@@ -153,6 +142,14 @@ function findRunningTask(): EnvOpsTask | null {
   return (
     envOpsTasks.value.find(
       (task) => task.kind === 'gc' && task.target === props.clusterIp && task.status === 'running',
+    ) ?? null
+  );
+}
+
+function findTaskById(taskId: string): EnvOpsTask | null {
+  return (
+    envOpsTasks.value.find(
+      (task) => task.kind === 'gc' && task.target === props.clusterIp && task.taskId === taskId,
     ) ?? null
   );
 }
@@ -260,62 +257,10 @@ const summaryTone = computed<SummaryTone>(() => {
   return cleaned > 0 ? 'ok' : 'muted';
 });
 
-function startPolling(taskId: string): void {
-  stopPolling();
-  const token = pollToken;
-
-  const tick = async (): Promise<void> => {
-    try {
-      const data = await fetchGcStatus(taskId);
-      if (token !== pollToken) return;
-      if (data.code !== 0) {
-        const message = data.msg || '未知错误';
-        stopPolling();
-        summaryError.value = `GC 任务状态获取失败：${message}`;
-        toast(message, 'error');
-        return;
-      }
-      const body = data.data;
-      if (!body) return;
-      const statusItems = Array.isArray(body.items) ? body.items : [];
-      if (statusItems.length) progressItems.value = statusItems;
-      const bodyRecord = asRecord(body);
-      statusSummary.value = bodyRecord.summary ? asRecord(bodyRecord.summary) : null;
-      const isDone = !!body.done;
-      const task =
-        activeTask.value ??
-        findRunningTask() ??
-        envOpsStart('gc', props.clusterIp, {
-          taskId,
-          total: progressItems.value.length,
-          items: progressItems.value,
-        });
-      activeTask.value = task;
-      const syncItems = statusItems.length ? statusItems : progressItems.value;
-      envOpsSyncGc(props.clusterIp, task, { items: syncItems, done: isDone });
-      if (isDone) {
-        done.value = true;
-        stopPolling();
-      }
-    } catch {
-      /* 网络异常时保持轮询（旧实现同样忽略单次失败） */
-    }
-  };
-
-  void tick();
-  pollTimer = window.setInterval(() => {
-    void tick();
-  }, POLL_MS);
-}
-
 function enterProgress(taskId: string, items: unknown[], task: EnvOpsTask | null): void {
   phase.value = 'progress';
-  progressItems.value = items;
-  statusSummary.value = null;
-  activeTask.value = task;
-  done.value = false;
-  summaryError.value = '';
-  startPolling(taskId);
+  progressTaskId.value = taskId;
+  startGcPolling(props.clusterIp, taskId, items, task);
 }
 
 async function startScan(): Promise<void> {
@@ -359,20 +304,26 @@ function activate(): void {
   resetState();
   const initial = props.initialProgress;
   if (initial && initial.taskId) {
-    const running = findRunningTask();
+    const existing = findTaskById(initial.taskId) ?? findRunningTask();
     const items = Array.isArray(initial.items)
       ? initial.items
-      : Array.isArray(running?.items)
-        ? running.items
+      : Array.isArray(existing?.items)
+        ? existing.items
         : [];
     const task =
-      running ??
+      existing ??
       envOpsStart('gc', props.clusterIp, {
         taskId: initial.taskId,
         total: items.length,
         items,
       });
     enterProgress(initial.taskId, items, task);
+    return;
+  }
+  const running = findRunningTask();
+  if (running && running.taskId) {
+    const items = Array.isArray(running.items) ? running.items : [];
+    enterProgress(running.taskId, items, running);
     return;
   }
   const token = loadToken;
@@ -390,7 +341,6 @@ watch(
 
 onBeforeUnmount(() => {
   loadToken += 1;
-  stopPolling();
 });
 </script>
 
@@ -497,7 +447,12 @@ onBeforeUnmount(() => {
           开始扫描
         </NButton>
       </template>
-      <NButton v-else @click="requestClose">结束</NButton>
+      <template v-else>
+        <NButton v-if="!done" id="gc-suspend-btn" @click="requestClose">
+          后台挂起
+        </NButton>
+        <NButton v-else @click="requestClose">关闭</NButton>
+      </template>
     </template>
   </EnvDialog>
 </template>

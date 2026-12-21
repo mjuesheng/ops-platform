@@ -452,11 +452,28 @@ async function getClusterNodeIps(clusterIp) {
 /**
  * 获取某节点在 Prometheus 中的实际进程数
  */
-async function getNodeProcessCount(nodeIp, processPort = 9256) {
+/**
+ * 解析节点所属环境的进程采集器端口（HCI 9256、SCP 9255、ACG 9257），未匹配到环境时回退 9256。
+ */
+async function resolveProcessPortForNode(nodeIp) {
+    if (!opsDbPool) return 9256;
+    try {
+        const [rows] = await opsDbPool.query(
+            `SELECT monitor_nodes, node_ips, collect_ips, platform_product_code FROM ${productScope.rows('env_info')}`);
+        const matched = rows.find(r => nodesOf(r.monitor_nodes, r.node_ips, r.collect_ips).includes(nodeIp));
+        return matched ? portsOf(matched.platform_product_code).process : 9256;
+    } catch (e) {
+        log.warn(`[资源泄露] 按节点解析进程采集端口失败 ${nodeIp}: ${e.message}`);
+        return 9256;
+    }
+}
+
+async function getNodeProcessCount(nodeIp, processPort = null) {
+    const port = processPort || await resolveProcessPortForNode(nodeIp);
     try {
         const [mem, handle] = await Promise.all([
-            queryInstant(`count by (groupname) (namedprocess_namegroup_memory_bytes{instance="${nodeIp}:${processPort}", memtype="proportionalResident"})`),
-            queryInstant(`count by (groupname) (namedprocess_namegroup_open_filedesc{instance="${nodeIp}:${processPort}"})`)
+            queryInstant(`count by (groupname) (namedprocess_namegroup_memory_bytes{instance="${nodeIp}:${port}", memtype="proportionalResident"})`),
+            queryInstant(`count by (groupname) (namedprocess_namegroup_open_filedesc{instance="${nodeIp}:${port}"})`)
         ]);
         const memCount = mem.length > 0 ? mem.length : 0;
         const handleCount = handle.length > 0 ? handle.length : 0;

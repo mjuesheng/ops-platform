@@ -35,6 +35,7 @@ vi.mock('../../api/environments', async (importOriginal) => {
     fetchMonitorCapacity: vi.fn(),
     fetchRunningUpgradeRecords: vi.fn(),
     fetchLocalMatched: vi.fn(),
+    fetchGcStatus: vi.fn(),
     syncEnvironmentInfo: vi.fn(),
     batchRemoveEnvironments: vi.fn(),
     deleteEnvironment: vi.fn(),
@@ -120,17 +121,20 @@ import {
   fetchLocalMatched,
   fetchMonitorCapacity,
   fetchRunningUpgradeRecords,
+  fetchGcStatus,
   probeAcgEnvironment,
   syncEnvironmentInfo,
   unlockResourcePool,
 } from '../../api/environments';
 import { envOpsStart, envOpsTasks } from './envOps';
+import { stopAllGcPolling } from './gcTasks';
 import type { EnvRecord, ResourcePoolRecord } from '../../api/environments';
 
 const fetchEnvListMock = vi.mocked(fetchEnvList);
 const fetchCapacityMock = vi.mocked(fetchMonitorCapacity);
 const fetchRunningMock = vi.mocked(fetchRunningUpgradeRecords);
 const fetchLocalMatchedMock = vi.mocked(fetchLocalMatched);
+const fetchGcStatusMock = vi.mocked(fetchGcStatus);
 const syncInfoMock = vi.mocked(syncEnvironmentInfo);
 const batchRemoveMock = vi.mocked(batchRemoveEnvironments);
 const deleteEnvMock = vi.mocked(deleteEnvironment);
@@ -276,6 +280,7 @@ beforeEach(() => {
   fetchEnvListMock.mockReset().mockResolvedValue(ENVS);
   fetchCapacityMock.mockReset().mockResolvedValue({ code: 0, data: { used: 3, max: 10, remaining: 7, percent: 30 } });
   fetchRunningMock.mockReset().mockResolvedValue([]);
+  fetchGcStatusMock.mockReset().mockResolvedValue({ code: 0, data: { done: false, items: [] } });
   fetchLocalMatchedMock.mockReset().mockImplementation((product) =>
     Promise.resolve(product === 'hci' ? POOL_ROWS : []),
   );
@@ -319,8 +324,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopAllGcPolling(true);
   for (const wrapper of wrappers) wrapper.unmount();
   wrappers = [];
+  envOpsTasks.value = [];
   document.body.innerHTML = '';
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -550,6 +557,80 @@ describe('EnvironmentsPage', () => {
     window.destroyEnvironmentsPage?.();
     await flushPromises();
     expect(drawer(wrapper).props('open')).toBe(false);
+  });
+
+  it('环境详情点击编辑先收起抽屉，再打开编辑弹窗', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    await wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].trigger('click');
+    await flushPromises();
+    expect(drawer(wrapper).props('open')).toBe(true);
+
+    drawer(wrapper).vm.$emit('edit', ENVS[0]);
+    await flushPromises();
+    expect(drawer(wrapper).props('open')).toBe(false);
+    const acgModal = wrapper.findComponent({ name: 'AcgOnboardModalStub' });
+    expect(acgModal.props('open')).toBe(true);
+    expect(acgModal.props('mode')).toBe('edit');
+    expect((acgModal.props('env') as EnvRecord).cluster_ip).toBe('192.0.2.31');
+  });
+
+  it('操作列为运行中的存储垃圾处理任务显示状态并可点击查看进度', async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    const task = envOpsStart('gc', '192.0.2.31', {
+      taskId: 't-gc',
+      total: 2,
+      items: [
+        { id: 's1', name: '存储A' },
+        { id: 's2', name: '存储B' },
+      ],
+    });
+    task.done = 1;
+    envOpsTasks.value = [...envOpsTasks.value];
+    await flushPromises();
+
+    const firstRow = wrapper.findAll('#env-data-view-container tbody tr.env-row')[0];
+    const secondRow = wrapper.findAll('#env-data-view-container tbody tr.env-row')[1];
+    const statusBtn = firstRow.find('.env-gc-status-btn');
+    expect(statusBtn.exists()).toBe(true);
+    expect(statusBtn.text()).toContain('处理中 1/2');
+    expect(statusBtn.attributes('title')).toContain('存储垃圾处理进行中');
+    expect(secondRow.find('.env-gc-status-btn').exists()).toBe(false);
+
+    await statusBtn.trigger('click');
+    await flushPromises();
+    expect(drawer(wrapper).props('open')).toBe(false);
+    const gcModal = wrapper.findComponent({ name: 'GcModalStub' });
+    expect(gcModal.props('open')).toBe(true);
+    expect(gcModal.props('clusterIp')).toBe('192.0.2.31');
+    expect(gcModal.props('initialProgress')).toEqual({
+      taskId: 't-gc',
+      items: task.items ?? undefined,
+    });
+  });
+
+  it('进入环境管理页恢复运行中 GC 任务后台轮询，失活后停止', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    envOpsStart('gc', '192.0.2.31', {
+      taskId: 't-resume',
+      total: 1,
+      items: [{ id: 's1', name: '存储A' }],
+    });
+    mountPage('cache');
+    await flushPromises();
+    expect(fetchGcStatusMock).not.toHaveBeenCalled();
+
+    window.initEnvironmentsPage?.();
+    await flushPromises();
+    expect(fetchGcStatusMock).toHaveBeenCalledWith('t-resume');
+
+    window.destroyEnvironmentsPage?.();
+    await flushPromises();
+    const calls = fetchGcStatusMock.mock.calls.length;
+    vi.advanceTimersByTime(6000);
+    await flushPromises();
+    expect(fetchGcStatusMock).toHaveBeenCalledTimes(calls);
   });
 
   it('行内更多菜单含升级与升级/删除操作', async () => {
@@ -856,7 +937,7 @@ describe('EnvironmentsPage', () => {
     const wrapper = mountPage();
     await flushPromises();
     const table = wrapper.findComponent(NDataTable);
-    expect(Number(table.props('scrollX'))).toBe(1404);
+    expect(Number(table.props('scrollX'))).toBe(1454);
     const tableColumns = table.props('columns') as { key?: string; width?: number }[];
     const widthByKey = Object.fromEntries(tableColumns.map((col) => [String(col.key), col.width]));
     expect(widthByKey.cluster_ip).toBe(260);

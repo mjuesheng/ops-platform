@@ -122,26 +122,30 @@ export function envOpsFinish(
 }
 
 /** 更新指定 gc 任务进度；完成时写入汇总文案并结束任务。 */
-export function envOpsSyncGc(clusterIp: string, task: EnvOpsTask, data: { items?: unknown[]; done?: boolean }): void {
+export function envOpsSyncGc(clusterIp: string, _task: EnvOpsTask, data: { items?: unknown[]; done?: boolean }): void {
   const items = Array.isArray(data.items) ? data.items : [];
   const target = envOpsTasks.value.find(
     (item) => item.kind === 'gc' && item.target === clusterIp && item.status === 'running',
   );
-  const active = target || task;
+  if (!target) return;
+  const active = target;
   if (items.length) {
     active.items = items;
     active.total = items.length;
     let cleaned = 0;
     let freedMB = 0;
     let failed = 0;
+    let completed = 0;
     for (const raw of items) {
       const item = raw as Record<string, unknown>;
-      const itemFailed = !!item.error || item.status === 'failed';
+      const step = String(item.step ?? item.status ?? '');
+      const itemFailed = !!item.error || step === 'failed' || step === 'fail' || step === 'error';
       if (itemFailed) failed += 1;
+      if (itemFailed || step === 'done' || step === 'success' || step === 'completed') completed += 1;
       cleaned += Number(item.cleaned) || 0;
       freedMB += Number(item.freedMB ?? item.freed_mb) || 0;
     }
-    active.done = items.length;
+    active.done = completed;
     if (data.done) {
       let message: string;
       if (failed) message = `完成，${failed} 个存储处理失败`;

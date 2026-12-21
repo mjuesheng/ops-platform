@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import GcModal from './GcModal.vue';
+import { gcProgressStates, stopAllGcPolling } from './gcTasks';
 import { envOpsTasks } from './envOps';
 import type { EnvOpsTask } from './envOps';
 import { fetchGcList, fetchGcStatus, startGcScan } from '../../api/environments';
@@ -76,12 +77,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopAllGcPolling(true);
   vi.useRealTimers();
-  vi.restoreAllMocks();
   document.body.innerHTML = '';
   envOpsTasks.value = [];
   localStorage.clear();
   delete (window as unknown as { showToast?: unknown }).showToast;
+  vi.restoreAllMocks();
 });
 
 describe('GcModal', () => {
@@ -248,8 +250,8 @@ describe('GcModal', () => {
     expect(wrapper.find('.gc-progress-count').text()).toContain('已处理 0/2 · 0%');
     expect(envOpsTasks.value).toHaveLength(1);
     expect(envOpsTasks.value[0].status).toBe('running');
-    expect(envOpsTasks.value[0].message).toBe('已处理 2/2');
-    expect(envOpsTasks.value[0].done).toBe(2);
+    expect(envOpsTasks.value[0].message).toBe('已处理 0/2');
+    expect(envOpsTasks.value[0].done).toBe(0);
 
     // 2 秒后第二次轮询返回 done
     vi.advanceTimersByTime(2000);
@@ -338,11 +340,12 @@ describe('GcModal', () => {
     wrapper.unmount();
   });
 
-  it('点击关闭按钮后立即停止轮询并 emit close', async () => {
+  it('点击后台挂起后 emit close 但后台轮询继续并保留进度', async () => {
     fetchGcStatusMock.mockResolvedValue({ code: 0, data: { done: false, items: [] } });
     envOpsTasks.value = [runningTask('t1', [])];
     const wrapper = mountModal({ initialProgress: { taskId: 't1', items: [] } });
     await flushPromises();
+    expect(wrapper.find('#gc-suspend-btn').text()).toContain('后台挂起');
     expect(fetchGcStatusMock).toHaveBeenCalledTimes(1);
 
     await wrapper.find('.env-dialog-close').trigger('click');
@@ -350,12 +353,14 @@ describe('GcModal', () => {
 
     vi.advanceTimersByTime(6000);
     await flushPromises();
-    expect(fetchGcStatusMock).toHaveBeenCalledTimes(1);
+    expect(fetchGcStatusMock).toHaveBeenCalledTimes(4);
+    expect(gcProgressStates.value.t1).toBeTruthy();
+    expect(envOpsTasks.value[0].status).toBe('running');
 
     wrapper.unmount();
   });
 
-  it('open 变为 false 停止轮询并重置，再次打开重新加载列表', async () => {
+  it('open 变为 false 保留后台轮询与进度，再次打开复用运行中任务', async () => {
     fetchGcListMock.mockResolvedValue({ code: 0, data: STORAGES });
     startGcScanMock.mockResolvedValue({ code: 0, data: { taskId: 't1' } });
     fetchGcStatusMock.mockResolvedValue({ code: 0, data: { done: false, items: [] } });
@@ -371,13 +376,29 @@ describe('GcModal', () => {
     await flushPromises();
     vi.advanceTimersByTime(6000);
     await flushPromises();
-    expect(fetchGcStatusMock).toHaveBeenCalledTimes(1);
+    expect(fetchGcStatusMock).toHaveBeenCalledTimes(4);
 
+    await wrapper.setProps({ open: true });
+    await flushPromises();
+    expect(fetchGcListMock).toHaveBeenCalledTimes(1);
+    expect(wrapper.findAll('.gc-progress-row')).toHaveLength(2);
+    expect(wrapper.find('#gc-suspend-btn').exists()).toBe(true);
+
+    wrapper.unmount();
+  });
+
+  it('无运行中任务时关闭后再次打开重新加载存储列表', async () => {
+    fetchGcListMock.mockResolvedValue({ code: 0, data: STORAGES });
+    const wrapper = mountModal();
+    await flushPromises();
+    expect(fetchGcListMock).toHaveBeenCalledTimes(1);
+
+    await wrapper.setProps({ open: false });
+    await flushPromises();
     await wrapper.setProps({ open: true });
     await flushPromises();
     expect(fetchGcListMock).toHaveBeenCalledTimes(2);
     expect(wrapper.findAll('#gc-storage-list .gc-row')).toHaveLength(2);
-    expect(wrapper.find('.gc-select-all').text()).toContain('全选（2/2）');
 
     wrapper.unmount();
   });
@@ -410,16 +431,21 @@ describe('GcModal', () => {
     wrapper.unmount();
   });
 
-  it('组件卸载后清理轮询定时器', async () => {
+  it('组件卸载后后台轮询继续更新进度与 envOps 任务', async () => {
     envOpsTasks.value = [runningTask('t1', [])];
-    fetchGcStatusMock.mockResolvedValue({ code: 0, data: { done: false, items: [] } });
+    fetchGcStatusMock.mockResolvedValue({
+      code: 0,
+      data: { done: false, items: [{ id: 's1', name: '存储A', step: 'done' }] },
+    });
     const wrapper = mountModal({ initialProgress: { taskId: 't1', items: [] } });
     await flushPromises();
     expect(fetchGcStatusMock).toHaveBeenCalledTimes(1);
 
     wrapper.unmount();
-    vi.advanceTimersByTime(8000);
+    vi.advanceTimersByTime(4000);
     await flushPromises();
-    expect(fetchGcStatusMock).toHaveBeenCalledTimes(1);
+    expect(fetchGcStatusMock).toHaveBeenCalledTimes(3);
+    expect(gcProgressStates.value.t1.items).toHaveLength(1);
+    expect(envOpsTasks.value[0].done).toBe(1);
   });
 });

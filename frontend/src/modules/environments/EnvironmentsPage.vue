@@ -400,6 +400,7 @@
 import {
   computed,
   h,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -422,6 +423,7 @@ import type { DataTableColumns } from 'naive-ui';
 import {
   AlertTriangle,
   Download,
+  LoaderCircle,
   RefreshCw,
   Server,
   Settings,
@@ -490,6 +492,7 @@ import {
   envOpsLoad,
 } from './envOps';
 import type { EnvOpsTask } from './envOps';
+import { resumeGcPollingForCurrentProduct, stopAllGcPolling } from './gcTasks';
 
 type TabId = 'list' | 'storage' | 'hardware' | 'room';
 type DataSource = 'local' | 'pool';
@@ -558,7 +561,7 @@ const COLUMN_WIDTHS: Record<string, number> = {
   user_info: 120,
   purpose: 190,
   monitor: 130,
-  actions: 80,
+  actions: 130,
 };
 // ACG 列表列宽收紧：列宽合计约 1002px，1280 宽视口（内容区约 1004px）下全部列完整展示、
 // 不出现横向滚动条，固定右侧的操作列不再覆盖监控采集列；环境列适当加宽到 220px，
@@ -893,6 +896,22 @@ const hasFinishedOps = computed(() =>
   currentProductTasks().some((task) => task.status !== 'running'),
 );
 
+const runningGcByIp = computed(() => {
+  const map = new Map<string, EnvOpsTask>();
+  for (const task of currentProductTasks()) {
+    if (
+      task.kind === 'gc' &&
+      task.status === 'running' &&
+      task.taskId &&
+      task.target &&
+      task.target !== '-'
+    ) {
+      map.set(task.target, task);
+    }
+  }
+  return map;
+});
+
 const envPagination = computed(() => ({
   page: envPage.value,
   pageSize: envPageSize.value,
@@ -1144,7 +1163,32 @@ function identityCell(env: EnvRecord): ReturnType<typeof h> {
 
 function actionsCell(env: EnvRecord): ReturnType<typeof h> {
   const key = envSelectionKey(env);
-  return h(
+  const ip = String(env.cluster_ip || '');
+  const gcTask = ip ? runningGcByIp.value.get(ip) : undefined;
+  const gcStatus = gcTask
+    ? h(
+        NButton,
+        {
+          size: 'tiny',
+          secondary: true,
+          type: 'info',
+          class: 'env-gc-status-btn',
+          'aria-label': `存储垃圾处理进行中 ${gcTask.done}/${gcTask.total}`,
+          title: '存储垃圾处理进行中，点击查看进度',
+          onClick: (event: MouseEvent) => {
+            event.stopPropagation();
+            openOpsTask(gcTask);
+          },
+        },
+        {
+          default: () => [
+            h(LoaderCircle, { size: 12, class: 'env-gc-spin', 'aria-hidden': 'true' }),
+            `处理中 ${gcTask.done}/${gcTask.total}`,
+          ],
+        },
+      )
+    : null;
+  const more = h(
     NPopover,
     {
       show: menuKey.value === key,
@@ -1190,6 +1234,7 @@ function actionsCell(env: EnvRecord): ReturnType<typeof h> {
         ),
     },
   );
+  return h('div', { class: 'env-row-actions' }, [gcStatus, more].filter(Boolean));
 }
 
 function buildEnvColumns(): DataTableColumns<EnvRecord> {
@@ -1199,6 +1244,7 @@ function buildEnvColumns(): DataTableColumns<EnvRecord> {
   void registeredIps.value;
   void selectedKeys.value;
   void batchBusy.value;
+  void runningGcByIp.value;
   const columns: DataTableColumns<EnvRecord> = [];
   for (const key of envColumnKeys()) {
     const width = envColumnWidths()[key] || 100;
@@ -1830,7 +1876,10 @@ function openAcgCreate(): void {
 function openAcgEdit(env: EnvRecord): void {
   acgMode.value = 'edit';
   acgEnv.value = env;
-  acgOpen.value = true;
+  closeDrawer();
+  void nextTick(() => {
+    acgOpen.value = true;
+  });
 }
 
 function onAcgSaved(_envKey?: unknown): void {
@@ -2124,6 +2173,7 @@ function activate(): void {
   active.value = true;
   acgProduct.value = isAcgProduct();
   envOpsLoad();
+  resumeGcPollingForCurrentProduct();
   if (acgProduct.value) dataSource.value = 'local';
   const params = window.getPageParams?.('environments');
   const envIp = params?.envIp ? String(params.envIp) : '';
@@ -2140,6 +2190,7 @@ function deactivate(): void {
   active.value = false;
   pendingEnvIp = null;
   stopTimers();
+  stopAllGcPolling(true);
   closeDrawer();
   drawerEnv.value = null;
   acgOpen.value = false;
@@ -2568,6 +2619,29 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 4px;
+}
+
+.env-page :deep(.env-row-actions) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.env-page :deep(.env-gc-status-btn) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.env-page :deep(.env-gc-spin) {
+  animation: env-gc-spin 1s linear infinite;
+}
+
+@keyframes env-gc-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .env-page :deep(.env-pool-text) {

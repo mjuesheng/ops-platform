@@ -8,6 +8,7 @@
 const productScope = require('../../dfx_platform/inspection_product_scope');
 const datasource = require('./platform-monitor/datasource');
 const { nodesOf } = require('./platform-monitor/env-nodes');
+const { planEnable } = require('./platform-monitor/component-plan');
 const { nodeAddresses, permittedExpression } = require('./product_monitor_nodes');
 const { canonicalProduct } = require('./product-codes');
 
@@ -153,16 +154,38 @@ async function getEnvVersionMap(ips) {
 /**
  * 从监控环境列表提取产品+版本分组（供 overview 接口复用）
  */
+/**
+ * 按环境产品编码取 exporter 端口（HCI 9100/9256、SCP 9254/9255、ACG 9100/9257）。
+ * env_info 未记录产品编码时沿用历史 monitor_port 推导：9254→9255，其余→9256。
+ */
+function exporterPortsOfEnv(env, fallbackMonitorPort) {
+    const raw = String(env?.platform_product_code || env?.product_code || '').trim().toLowerCase();
+    if (raw) return config.getExporterPorts(raw);
+    const node = fallbackMonitorPort || env?.monitor_port || 9100;
+    return { node, process: node === 9254 ? 9255 : 9256 };
+}
+
 function extractGroups(envs, versionMap) {
     const groups = {};
     for (const env of envs) {
         let rawVersion = versionMap.get(env.cluster_ip) || 'unknown';
         let version = rawVersion.split('\n')[0].split(' ')[0].trim();
-        let product = 'HCI', ver = version;
+        const envProduct = canonicalProduct(env.platform_product_code || env.product_code);
+        let product = envProduct ? envProduct.toUpperCase() : 'HCI';
+        let ver = version;
 
-        const match = version.match(/^(HCI|SCP)[-_]?(.*)$/i);
-        if (match) { product = match[1].toUpperCase(); ver = match[2] || version; }
-        else if (version.match(/^[\d.]+/)) { product = 'HCI'; ver = version.match(/^[\d.]+/)[0]; }
+        if (envProduct) {
+            const matched = version.match(new RegExp(`^${product}[-_]?(.*)$`, 'i'));
+            if (matched) ver = matched[1] || version;
+            else {
+                const numeric = version.match(/^[\d.]+/);
+                if (numeric) ver = numeric[0];
+            }
+        } else {
+            const match = version.match(/^(HCI|SCP)[-_]?(.*)$/i);
+            if (match) { product = match[1].toUpperCase(); ver = match[2] || version; }
+            else if (version.match(/^[\d.]+/)) { product = 'HCI'; ver = version.match(/^[\d.]+/)[0]; }
+        }
         if (!ver || ver.length < 2) ver = version.substring(0, 10);
 
         const key = `${product}-${ver}`;
@@ -205,11 +228,9 @@ async function queryProcessStats(clusterIp, nodeIps, configuredProcesses) {
     // 每个进程名 -> 运行该进程的节点数
     const processNodeCount = new Map();
 
-    // 根据产品类型获取 process_exporter 端口
-    const envRows = await query(`SELECT monitor_port FROM ${productScope.rows('env_info')} WHERE cluster_ip = ?`, [clusterIp]);
-    const monitorPort = envRows[0]?.monitor_port || 9100;
-    // 根据 monitor_port 推导 process exporter 端口：9254→9255，其他→9256
-    const processPort = monitorPort === 9254 ? 9255 : 9256;
+    // 根据产品类型获取 process_exporter 端口（HCI 9256、SCP 9255、ACG 9257）
+    const envRows = await query(`SELECT monitor_port, platform_product_code FROM ${productScope.rows('env_info')} WHERE cluster_ip = ?`, [clusterIp]);
+    const processPort = exporterPortsOfEnv(envRows[0]).process;
 
     try {
         // 查询所有节点的进程组，记录每个进程在哪些节点运行
@@ -339,12 +360,14 @@ async function queryNodeLatency(nodeIps) {
 async function queryDataAnomalies(clusterIp, nodeIps) {
     const PROMETHEUS_URL = datasource.url();
     const events = [];
+    const envRows = await query(`SELECT monitor_port, platform_product_code FROM ${productScope.rows('env_info')} WHERE cluster_ip = ?`, [clusterIp]);
+    const ports = exporterPortsOfEnv(envRows[0]);
 
     try {
         // 查询进程启动时间变化（检测进程重启）
         for (const nodeIp of nodeIps) {
             // 查询最近1小时的进程启动时间变化
-            const url = `${PROMETHEUS_URL}/api/v1/query?query=${encodeURIComponent(`changes(namedprocess_namegroup_oldest_start_time_seconds{instance="${nodeIp}:9256"}[1h])`)}`;
+            const url = `${PROMETHEUS_URL}/api/v1/query?query=${encodeURIComponent(`changes(namedprocess_namegroup_oldest_start_time_seconds{instance="${nodeIp}:${ports.process}"}[1h])`)}`;
             const res = await fetch(url);
             const data = await res.json();
 
@@ -366,7 +389,7 @@ async function queryDataAnomalies(clusterIp, nodeIps) {
 
         // 查询 up 指标变化（检测采集中断）
         for (const nodeIp of nodeIps) {
-            const url = `${PROMETHEUS_URL}/api/v1/query?query=${encodeURIComponent(`changes(up{instance="${nodeIp}:9100"}[24h])`)}`;
+            const url = `${PROMETHEUS_URL}/api/v1/query?query=${encodeURIComponent(`changes(up{instance="${nodeIp}:${ports.node}"}[24h])`)}`;
             const res = await fetch(url);
             const data = await res.json();
 
@@ -956,6 +979,25 @@ async function getEnvNodes(clusterIp) {
  * @param {string[]} processList - 该节点要监控的进程名
  * @param {object} options - { monitor_port }
  */
+/**
+ * 读取产品最新进程模板（目录 Service/api_server/config/process_templates/<product>/*.json）。
+ * 环境接入时用于生成默认的 process_exporter 监控进程列表。
+ */
+function loadLatestProcessTemplate(product) {
+    try {
+        const fs = require('fs');
+        const path = require('path');
+        const productDir = path.join(__dirname, '../config/process_templates', product);
+        if (!fs.existsSync(productDir)) return null;
+        const files = fs.readdirSync(productDir).filter(f => f.endsWith('.json')).sort().reverse();
+        if (!files.length) return null;
+        return JSON.parse(fs.readFileSync(path.join(productDir, files[0]), 'utf8'));
+    } catch (e) {
+        log.warn(`[监控] 加载 ${product} 进程模板失败: ${e.message}`);
+        return null;
+    }
+}
+
 async function installNode(node, envName, processList = [], options = {}) {
     const { nodeIp, ssh_user, ssh_port, password, productType } = node;
     const product = productType || 'hci';
@@ -964,18 +1006,22 @@ async function installNode(node, envName, processList = [], options = {}) {
 
     log.info(`[监控] 安装节点 ${nodeIp} user=${ssh_user} port=${ssh_port}`);
 
-    // 安装 node_exporter（所有节点都要装）
-    const nodeResult = await installer.installNodeExporter(nodeIp, ssh_user, password, ssh_port, product, node.hostCommand);
-    const nodeStatus = nodeResult.success ? 'ok' : 'failed';
-    const nodeError = nodeResult.success ? null : nodeResult.message;
+    // 按所选组件安装 node_exporter（默认安装，保持旧接口行为）
+    let nodeStatus = 'skipped';
+    let nodeError = null;
+    if (options.install_node !== false) {
+        const nodeResult = await installer.installNodeExporter(nodeIp, ssh_user, password, ssh_port, product, node.hostCommand);
+        nodeStatus = nodeResult.success ? 'ok' : 'failed';
+        nodeError = nodeResult.success ? null : nodeResult.message;
+        // 写 node target（使用产品对应的端口）
+        await targets.writeNodeTarget(nodeIp, envName, ports.node);
+    }
 
-    // 写 node target（使用产品对应的端口）
-    await targets.writeNodeTarget(nodeIp, envName, ports.node);
-
-    // 安装 process_exporter（只有配置了进程的节点才装）
+    // 安装 process_exporter（旧调用：配置了进程才装；接入组件显式要求时也装）
     let processStatus = 'skipped';
     let processError = null;
-    if (processList.length > 0) {
+    const shouldInstallProcess = options.install_process === true || processList.length > 0;
+    if (shouldInstallProcess && processList.length > 0) {
         const procResult = await installer.installProcessExporter(
             nodeIp, ssh_user, password, ssh_port, processList, product, node.hostCommand
         );
@@ -987,6 +1033,9 @@ async function installNode(node, envName, processList = [], options = {}) {
             processError = procResult.message;
             log.error(`[监控] 节点 ${nodeIp} process_exporter 安装失败: ${processError}`);
         }
+    } else if (shouldInstallProcess) {
+        processStatus = 'failed';
+        processError = '未提供进程名，无法生成进程采集配置';
     }
 
     return { nodeIp, nodeExporter: nodeStatus, processExporter: processStatus, processError, processes: {}, error: nodeError };
@@ -1376,10 +1425,10 @@ router.get('/api/monitor/status/:clusterIp', async (req, res) => {
             log.warn(`[监控] 解析 monitor_nodes 失败: ${e.message}`);
         }
 
-        // 根据 monitor_port 推导 process exporter 端口
-        // 9254(node) → 9255(process)，9100(node) → 9256(process)
-        const nodePort = env.monitor_port || 9100;
-        const processPort = nodePort === 9254 ? 9255 : 9256;
+        // 按环境产品编码推导 exporter 端口（HCI 9100/9256、SCP 9254/9255、ACG 9100/9257）
+        const envPorts = exporterPortsOfEnv(env);
+        const nodePort = env.monitor_port || envPorts.node;
+        const processPort = envPorts.process;
 
         res.json({
             code: 0,
@@ -2639,7 +2688,7 @@ router.get('/api/monitor/process-overview', async (req, res) => {
         const PROMETHEUS_URL = datasource.url();
 
         const envs = await query(
-            `SELECT cluster_ip, monitor_nodes, node_ips, collect_ips FROM ${productScope.rows('env_info')} WHERE monitor_enabled = 1`
+            `SELECT cluster_ip, monitor_nodes, node_ips, collect_ips, platform_product_code FROM ${productScope.rows('env_info')} WHERE monitor_enabled = 1`
         );
 
         if (envs.length === 0) {
@@ -2713,7 +2762,7 @@ router.get('/api/monitor/process-overview', async (req, res) => {
                 // 辅助函数：处理单个指标结果
                 const processMetricResult = (result, metricName, valueExtractor) => {
                     const instance = result.metric?.instance || '';
-                    const nodeIp = instance.replace(':9256', '');
+                    const nodeIp = instance.replace(/:\d+$/, '');
                     if (!groupNodeSet.has(nodeIp)) return;
 
                     const groupname = result.metric?.groupname || 'unknown';
@@ -2826,7 +2875,7 @@ router.get('/api/monitor/node-overview', async (req, res) => {
         const PROMETHEUS_URL = datasource.url();
 
         const envs = await query(
-            `SELECT cluster_ip, monitor_nodes, node_ips, collect_ips FROM ${productScope.rows('env_info')} WHERE monitor_enabled = 1`
+            `SELECT cluster_ip, monitor_nodes, node_ips, collect_ips, platform_product_code FROM ${productScope.rows('env_info')} WHERE monitor_enabled = 1`
         );
 
         if (envs.length === 0) {
@@ -2935,7 +2984,7 @@ router.get('/api/monitor/storage-overview', async (req, res) => {
         const PROMETHEUS_URL = datasource.url();
 
         const envs = await query(
-            `SELECT cluster_ip, monitor_nodes, node_ips, collect_ips FROM ${productScope.rows('env_info')} WHERE monitor_enabled = 1`
+            `SELECT cluster_ip, monitor_nodes, node_ips, collect_ips, platform_product_code FROM ${productScope.rows('env_info')} WHERE monitor_enabled = 1`
         );
 
         if (envs.length === 0) {
@@ -3053,7 +3102,7 @@ router.get('/api/monitor/network-overview', async (req, res) => {
         const PROMETHEUS_URL = datasource.url();
 
         const envs = await query(
-            `SELECT cluster_ip, monitor_nodes, node_ips, collect_ips FROM ${productScope.rows('env_info')} WHERE monitor_enabled = 1`
+            `SELECT cluster_ip, monitor_nodes, node_ips, collect_ips, platform_product_code FROM ${productScope.rows('env_info')} WHERE monitor_enabled = 1`
         );
 
         if (envs.length === 0) {
@@ -3186,24 +3235,28 @@ router.get('/api/monitor/leak-list', async (req, res) => {
         )).then(pairs => Object.fromEntries(pairs));
 
         // 取当前 monitor_enabled 状态（env_info）；product 从 hardware_db 权威获取（与泄露提交版本链路同源）
-        const enabledRows = await query(`SELECT cluster_ip, monitor_enabled FROM ${productScope.rows('env_info')} WHERE cluster_ip IS NOT NULL AND cluster_ip != ''`);
+        const enabledRows = await query(`SELECT cluster_ip, monitor_enabled, platform_product_code FROM ${productScope.rows('env_info')} WHERE cluster_ip IS NOT NULL AND cluster_ip != ''`);
         const enabledMap = new Map();
+        const envProductMap = new Map();
         for (const r of enabledRows) {
             enabledMap.set(r.cluster_ip, r.monitor_enabled === 1 || r.monitor_enabled === '1');
+            const envProd = canonicalProduct(r.platform_product_code);
+            if (envProd) envProductMap.set(r.cluster_ip, envProd);
         }
         const envExistsMap = enabledMap; // 同一份数据也用于判断 env_info 是否还存在该集群
 
-        // product ← hardware_db.environment（getClusterAuthInfo 同源），覆盖泄露结果 + env_info 所有集群
+        // product ← hardware_db.environment（getClusterAuthInfo 同源），再以 env_info.platform_product_code 为准
         const productMap = new Map();
         try {
             const prodIps = allResults.map(r => r.cluster_ip)
                 .concat(enabledRows.map(r => r.cluster_ip))
                 .filter((ip, i, arr) => ip && arr.indexOf(ip) === i);
             const prodRows = await hardwareDb.getBatchClusterProduct(prodIps);
-            for (const [ip, prod] of prodRows) productMap.set(ip, (prod || 'hci').toLowerCase());
+            for (const [ip, prod] of prodRows) productMap.set(ip, canonicalProduct(prod) || (prod || 'hci').toLowerCase());
         } catch (e) {
             log.warn(`[泄露检测] 获取集群产品类型失败: ${e.message}`);
         }
+        for (const [ip, prod] of envProductMap) productMap.set(ip, prod);
 
         // 获取排除的进程列表 + 已知标注列表
         const excludedProcesses = await resourceLeakModule.getExcludedProcesses();
@@ -3518,41 +3571,101 @@ async function enableEnvMonitoring({ env, components = [], onStep = async () => 
     if (!clusterIp) throw new Error('缺少环境 IP');
     const product = canonicalProduct(env.product_code || env.platform_product_code) || 'hci';
     const ports = config.getExporterPorts(product);
-    const wanted = new Set(components.length ? components : ['node', 'process']);
+    let template = product === 'acg' ? null : loadLatestProcessTemplate(product);
+    const acgRow = product === 'acg' ? (await query(
+        `SELECT ssh_user, ssh_port, collect_password, node_ips, collect_ips, monitor_nodes, monitor_processes
+           FROM env_info WHERE cluster_ip = ?${productScope.writeClause()}`,
+        [clusterIp]
+    ))[0] || {} : {};
+    if (product === 'acg' && !template && String(acgRow.monitor_processes || '').trim()) {
+        template = { essential: String(acgRow.monitor_processes).split(',') };
+    }
+    const templateProcesses = [...new Set([...(template?.essential || []).map(p => String(p).trim()).filter(Boolean)])];
+    const plan = planEnable({ product, components, processNames: templateProcesses });
     // env_name 标签与「采集目标同步」保持一致，都用环境标识（缺失时才退化成 env_<IP>）。
     const envName = env.env_key || `env_${clusterIp.replace(/\./g, '_')}`;
     const ts = new Date().toISOString();
     const monitorNodes = { enabled: true, enabledAt: ts, nodes: {} };
+    for (const step of plan.steps) await onStep(step);
 
     if (product === 'acg') {
-        const nodeIps = (env.nodes || []).length ? env.nodes : [clusterIp];
-        await onStep(`ACG 采集器由设备自带，跳过安装（${nodeIps.length} 个节点）`);
-        for (const nodeIp of nodeIps) {
-            const nodeExporter = wanted.has('node') ? await probeExporterPort(nodeIp, ports.node) : 'skipped';
-            const processExporter = wanted.has('process') ? await probeExporterPort(nodeIp, ports.process) : 'skipped';
-            monitorNodes.nodes[nodeIp] = {
-                status: nodeExporter === 'ok' ? 'installed' : 'failed',
-                nodeExporter, processExporter, processes: {}, installedAt: ts,
-                error: nodeExporter === 'ok' ? null : '采集端口不可达',
-            };
-            await targets.writeNodeTarget(nodeIp, envName, ports.node);
-            if (processExporter !== 'skipped') {
-                const previous = await targets.readTarget(nodeIp, 'process');
-                await targets.writeProcessTarget(nodeIp, envName, previous.process_names || '', ports.process);
+        const acgNodeIps = nodesOf(
+            env.monitor_nodes || acgRow.monitor_nodes,
+            [env.node_ips, acgRow.node_ips, (Array.isArray(env.nodes) ? env.nodes.join(',') : '')].filter(Boolean).join(','),
+            [env.collect_ips, acgRow.collect_ips].filter(Boolean).join(',')
+        );
+        const nodeIps = acgNodeIps.length ? acgNodeIps : [clusterIp];
+        const acgSsh = String(env.collect_password || acgRow.collect_password || '').trim();
+        if (acgSsh) {
+            await onStep(`ACG：通过 SSH 安装采集器到 ${nodeIps.length} 个节点`);
+            for (const nodeIp of nodeIps) {
+                const result = await installNode({
+                    nodeIp,
+                    ssh_user: acgRow.ssh_user || 'root',
+                    ssh_port: acgRow.ssh_port || 22,
+                    password: acgSsh,
+                    productType: 'acg',
+                }, envName, plan.canInstallProcess ? templateProcesses : [], {
+                    monitor_port: ports.node,
+                    install_node: plan.wantNode,
+                    install_process: plan.canInstallProcess,
+                });
+                monitorNodes.nodes[nodeIp] = {
+                    status: result.nodeExporter === 'ok' || result.nodeExporter === 'skipped' ? 'installed' : 'failed',
+                    nodeExporter: result.nodeExporter,
+                    processExporter: result.processExporter,
+                    processError: result.processError,
+                    processes: result.processes,
+                    installedAt: ts,
+                    error: result.error,
+                };
+                await onStep(`${nodeIp}：主机采集器 ${result.nodeExporter === 'ok' ? '安装完成' : result.nodeExporter === 'skipped' ? '未选择' : '安装失败'}`);
             }
-            await onStep(`${nodeIp}：采集器 ${nodeExporter === 'ok' ? '正常' : '未就绪'}`);
+        } else {
+            await onStep(`ACG：环境未登记采集口令，只探测设备自带采集器（${nodeIps.length} 个节点）`);
+            for (const nodeIp of nodeIps) {
+                const nodeExporter = plan.wantNode ? await probeExporterPort(nodeIp, ports.node) : 'skipped';
+                const processExporter = plan.wantProcess ? await probeExporterPort(nodeIp, ports.process) : 'skipped';
+                monitorNodes.nodes[nodeIp] = {
+                    status: nodeExporter === 'ok' ? 'installed' : 'failed',
+                    nodeExporter, processExporter, processes: {}, installedAt: ts,
+                    error: nodeExporter === 'ok' ? null : '采集端口不可达',
+                };
+                await targets.writeNodeTarget(nodeIp, envName, ports.node);
+                if (processExporter !== 'skipped') {
+                    const previous = await targets.readTarget(nodeIp, 'process');
+                    await targets.writeProcessTarget(nodeIp, envName, previous.process_names || '', ports.process);
+                }
+                await onStep(`${nodeIp}：采集器 ${nodeExporter === 'ok' ? '正常' : '未就绪'}`);
+            }
         }
     } else {
         const envInfo = await getEnvNodes(clusterIp);
         if (!envInfo?.nodes?.length) throw new Error(`未找到环境节点信息: ${clusterIp}`);
         const authNodes = envInfo.nodes.filter(n => n.password);
         if (!authNodes.length) throw new Error('环境节点均未配置密码，请先在集群信息中配置');
-        if (wanted.has('process')) await onStep('未选择进程名，本次只安装主机采集器（进程采集可在采集器运维里配置后重试）');
-        if (wanted.has('k8s')) await onStep('当前没有 K8s 采集组件，已跳过');
+        const wantNode = plan.wantNode;
+        const canInstallProcess = plan.canInstallProcess;
         for (const node of authNodes) {
-            const result = await installNode(node, envName, [], { monitor_port: ports.node });
+            let nodeProcessList = [];
+            if (canInstallProcess) {
+                const procResult = await installer.listRunningProcesses(
+                    node.nodeIp, node.ssh_user, node.password, node.ssh_port, [], product, node.hostCommand
+                );
+                if (procResult.success && procResult.processes.length > 0) {
+                    const runningSet = new Set(procResult.processes.map(p => p.name.toLowerCase()));
+                    nodeProcessList = templateProcesses.filter(p => runningSet.has(p.toLowerCase()) || runningSet.has(p.split('/').pop().toLowerCase()));
+                }
+                // 模板进程当前未运行时仍按模板安装采集器，待进程启动后即可采到数据
+                if (!nodeProcessList.length) nodeProcessList = templateProcesses;
+            }
+            const result = await installNode(node, envName, nodeProcessList, {
+                monitor_port: ports.node,
+                install_node: wantNode,
+                install_process: canInstallProcess,
+            });
             monitorNodes.nodes[node.nodeIp] = {
-                status: result.nodeExporter === 'ok' ? 'installed' : 'failed',
+                status: result.nodeExporter === 'ok' || result.nodeExporter === 'skipped' ? 'installed' : 'failed',
                 nodeExporter: result.nodeExporter,
                 processExporter: result.processExporter,
                 processError: result.processError,
@@ -3560,7 +3673,7 @@ async function enableEnvMonitoring({ env, components = [], onStep = async () => 
                 installedAt: ts,
                 error: result.error,
             };
-            await onStep(`${node.nodeIp}：主机采集器 ${result.nodeExporter === 'ok' ? '安装完成' : '安装失败'}`);
+            await onStep(`${node.nodeIp}：主机采集器 ${result.nodeExporter === 'ok' ? '安装完成' : result.nodeExporter === 'skipped' ? '未选择' : '安装失败'}`);
         }
     }
 
@@ -3622,6 +3735,7 @@ async function disableEnvMonitoring({ env, onStep = async () => {} }) {
 module.exports = {
     init, checkNode, getEnvNodes, setEnvHealthModule, doRestartExporter,
     enableEnvMonitoring, disableEnvMonitoring,
+    extractGroups, exporterPortsOfEnv, queryDataAnomalies,
 };
 
 /**

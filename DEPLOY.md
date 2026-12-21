@@ -66,6 +66,21 @@ mkdir -p /var/log/dfx-ops-console
 mkdir -p /var/log/dfx-ops-console/inspections
 ```
 
+### 3.5 部署监控与采集组件
+
+部署阶段执行（幂等，目标机需已安装 Prometheus；Grafana 可选）：
+
+```bash
+bash scripts/deploy_monitor_stack.sh
+```
+
+脚本会在 `/usr/local/bin` 安装仓库自带的 `node_exporter`、`process_exporter`，并注册/启动
+`node-exporter`（9100）、`process-exporter`（9256）systemd 服务；同时生成
+`/usr/local/prometheus/prometheus.yml`（与生产一致的主机/进程采集任务）并启动
+`prometheus`（9090）与已安装的 Grafana。已有 Prometheus 配置默认保留，需要覆盖时设置
+`OPS_MONITOR_OVERWRITE_CONFIG=1`。在监控中心「接入监控」登记环境后，平台会通过 SSH 将
+采集器安装到目标主机（HCI/SCP 使用硬件平台节点口令，ACG 使用环境登记的采集口令）。
+
 ---
 
 ## 4. 配置文件

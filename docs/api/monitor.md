@@ -20,6 +20,9 @@ POST /api/monitor/enable
 }
 ```
 
+- 环境接入（`POST /api/platform-monitor/onboard`，请求体 `{ env_id, components, collect_password? }`）支持 `components`：`node` 主机 / `process` 进程 / `k8s` K8s 集群；未传时默认 `node`+`process`。`k8s` 会在集群节点部署主机与进程采集器采集节点指标；HCI/SCP/ACG 均通过 SSH 安装采集器到目的主机，ACG 未登记采集口令时只探测设备自带采集端口。
+- 采集器端口统一由 `config/products.yaml` 的 `exporter_ports` 按产品决定（HCI `9100/9256`、SCP/SKE `9254/9255`、ACG `9100/9257`），不再由 `env_info.monitor_port` 推导。
+
 **响应**：
 ```json
 {
@@ -938,9 +941,17 @@ Content-Type: application/json
 ### 15.4 采集器端口唯一来源
 
 `config/products.yaml` 的 `exporter_ports`：HCI `9100/9256`、SCP `9254/9255`、ACG `9100/9257`。
-看板与资源泄露检测都按产品取这两个端口，不再用 `env_info.monitor_port` 推导
-（该列存在历史脏值，部分 SCP 环境误写 9100）。
+看板、存储/网卡诊断、资源泄露检测与节点进程数统计都按产品/节点归属取这两个端口，
+不再用 `env_info.monitor_port` 推导（该列存在历史脏值，部分 SCP 环境误写 9100）。
+
+### 15.5 内置监控栈部署
+
+部署阶段执行 `bash scripts/deploy_monitor_stack.sh`（幂等）：安装/启动本机
+node_exporter（9100）、process_exporter（9256）、Prometheus（9090，生成与生产一致的
+`prometheus.yml` 与 `targets` 目录）以及已安装的 Grafana；已有 Prometheus 配置默认保留，
+设置 `OPS_MONITOR_OVERWRITE_CONFIG=1` 才覆盖。环境接入时由平台通过 SSH 将采集器部署到
+目的主机（HCI/SCP 使用硬件平台节点 SSH，ACG 使用环境登记的采集口令）。
 
 ---
 
-更新时间：2026-11-27
+更新时间：2026-12-21

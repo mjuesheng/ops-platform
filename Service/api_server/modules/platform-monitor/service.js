@@ -141,7 +141,11 @@ function createService({ store, connections, environments, enable, disable, save
                     await store.save(id, 'succeeded', steps);
                     return;
                 }
-                const result = await enable({ env, components, onStep: step });
+                const result = await enable({
+                    env: replacement ? { ...env, collect_password: replacement } : env,
+                    components,
+                    onStep: step,
+                });
                 if (replacement) await saveCredential(env, product, replacement);
                 steps.push(`已登记 ${result.installed}/${result.total} 个节点的采集目标`);
                 if (result.failed) steps.push(`有 ${result.failed} 个节点未就绪，可稍后重试接入`);

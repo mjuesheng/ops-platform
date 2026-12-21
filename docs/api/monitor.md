@@ -1034,6 +1034,60 @@ Content-Type: application/json
   清除调用 `POST /api/platform-monitor/unlink`（`{ env_id }`，移除本平台采集目标并清空本地
   监控状态，设备上的采集器保留）。两者均为异步作业，需写权限（`can_write`）。
 
+### 15.8 告警中心：实时告警确认与历史告警
+
+监控中心 → 告警中心分为三个维度：实时告警（可确认）、历史告警、告警配置。
+
+```
+GET /api/platform-monitor/alerts
+```
+
+需平台会话（任意角色）。`/alerts` 原字段外新增：
+
+| 字段 | 说明 |
+| --- | --- |
+| `key` | 告警身份（Prometheus 标签去 `__*` 与 `alertstate` 后排序哈希 sha1），用于确认 |
+| `acked` | 当前告警是否已确认 |
+| `acked_by` | 确认人（未确认为空串） |
+| `acked_at` | 确认时间（未确认为空串） |
+
+```
+POST /api/platform-monitor/alerts/ack
+Content-Type: application/json
+
+{ "key": "告警身份" }
+```
+
+- 需操作员/管理员（只读角色返回 `403`）；`key` 为空或超长返回 `400 告警标识无效`；
+  `key` 不在当前产品的实时告警中返回 `404 告警已恢复，无法确认`；未配置存储返回
+  `503 告警确认能力未就绪`。
+- 成功返回 `{ key, acked: true, acked_by, acked_at }`；确认记录写入
+  `platform_monitor_alert_ack`（迁移 `20261221_230000_platform_monitor_alert_ack.sql`，
+  按 `(product_code, alert_key, active_at)` 唯一）。
+- 只对仍存在的实时告警生效；告警恢复后确认记录保留，供历史告警匹配。
+
+```
+GET /api/platform-monitor/alerts/history?start=1700000000&end=1700604800
+```
+
+- 需平台会话（任意角色）。`start`/`end` 为秒级时间戳，缺省为近 7 天，最大 30 天，
+  步长不超过 5 分钟；参数非法返回 `400`。
+- 读取本机 Prometheus `ALERTS{alertstate="firing"}` 的区间，按采样点聚合为「一次触发」：
+  相邻采样间隔超过 1.5 步长视为新的一次；窗口末尾仍在触发记为 `firing`，否则 `resolved`。
+- 返回数组，每项：
+
+| 字段 | 说明 |
+| --- | --- |
+| `key` | 告警身份，与实时告警一致 |
+| `name` / `target` / `severity` | 告警名称 / 范围（cluster 或 instance）/ 级别 |
+| `state` | `firing` 告警中 / `resolved` 已恢复 |
+| `active_at` / `resolved_at` | 触发时间 / 恢复时间（仍在触发为空串） |
+| `duration_seconds` | 持续秒数 |
+| `acked` / `acked_by` / `acked_at` | 该次触发对应的确认状态（确认时间落在触发区间内，或仍在触发且已确认） |
+
+- 页面：实时告警表格「操作」列对未确认告警提供「确认」按钮；历史告警支持
+  「近 24 小时 / 近 7 天 / 近 30 天」时间范围切换，展示告警中/已恢复、持续时长与确认状态。
+
 ---
 
 更新时间：2026-12-21

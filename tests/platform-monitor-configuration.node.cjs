@@ -24,6 +24,7 @@ test('管理员可持久配置两项监控地址，测试连接只探本平台�
                     monitor_nodes: null, node_ips: null, monitor_enabled: 0, configured: 0 }]];
             }
             if (sql.includes('platform_monitor_attempt')) return [[]];
+            if (sql.includes('platform_monitor_alert_ack')) return [[]];
             throw new Error('Unexpected query: ' + sql);
         },
     };

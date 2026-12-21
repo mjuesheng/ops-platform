@@ -24,6 +24,8 @@ import {
 } from './knowledgeLibrary';
 import { acgUpgradeApi, upgradeApi, uploadUpgradePackage } from './upgrades';
 import {
+  ackMonitorAlert,
+  getMonitorAlertHistory,
   getMonitorAlerts,
   getMonitorHostDashboard,
   getMonitorInventory,
@@ -314,6 +316,8 @@ describe('monitoring 域', () => {
     installFetch((url) => {
       if (url === '/api/platform-monitor') return { body: { items: [], attempts: [] } };
       if (url === '/api/platform-monitor/alerts') return { body: [] };
+      if (url.startsWith('/api/platform-monitor/alerts/history')) return { body: [] };
+      if (url === '/api/platform-monitor/alerts/ack') return { body: { key: 'alert-key', acked: true } };
       if (url.includes('/host-dashboard/')) return { body: { panels: [] } };
       return { body: { attempt_id: 'a1' } };
     });
@@ -325,6 +329,8 @@ describe('monitoring 域', () => {
     await getMonitorInventory('hci', signal);
     await getMonitorOnboardingOverview('hci');
     await expect(submitMonitorOnboarding('hci', 'onboard', { env_id: 3 })).resolves.toEqual({ attempt_id: 'a1' });
+    await expect(getMonitorAlertHistory(1700000000, 1700086400, signal)).resolves.toEqual([]);
+    await expect(ackMonitorAlert('alert-key')).resolves.toEqual({ key: 'alert-key', acked: true });
 
     expect(calls.map((c) => c.url)).toEqual([
       '/api/platform-monitor',
@@ -333,6 +339,8 @@ describe('monitoring 域', () => {
       '/api/platform-monitor',
       '/api/platform-monitor',
       '/api/platform-monitor/onboard',
+      '/api/platform-monitor/alerts/history?start=1700000000&end=1700086400',
+      '/api/platform-monitor/alerts/ack',
     ]);
     expect(calls[3].init?.headers).toEqual({ 'x-platform-product': 'hci' });
     expect(calls[4].init?.method).toBe('GET');
@@ -342,6 +350,9 @@ describe('monitoring 域', () => {
     });
     expect(calls[5].init?.method).toBe('POST');
     expect(calls[5].init?.body).toBe('{"env_id":3}');
+    expect(calls[7].init?.method).toBe('POST');
+    expect(calls[7].init?.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(calls[7].init?.body).toBe('{"key":"alert-key"}');
   });
 
   it('错误文案取 error 字段，缺失时按接口兜底', async () => {
@@ -354,6 +365,10 @@ describe('monitoring 域', () => {
       message: '读取接入清单失败',
     });
     await expect(getMonitorOnboardingOverview('hci')).rejects.toMatchObject({ message: '监控平台请求失败' });
+    await expect(
+      getMonitorAlertHistory(1700000000, 1700086400, new AbortController().signal),
+    ).rejects.toMatchObject({ message: '监控查询失败' });
+    await expect(ackMonitorAlert('alert-key')).rejects.toMatchObject({ message: '告警确认失败' });
   });
 });
 

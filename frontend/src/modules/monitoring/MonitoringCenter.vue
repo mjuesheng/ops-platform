@@ -28,11 +28,15 @@ import Panel from '../../components/Panel.vue';
 import RangeChart from '../../components/RangeChart.vue';
 import AlertRulesPanel from './AlertRulesPanel.vue';
 import {
+  ackMonitorAlert,
+  getMonitorAlertHistory,
   getMonitorAlerts,
   getMonitorHostDashboard,
   getMonitorOverview,
 } from '../../api/monitoring';
-import type { HostDashboard, MonitorAlert, Overview } from './types';
+import type { AlertHistoryItem, HostDashboard, MonitorAlert, Overview } from './types';
+
+type AlertDimension = 'live' | 'history' | 'config';
 
 const props = defineProps<{ mode: 'dashboard' | 'alerts' }>();
 const product = window.PlatformProduct.current();
@@ -41,6 +45,10 @@ const selected = ref<number | null>(null);
 const board = ref<HostDashboard>();
 const alerts = ref<MonitorAlert[]>();
 const alertState = ref('');
+const alertDimension = ref<AlertDimension>('live');
+const historyRange = ref<'24h' | '7d' | '30d'>('7d');
+const history = ref<AlertHistoryItem[]>();
+const acking = ref('');
 const loading = ref(false);
 const error = ref('');
 const options = computed(() =>
@@ -161,9 +169,139 @@ const alertColumns: DataTableColumn<MonitorAlert>[] = [
     render: (row) => (row.active_at ? time(row.active_at) : '—'),
   },
   { title: '说明', key: 'summary', ellipsis: { tooltip: true } },
+  {
+    title: '操作',
+    key: 'actions',
+    width: 96,
+    align: 'center',
+    render: (row) =>
+      row.acked
+        ? h(
+            NTag,
+            {
+              size: 'small',
+              type: 'success',
+              class: 'alert-ack-tag',
+            },
+            { default: () => '已确认' },
+          )
+        : h(
+            NButton,
+            {
+              size: 'tiny',
+              class: 'alert-ack-btn',
+              loading: acking.value === row.key,
+              disabled: !row.key,
+              onClick: () => void acknowledge(row),
+            },
+            { default: () => '确认' },
+          ),
+  },
+];
+const HISTORY_RANGES = [
+  { label: '近 24 小时', value: '24h' },
+  { label: '近 7 天', value: '7d' },
+  { label: '近 30 天', value: '30d' },
+];
+const HISTORY_HOURS: Record<string, number> = { '24h': 24, '7d': 24 * 7, '30d': 24 * 30 };
+function historyStateText(state: string): string {
+  if (state === 'firing') return '告警中';
+  if (state === 'resolved') return '已恢复';
+  return state;
+}
+function durationText(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+  if (seconds < 60) return `${Math.round(seconds)} 秒`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 24) return rest ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`;
+  const days = Math.floor(hours / 24);
+  const restHours = hours % 24;
+  return restHours ? `${days} 天 ${restHours} 小时` : `${days} 天`;
+}
+const historyColumns: DataTableColumn<AlertHistoryItem>[] = [
+  { title: '告警', key: 'name', width: 200, ellipsis: { tooltip: true } },
+  { title: '范围', key: 'target', width: 180, ellipsis: { tooltip: true } },
+  {
+    title: '等级',
+    key: 'severity',
+    width: 96,
+    align: 'center',
+    render: (row) =>
+      row.severity
+        ? h(
+            NTag,
+            {
+              size: 'small',
+              class: 'alert-severity-tag',
+              type: alertSeverityType(row.severity),
+            },
+            { default: () => alertSeverityText(row.severity) },
+          )
+        : '—',
+  },
+  {
+    title: '状态',
+    key: 'state',
+    width: 96,
+    align: 'center',
+    render: (row) =>
+      h(
+        NTag,
+        {
+          size: 'small',
+          class: 'alert-history-state-tag',
+          type: row.state === 'firing' ? 'error' : 'success',
+        },
+        { default: () => historyStateText(row.state) },
+      ),
+  },
+  {
+    title: '开始时间',
+    key: 'active_at',
+    width: 180,
+    render: (row) => (row.active_at ? time(row.active_at) : '—'),
+  },
+  {
+    title: '恢复时间',
+    key: 'resolved_at',
+    width: 180,
+    render: (row) => (row.resolved_at ? time(row.resolved_at) : '—'),
+  },
+  {
+    title: '持续时长',
+    key: 'duration_seconds',
+    width: 120,
+    align: 'center',
+    render: (row) => durationText(row.duration_seconds),
+  },
+  {
+    title: '确认',
+    key: 'acked',
+    width: 96,
+    align: 'center',
+    render: (row) =>
+      h(
+        NTag,
+        {
+          size: 'small',
+          class: 'alert-history-ack-tag',
+          type: row.acked ? 'success' : 'default',
+        },
+        { default: () => (row.acked ? '已确认' : '未确认') },
+      ),
+  },
 ];
 let controller: AbortController | undefined;
 
+async function loadHistory(signal: AbortSignal) {
+  const end = Math.floor(Date.now() / 1000);
+  const start = end - (HISTORY_HOURS[historyRange.value] || 24 * 7) * 3600;
+  const result = await getMonitorAlertHistory(start, end, signal);
+  if (!signal.aborted) history.value = result;
+}
 async function refresh(loadInventory = false) {
   if (!product) return;
   controller?.abort();
@@ -172,6 +310,10 @@ async function refresh(loadInventory = false) {
   error.value = '';
   try {
     if (props.mode === 'alerts') {
+      if (alertDimension.value === 'history') {
+        await loadHistory(request.signal);
+        return;
+      }
       const result = await getMonitorAlerts(request.signal);
       if (!request.signal.aborted) alerts.value = result;
       return;
@@ -206,10 +348,38 @@ async function refresh(loadInventory = false) {
     );
     if (!request.signal.aborted) board.value = result;
   } catch (err) {
-    if (!request.signal.aborted)
+    if (!request.signal.aborted) {
+      if (props.mode === 'alerts' && alertDimension.value === 'history') history.value = undefined;
       error.value = err instanceof Error ? err.message : '监控查询失败';
+    }
   } finally {
     if (!request.signal.aborted) loading.value = false;
+  }
+}
+function switchDimension(next: AlertDimension) {
+  if (alertDimension.value === next || !product) {
+    alertDimension.value = next;
+    return;
+  }
+  alertDimension.value = next;
+  error.value = '';
+  if (next === 'history' || alerts.value === undefined) void refresh();
+}
+async function acknowledge(row: MonitorAlert) {
+  if (!row.key || acking.value) return;
+  acking.value = row.key;
+  try {
+    const result = await ackMonitorAlert(row.key);
+    alerts.value = (alerts.value || []).map((item) =>
+      item.key === row.key
+        ? { ...item, acked: true, acked_by: result.acked_by, acked_at: result.acked_at }
+        : item,
+    );
+    window.showToast?.('告警已确认', 'success');
+  } catch (err) {
+    window.showToast?.(err instanceof Error ? err.message : '告警确认失败', 'error');
+  } finally {
+    acking.value = '';
   }
 }
 function selectEnvironment(id: number | null) {
@@ -231,12 +401,20 @@ watch(range, () => {
   board.value = undefined;
   void refresh();
 });
+watch(historyRange, () => {
+  if (props.mode === 'alerts' && alertDimension.value === 'history') {
+    history.value = undefined;
+    void refresh();
+  }
+});
 watch(
   () => props.mode,
   () => {
     error.value = '';
     board.value = undefined;
     alerts.value = undefined;
+    history.value = undefined;
+    alertDimension.value = 'live';
     void refresh(true);
   },
 );
@@ -283,7 +461,7 @@ onBeforeUnmount(() => {
           :actions="['confirm']"
         />
         <NSelect
-          v-else
+          v-else-if="alertDimension === 'live'"
           v-model:value="alertState"
           :options="[
             { label: '全部告警状态', value: '' },
@@ -404,50 +582,136 @@ onBeforeUnmount(() => {
       </template>
     </template>
     <template v-else>
-      <div class="monitor-alert-stats">
-        <div class="monitor-stat-card monitor-stat-card--danger">
-          <span class="monitor-stat-label">告警中</span>
-          <span class="monitor-stat-value">{{ firingCount }}</span>
+      <nav class="alert-dimensions" role="tablist" aria-label="告警维度">
+        <button
+          type="button"
+          role="tab"
+          class="alert-dim-tab"
+          :class="{ 'alert-dim-tab--active': alertDimension === 'live' }"
+          :aria-selected="alertDimension === 'live'"
+          @click="switchDimension('live')"
+        >
+          实时告警
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="alert-dim-tab"
+          :class="{ 'alert-dim-tab--active': alertDimension === 'history' }"
+          :aria-selected="alertDimension === 'history'"
+          @click="switchDimension('history')"
+        >
+          历史告警
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="alert-dim-tab"
+          :class="{ 'alert-dim-tab--active': alertDimension === 'config' }"
+          :aria-selected="alertDimension === 'config'"
+          @click="switchDimension('config')"
+        >
+          告警配置
+        </button>
+      </nav>
+      <div
+        v-show="alertDimension === 'live'"
+        class="alert-dimension"
+        data-alert-dimension="live"
+      >
+        <div class="monitor-alert-stats">
+          <div class="monitor-stat-card monitor-stat-card--danger">
+            <span class="monitor-stat-label">告警中</span>
+            <span class="monitor-stat-value">{{ firingCount }}</span>
+          </div>
+          <div class="monitor-stat-card monitor-stat-card--warn">
+            <span class="monitor-stat-label">待触发</span>
+            <span class="monitor-stat-value">{{ pendingCount }}</span>
+          </div>
+          <div class="monitor-stat-card">
+            <span class="monitor-stat-label">已启用告警规则</span>
+            <span class="monitor-stat-value">
+              {{ ruleStats.enabled
+              }}<span class="monitor-stat-total"> / {{ ruleStats.total }}</span>
+            </span>
+          </div>
         </div>
-        <div class="monitor-stat-card monitor-stat-card--warn">
-          <span class="monitor-stat-label">待触发</span>
-          <span class="monitor-stat-value">{{ pendingCount }}</span>
-        </div>
-        <div class="monitor-stat-card">
-          <span class="monitor-stat-label">已启用告警规则</span>
-          <span class="monitor-stat-value">
-            {{ ruleStats.enabled
-            }}<span class="monitor-stat-total"> / {{ ruleStats.total }}</span>
+        <div v-if="error" class="monitor-error" role="alert">
+          {{ error }}
+          <span class="monitor-error-actions">
+            <NButton size="small" @click="refresh(true)">重试</NButton>
           </span>
         </div>
-      </div>
-      <div v-if="error" class="monitor-error" role="alert">
-        {{ error }}
-        <span class="monitor-error-actions">
-          <NButton size="small" @click="refresh(true)">重试</NButton>
-        </span>
-      </div>
-      <NSpin
-        v-else-if="!alerts"
-        size="small"
-        class="monitor-center-loading"
-      />
-      <div v-if="alerts" class="monitor-alert-card">
-        <div class="monitor-card-head">
-          <h2>当前告警</h2>
-          <span class="monitor-muted">共 {{ visibleAlerts.length }} 条</span>
-        </div>
-        <NDataTable
-          v-if="visibleAlerts.length"
+        <NSpin
+          v-else-if="!alerts"
           size="small"
-          :bordered="false"
-          :single-line="false"
-          :columns="alertColumns"
-          :data="visibleAlerts"
+          class="monitor-center-loading"
         />
-        <NEmpty v-else description="当前筛选下没有告警" />
+        <div v-if="alerts" class="monitor-alert-card">
+          <div class="monitor-card-head">
+            <h2>当前告警</h2>
+            <span class="monitor-muted">共 {{ visibleAlerts.length }} 条</span>
+          </div>
+          <NDataTable
+            v-if="visibleAlerts.length"
+            size="small"
+            :bordered="false"
+            :single-line="false"
+            :columns="alertColumns"
+            :data="visibleAlerts"
+          />
+          <NEmpty v-else description="当前筛选下没有告警" />
+        </div>
       </div>
-      <AlertRulesPanel @loaded="onRulesLoaded" @saved="onRulesSaved" />
+      <div
+        v-show="alertDimension === 'history'"
+        class="alert-dimension"
+        data-alert-dimension="history"
+      >
+        <div class="monitor-history-card">
+          <div class="monitor-card-head">
+            <h2>历史告警</h2>
+            <span class="monitor-history-controls">
+              <NSelect
+                v-model:value="historyRange"
+                size="small"
+                :options="HISTORY_RANGES"
+                aria-label="历史告警时间范围"
+              />
+              <span class="monitor-muted">共 {{ history?.length || 0 }} 条</span>
+            </span>
+          </div>
+          <div v-if="error" class="monitor-error" role="alert">
+            {{ error }}
+            <span class="monitor-error-actions">
+              <NButton size="small" @click="refresh()">重试</NButton>
+            </span>
+          </div>
+          <NSpin
+            v-else-if="!history"
+            size="small"
+            class="monitor-center-loading"
+          />
+          <template v-else>
+            <NDataTable
+              v-if="history.length"
+              size="small"
+              :bordered="false"
+              :single-line="false"
+              :columns="historyColumns"
+              :data="history"
+            />
+            <NEmpty v-else description="所选时间范围内没有历史告警" />
+          </template>
+        </div>
+      </div>
+      <div
+        v-show="alertDimension === 'config'"
+        class="alert-dimension"
+        data-alert-dimension="config"
+      >
+        <AlertRulesPanel @loaded="onRulesLoaded" @saved="onRulesSaved" />
+      </div>
     </template>
   </section>
 </template>
@@ -571,7 +835,8 @@ onBeforeUnmount(() => {
   color: var(--muted);
   font-size: var(--console-action-compact-size);
 }
-.monitor-alert-card {
+.monitor-alert-card,
+.monitor-history-card {
   margin-bottom: 14px;
   padding: 14px 16px;
   border: 1px solid var(--border);
@@ -591,8 +856,49 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: var(--console-action-size);
 }
-.monitor-alert-card :deep(table) {
+.monitor-alert-card :deep(table),
+.monitor-history-card :deep(table) {
   min-width: 760px;
+}
+.alert-dimensions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.alert-dim-tab {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--console-action-compact-size);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.alert-dim-tab:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.alert-dim-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.alert-dim-tab--active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--active);
+}
+.monitor-history-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.monitor-history-controls :deep(.n-select) {
+  width: 140px;
 }
 .monitor-center-toolbar :deep(.n-button) {
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;

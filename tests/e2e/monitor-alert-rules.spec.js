@@ -25,9 +25,15 @@ const rules = [
     },
 ];
 const alerts = [
-    { name: '主机 CPU 使用率过高', target: '192.0.2.10', severity: 'critical', state: 'firing', summary: '当前 95%', active_at: '2026-12-21T08:00:00Z' },
-    { name: '主机内存使用率过高', target: '192.0.2.11', severity: 'warning', state: 'pending', summary: '当前 92%', active_at: '' },
+    { key: 'alert-cpu', name: '主机 CPU 使用率过高', target: '192.0.2.10', severity: 'critical', state: 'firing', summary: '当前 95%', active_at: '2026-12-21T08:00:00Z', acked: false },
+    { key: 'alert-mem', name: '主机内存使用率过高', target: '192.0.2.11', severity: 'warning', state: 'pending', summary: '当前 92%', active_at: '', acked: false },
 ];
+const history = [
+    { key: 'alert-cpu', name: '主机 CPU 使用率过高', target: '192.0.2.10', severity: 'critical', state: 'resolved', active_at: '2026-12-20T08:00:00Z', resolved_at: '2026-12-20T09:30:00Z', duration_seconds: 5400, acked: true, acked_by: 'qa' },
+    { key: 'alert-mem', name: '主机内存使用率过高', target: '192.0.2.11', severity: 'warning', state: 'firing', active_at: '2026-12-21T06:00:00Z', resolved_at: '', duration_seconds: 120, acked: false },
+];
+const ackBodies = [];
+const historyQueries = [];
 
 function rulesView() {
     return {
@@ -51,6 +57,17 @@ test.beforeAll(async () => {
     ] }));
     app.get('/api/platform-monitor', (_req, res) => res.json({ items: [], attempts: [], can_write: true }));
     app.get('/api/platform-monitor/alerts', (_req, res) => res.json(alerts));
+    app.get('/api/platform-monitor/alerts/history', (req, res) => {
+        historyQueries.push(req.query);
+        res.json(history);
+    });
+    app.post('/api/platform-monitor/alerts/ack', (req, res) => {
+        ackBodies.push(req.body);
+        const target = alerts.find((item) => item.key === req.body.key);
+        if (!target) return res.status(404).json({ success: false, error: '告警已恢复，无法确认' });
+        target.acked = true;
+        res.json({ key: target.key, acked: true, acked_by: 'qa', acked_at: '2026-12-21T22:00:00Z' });
+    });
     app.get('/api/platform-monitor/alert-rules', (_req, res) => res.json(rulesView()));
     app.put('/api/platform-monitor/alert-rules', (req, res) => {
         putBodies.push(req.body);
@@ -92,6 +109,11 @@ test('告警中心排版、告警状态与规则页面配置（暗色与浅色�
     await expect(stats).toContainText('已启用告警规则');
     await expect(stats).toContainText('3 / 3');
 
+    // 三个维度：实时告警（默认）、历史告警、告警配置
+    await expect(monitor.getByRole('tab', { name: '实时告警' })).toHaveAttribute('aria-selected', 'true');
+    await expect(monitor.getByRole('tab', { name: '历史告警' })).toHaveAttribute('aria-selected', 'false');
+    await expect(monitor.getByRole('tab', { name: '告警配置' })).toHaveAttribute('aria-selected', 'false');
+
     // 当前告警状态与级别标签
     const alertCard = monitor.locator('.monitor-alert-card');
     await expect(alertCard).toContainText('当前告警');
@@ -109,7 +131,53 @@ test('告警中心排版、告警状态与规则页面配置（暗色与浅色�
     const pendingStateColor = await pendingRow.locator('.alert-state-tag').evaluate((el) => getComputedStyle(el).color);
     expect(firingStateColor).not.toBe(pendingStateColor);
 
+    // 实时告警可确认：点击后按钮变为已确认，并提示
+    await firingRow.getByRole('button', { name: '确认' }).click();
+    await expect(firingRow.locator('.alert-ack-tag')).toHaveText('已确认');
+    await expect(firingRow.getByRole('button', { name: '确认' })).toHaveCount(0);
+    await expect(page.locator('.toast')).toContainText('告警已确认');
+    expect(ackBodies).toEqual([{ key: 'alert-cpu' }]);
+
+    for (const theme of ['dark', 'light']) {
+        if (theme === 'light') {
+            await page.getByRole('button', { name: '切换浅色主题', exact: true }).click();
+            await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+        }
+        await page.screenshot({ path: path.join(shotDir, `live-${theme}.png`), fullPage: false });
+    }
+
+    // 历史告警：按时间范围展示触发记录与确认状态
+    await monitor.getByRole('tab', { name: '历史告警' }).click();
+    const historyCard = monitor.locator('.monitor-history-card');
+    await expect(historyCard).toBeVisible();
+    await expect(historyCard).toContainText('历史告警');
+    await expect(historyCard).toContainText('共 2 条');
+    const resolvedRow = historyCard.getByRole('row').filter({ hasText: '主机 CPU 使用率过高' });
+    await expect(resolvedRow.locator('.alert-history-state-tag')).toHaveText('已恢复');
+    await expect(resolvedRow).toContainText('1 小时 30 分钟');
+    await expect(resolvedRow.locator('.alert-history-ack-tag')).toHaveText('已确认');
+    const activeRow = historyCard.getByRole('row').filter({ hasText: '主机内存使用率过高' });
+    await expect(activeRow.locator('.alert-history-state-tag')).toHaveText('告警中');
+    await expect(activeRow).toContainText('2 分钟');
+    await expect(activeRow.locator('.alert-history-ack-tag')).toHaveText('未确认');
+    expect(Number(historyQueries[0].end) - Number(historyQueries[0].start)).toBe(7 * 86400);
+
+    const beforeRange = historyQueries.length;
+    await historyCard.locator('.monitor-history-controls .n-base-selection').click();
+    const rangeMenu = page.locator('.n-base-select-menu');
+    await expect(rangeMenu).toBeVisible();
+    await rangeMenu.locator('.n-base-select-option').filter({ hasText: '近 24 小时' }).click();
+    await expect.poll(() => historyQueries.length).toBe(beforeRange + 1);
+    // 切到浅色后截图历史维度
+    await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.screenshot({ path: path.join(shotDir, 'history-dark.png'), fullPage: false });
+    await page.getByRole('button', { name: '切换浅色主题', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.screenshot({ path: path.join(shotDir, 'history-light.png'), fullPage: false });
+
     // 告警规则面板
+    await monitor.getByRole('tab', { name: '告警配置' }).click();
     const panel = monitor.getByRole('region', { name: '告警规则配置' });
     await expect(panel).toBeVisible();
     await expect(panel).toContainText('已启用 3 / 共 3 条');
@@ -117,14 +185,6 @@ test('告警中心排版、告警状态与规则页面配置（暗色与浅色�
     await expect(cpuRow).toBeVisible();
     const saveButton = panel.getByRole('button', { name: '保存配置' });
     await expect(saveButton).toBeDisabled();
-
-    for (const theme of ['dark', 'light']) {
-        if (theme === 'light') {
-            await page.getByRole('button', { name: '切换浅色主题', exact: true }).click();
-            await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-        }
-        await page.screenshot({ path: path.join(shotDir, `${theme}.png`), fullPage: false });
-    }
 
     // 按钮状态反馈：刷新按钮有过渡且悬停背景变化
     const refreshButton = panel.getByRole('button', { name: '刷新' });

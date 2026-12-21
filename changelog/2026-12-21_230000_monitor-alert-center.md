@@ -1,0 +1,34 @@
+# 2026-12-21 23:00:00 告警中心拆分为实时告警 / 历史告警 / 告警配置三维度
+
+- 时间：2026-12-21 23:00:00
+- 范围：
+  - `Service/api_server/modules/platform-monitor/alert-acks.js`（新增）
+  - `Service/api_server/modules/platform-monitor/index.js`
+  - `Service/api_server/modules/platform-monitor/metrics.js`
+  - `Service/api_server/modules/platform-monitor/service.js`
+  - `database/migrations/20261221_230000_platform_monitor_alert_ack.sql`（新增）
+  - `frontend/src/modules/monitoring/MonitoringCenter.vue`
+  - `frontend/src/modules/monitoring/MonitoringCenter.test.ts`
+  - `frontend/src/modules/monitoring/types.ts`
+  - `frontend/src/api/monitoring.ts`
+  - `frontend/src/api/domains.test.ts`
+  - `tests/platform-monitor.node.cjs`
+  - `tests/platform-monitor-configuration.node.cjs`
+  - `tests/platform-monitor-alert-history.node.cjs`（新增）
+  - `tests/e2e/monitor-alert-rules.spec.js`
+  - `tests/e2e/platform-product-shell.spec.js`
+  - `docs/api/monitor.md`
+  - `Web_UI/console-assets/console.js`、`console.css`、`Web_UI/console-assets.manifest.json`、`Web_UI/app.html`
+- 备份路径：`/root/backups/monitor-alert-center-20261221_222500/`（含 MANIFEST.sha256，覆盖改动前 17 个文件；新增文件改动前不存在；`Web_UI/base-path.js` 未改动）
+- 生产变更：无（生产 `/root/workspace/ops-platform` 只读未动）；测试环境需执行新增迁移（服务重启自动执行）
+- 改动：
+  - 告警中心页面拆成三个维度（页内 tab）：实时告警（可确认）、历史告警、告警配置（沿用原告警规则面板）；「全部告警状态」筛选仅在实时告警维度显示。
+  - 实时告警：`GET /api/platform-monitor/alerts` 新增 `key`（告警身份，按标签哈希）、`acked`、`acked_by`、`acked_at`；新增 `POST /api/platform-monitor/alerts/ack`（操作员/管理员可确认，只对当前仍存在的实时告警生效；确认记录写入新表 `platform_monitor_alert_ack`，按 `product_code + alert_key + active_at` 唯一，同一轮重复确认刷新确认人/时间，告警恢复后再次触发为新触发时间、旧确认保留供历史核对）。页面表格「操作」列：未确认显示「确认」按钮，已确认显示「已确认」标签；确认成功/失败通过 toast 提示。
+  - 历史告警：`metrics.js` 新增 `alertHistory`（读取 Prometheus 区间 `ALERTS{alertstate="firing"}`，按采样点聚合为一次触发，相邻采样间隔超过 1.5 步长视为新的一次；窗口末尾仍在触发记为 `firing`，否则 `resolved`），`GET /api/platform-monitor/alerts/history?start=&end=` 返回 `key/name/target/severity/state/active_at/resolved_at/duration_seconds/acked/acked_by/acked_at`；确认记录按「告警身份 + 确认时间落在触发区间内（恢复后 5 分钟宽限）」合并到历史条目。页面支持「近 24 小时 / 近 7 天 / 近 30 天」时间范围切换，展示状态、开始/恢复时间、持续时长与确认状态。
+  - 前端 API 层新增 `getMonitorAlertHistory(start, end, signal)`、`ackMonitorAlert(key)`，类型层新增 `AlertHistoryItem` 与 `MonitorAlert` 新字段。
+  - 新增单测/后端测试：`tests/platform-monitor-alert-history.node.cjs`（告警身份、历史聚合、范围与容错、确认状态合并、时间窗口校验）；更新 `tests/platform-monitor.node.cjs`（实时确认权限/产品隔离/只对当前告警生效、历史告警与确认状态）、`tests/platform-monitor-configuration.node.cjs`（假库支持确认表查询）；前端 `MonitoringCenter.test.ts` 新增 4 个用例（实时确认成功与失败、三维度切换、历史空态），`domains.test.ts` 覆盖新接口；e2e 覆盖三维度、确认流程、历史范围切换与浅/暗截图。
+  - 重建前端产物并盖章：`console.js?v=1108f9a55d`、`console.css?v=6cfbd9b39d`；`app.html` 保留 `base-path.js?v=a60e31d94b`（本地 `base-path.js` 未上传）。
+- 验证命令与结果：
+  - 本地：`node --check` 各改动后端文件通过；`node --test tests/platform-monitor*.node.cjs` 22 pass / 0 fail；`npm run test:node` 69 pass / 0 fail；`npx vue-tsc --noEmit` 通过；`npx vitest run src/modules/monitoring src/api/domains.test.ts` 通过；`npx playwright test tests/e2e/monitor-alert-rules.spec.js` 1 passed、`tests/e2e/platform-product-shell.spec.js -g "监控中心"` 1 passed（截图 `_work/monitor-alert-rules/`）；`npm run test:versions`/`test:assets` 通过（`test:ui-kit` 本地无 git 仓库无法执行，远端执行）。
+  - 远端（测试环境 `/root/workspace/ops-platform-v2`）：`node --check` 通过；`node --test tests/platform-monitor.node.cjs tests/platform-monitor-configuration.node.cjs tests/platform-monitor-alert-rules.node.cjs tests/platform-monitor-alert-history.node.cjs` 22 pass / 0 fail；`npx vue-tsc --noEmit` 通过；`npx vitest run src/modules/monitoring src/api/domains.test.ts` 19 files / 219 tests 通过；`bash scripts/check_webui_anchors.sh` 通过；`npm run test:versions`、`test:assets`、`test:ui-kit` 通过；`bash docs/api/check_apis.sh` 通过；重启 `ops-platform-v2-test.service` 自动执行迁移 `20261221_230000_platform_monitor_alert_ack.sql`，服务 active，`http://127.0.0.1:18091/app.html` 返回 200 且引用 `console.js?v=1108f9a55d`、`console.css?v=6cfbd9b39d`、`base-path.js?v=a60e31d94b`；接口实测 `GET /api/platform-monitor/alerts/history?start=1&end=2`（带 `x-platform-product: hci`）返回 `[]`、缺产品头返回 400「请先选择具体产品」，`GET /api/platform-monitor/alerts` 返回真实实时告警且含 `key`/`acked`/`acked_by`/`acked_at` 字段。
+- 回滚步骤：从 `/root/backups/monitor-alert-center-20261221_222500/` 按原相对路径拷回改动文件，并删除新增文件 `Service/api_server/modules/platform-monitor/alert-acks.js`、`database/migrations/20261221_230000_platform_monitor_alert_ack.sql`、`tests/platform-monitor-alert-history.node.cjs`、本 changelog，然后 `systemctl restart ops-platform-v2-test.service`；数据库表 `platform_monitor_alert_ack` 为新增表，回滚可不删（不影响旧代码）。或对新提交执行 `git revert <commit>`。

@@ -57,9 +57,31 @@ function fixture(t, options = {}) {
         },
         async alerts(clusters, addresses) {
             return [...addresses].includes('192.0.2.5')
-                ? [{ name: '本产品告警', target: '192.0.2.5', severity: 'P1', state: 'firing', summary: '', active_at: '' }]
+                ? [
+                    { key: 'alert-key-1', name: '本产品告警', target: '192.0.2.5', severity: 'P1', state: 'firing', summary: '', active_at: '2026-12-21T08:00:00Z' },
+                    { key: 'alert-key-2', name: '新告警', target: '192.0.2.5', severity: 'P2', state: 'pending', summary: '', active_at: '2026-12-21T09:00:00Z' },
+                ]
                 : [];
         },
+        async alertHistory(clusters, addresses, input) {
+            calls.push(['history', input]);
+            return [...addresses].includes('192.0.2.5')
+                ? [
+                    { key: 'alert-key-2', name: '新告警', target: '192.0.2.5', severity: 'P2', state: 'firing', active_at: '2026-12-21T00:00:00.000Z', resolved_at: '', duration_seconds: 120 },
+                    { key: 'alert-key-1', name: '本产品告警', target: '192.0.2.5', severity: 'P1', state: 'resolved', active_at: '2026-12-20T00:00:00.000Z', resolved_at: '2026-12-20T01:00:00.000Z', duration_seconds: 3600 },
+                ]
+                : [];
+        },
+    };
+    const ackRecords = [];
+    const alertAcks = {
+        async record(product, alert, actor) {
+            const existing = ackRecords.find(r => r.product === product && r.alert_key === alert.key && r.active_at === (alert.active_at || ''));
+            if (existing) Object.assign(existing, { actor, acked_at: new Date() });
+            else ackRecords.push({ product, alert_key: alert.key, active_at: alert.active_at || '', actor, acked_at: new Date() });
+            calls.push(['ack', alert.key, actor]);
+        },
+        async list(product) { return ackRecords.filter(r => r.product === product); },
     };
     const enable = options.enable || (async ({ components, onStep }) => {
         calls.push(['enable', components]);
@@ -80,6 +102,7 @@ function fixture(t, options = {}) {
         enable,
         disable,
         saveCredential: async (e, p, value) => { calls.push(['saved', p, value]); },
+        alertAcks,
     });
     const app = express();
     app.use(express.json());
@@ -254,4 +277,63 @@ test('看板同步只校验并给出地址，不调用外部平台', async t => 
     const receipt = await f.final((await res.json()).attempt_id);
     assert.equal(receipt.state, 'succeeded');
     assert.ok(receipt.steps.some(s => s.startsWith('看板地址：http://monitor.example/d/monitor-node-process')));
+});
+
+test('实时告警：带告警身份与确认状态，确认需操作员权限且只对当前告警生效', async t => {
+    const f = fixture(t);
+    await f.start();
+
+    const list = await (await f.request('/alerts')).json();
+    assert.equal(list.length, 2);
+    assert.equal(list[0].key, 'alert-key-1');
+    assert.equal(list[0].acked, false);
+    assert.equal(list[0].acked_by, '');
+
+    // 未登录 401、只读 403、非本产品 404、标识无效 400、已恢复 404
+    assert.equal((await f.request('/alerts/ack', { key: 'alert-key-1' }, 'hci', null)).status, 401);
+    assert.equal((await f.request('/alerts/ack', { key: 'alert-key-1' }, 'hci', 'viewer')).status, 403);
+    assert.equal((await f.request('/alerts/ack', { key: 'alert-key-1' }, 'scp', 'operator')).status, 404);
+    assert.equal((await f.request('/alerts/ack', {}, 'hci', 'operator')).status, 400);
+    assert.equal((await f.request('/alerts/ack', { key: 'gone' }, 'hci', 'operator')).status, 404);
+
+    const acked = await f.request('/alerts/ack', { key: 'alert-key-1' }, 'hci', 'operator');
+    assert.equal(acked.status, 200);
+    const body = await acked.json();
+    assert.equal(body.key, 'alert-key-1');
+    assert.equal(body.acked, true);
+    assert.equal(body.acked_by, 'qa');
+    assert.ok(body.acked_at);
+
+    const after = await (await f.request('/alerts')).json();
+    assert.equal(after[0].acked, true);
+    assert.equal(after[1].acked, false);
+    assert.deepEqual(f.calls.find(c => c[0] === 'ack'), ['ack', 'alert-key-1', 'qa']);
+});
+
+test('历史告警：按时间区间查询并合并确认状态', async t => {
+    const f = fixture(t);
+    await f.start();
+
+    const res = await f.request('/alerts/history?start=1710000000&end=1710086400');
+    assert.equal(res.status, 200);
+    const items = await res.json();
+    assert.equal(items.length, 2);
+    assert.deepEqual(f.calls.find(c => c[0] === 'history')[1], { start: '1710000000', end: '1710086400' });
+    assert.equal(items[0].state, 'firing');
+    assert.equal(items[0].resolved_at, '');
+    assert.equal(items[0].acked, false);
+    assert.equal(items[1].state, 'resolved');
+    assert.equal(items[1].duration_seconds, 3600);
+    assert.equal(items[1].acked, false);
+
+    // 确认进行中的告警后，历史里仍在触发的这一段记为已确认；已恢复的旧一段不受影响
+    assert.equal((await f.request('/alerts/ack', { key: 'alert-key-2' }, 'hci', 'operator')).status, 200);
+    const after = await (await f.request('/alerts/history?start=1710000000&end=1710086400')).json();
+    assert.equal(after[0].acked, true);
+    assert.equal(after[0].acked_by, 'qa');
+    assert.ok(after[0].acked_at);
+    assert.equal(after[1].acked, false);
+
+    assert.equal((await f.request('/alerts/history?start=1710000000&end=1710086400', undefined, 'hci', null)).status, 401);
+    assert.deepEqual(await (await f.request('/alerts/history?start=1710000000&end=1710086400', undefined, 'scp')).json(), []);
 });

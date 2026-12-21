@@ -7,6 +7,7 @@ const { createService } = require('./service');
 const { createConfiguration } = require('./configuration');
 const { createSync } = require('./sync');
 const { createAlertRules } = require('./alert-rules');
+const { createAlertAcks } = require('./alert-acks');
 const { nodesOf } = require('./env-nodes');
 const monitor = require('../monitor');
 const targets = require('../targets');
@@ -60,6 +61,7 @@ function createRouter({ pool, service, metrics, configuration, alertRules }) {
             },
             enable: monitor.enableEnvMonitoring,
             disable: monitor.disableEnvMonitoring,
+            alertAcks: createAlertAcks(pool),
         });
     }
     function handle(fn, { admin = false } = {}) {
@@ -145,6 +147,13 @@ function createRouter({ pool, service, metrics, configuration, alertRules }) {
     }));
     router.get('/host-dashboard/:id', handle(async (req,res) => {
         res.json(await service.dashboard(req.productCode, Number(req.params.id), req.query));
+    }));
+    router.get('/alerts/history', handle(async (req,res) => {
+        res.json(await service.alertHistory(req.productCode, req.query));
+    }));
+    router.post('/alerts/ack', handle(async (req,res) => {
+        if (!['operator','admin'].includes(req.platformActor.role)) throw new MonitorError(403,'需要操作员权限');
+        res.json(await service.ack(req.productCode, String(req.platformActor.id), req.body));
     }));
     router.get('/alerts', handle(async (req,res) => {
         res.json(await service.alerts(req.productCode));

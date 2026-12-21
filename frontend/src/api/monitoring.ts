@@ -6,6 +6,7 @@
  */
 import { apiJson, fieldText } from './client';
 import type {
+  AlertHistoryItem,
   AlertRuleUpdate,
   AlertRulesResponse,
   HostDashboard,
@@ -35,6 +36,32 @@ export function getMonitorAlerts(
     timeoutMs,
     validate: statusValidate('监控查询失败'),
   });
+}
+
+export function getMonitorAlertHistory(
+  start: number,
+  end: number,
+  signal: AbortSignal,
+): Promise<AlertHistoryItem[]> {
+  const query = new URLSearchParams({ start: String(start), end: String(end) });
+  return apiJson<AlertHistoryItem[]>(`${MONITOR_API}/alerts/history?${query.toString()}`, {
+    signal,
+    validate: statusValidate('监控查询失败'),
+  });
+}
+
+export function ackMonitorAlert(
+  key: string,
+): Promise<{ key: string; acked: boolean; acked_by: string; acked_at: string }> {
+  return apiJson<{ key: string; acked: boolean; acked_by: string; acked_at: string }>(
+    `${MONITOR_API}/alerts/ack`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: { key },
+      validate: statusValidate('告警确认失败'),
+    },
+  );
 }
 
 export function getMonitorAlertRules(signal: AbortSignal): Promise<AlertRulesResponse> {

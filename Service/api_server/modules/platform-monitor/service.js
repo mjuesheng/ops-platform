@@ -5,6 +5,12 @@ const { portsOf } = require('./env-nodes');
 
 const supportedComponents = ['node', 'process', 'k8s'];
 
+function isoText(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : '';
+}
+
 function componentsOf(value) {
     if (!Array.isArray(value) || !value.length || value.some(s => !supportedComponents.includes(s)))
         throw new MonitorError(400, '请选择主机、进程或 K8s 采集组件');
@@ -82,7 +88,7 @@ function jumpUrl(base, env) {
  * 唯一真相是 env_info（monitor_enabled / monitor_nodes / node_ips）；
  * 采集器的安装/探测由 monitor.js 负责，本模块只管清单、看板、告警与作业回执。
  */
-function createService({ store, connections, environments, enable, disable, saveCredential }) {
+function createService({ store, connections, environments, enable, disable, saveCredential, alertAcks }) {
     async function owned(product, id) {
         const env = (await environments(product)).find(row => row.id === id);
         if (!env || !net.isIP(env.cluster_ip || '')) throw new MonitorError(404, '在当前产品中找不到此环境');
@@ -175,7 +181,57 @@ function createService({ store, connections, environments, enable, disable, save
         const addresses = new Set(local.flatMap(env => [env.cluster_ip, ...(env.nodes || [])]).filter(Boolean));
         if (!addresses.size) return [];
         const { metrics } = await connection();
-        return metrics.alerts(new Set(), addresses);
+        const list = await metrics.alerts(new Set(), addresses);
+        const records = alertAcks ? await alertAcks.list(product) : [];
+        const byKey = new Map(records.map(item => [`${item.alert_key}|${item.active_at || ''}`, item]));
+        return list.map(alert => {
+            const record = byKey.get(`${alert.key}|${alert.active_at || ''}`);
+            return {
+                ...alert,
+                acked: !!record,
+                acked_by: record?.actor || '',
+                acked_at: isoText(record?.acked_at),
+            };
+        });
+    }
+    async function ack(product, actor, input) {
+        const key = typeof input?.key === 'string' ? input.key.trim() : '';
+        if (!key || key.length > 64) throw new MonitorError(400, '告警标识无效');
+        if (!alertAcks) throw new MonitorError(503, '告警确认能力未就绪');
+        const alert = (await alerts(product)).find(item => item.key === key);
+        if (!alert) throw new MonitorError(404, '告警已恢复，无法确认');
+        await alertAcks.record(product, alert, actor);
+        const record = (await alertAcks.list(product))
+            .find(item => item.alert_key === alert.key && (item.active_at || '') === (alert.active_at || ''));
+        return {
+            key: alert.key,
+            acked: true,
+            acked_by: record?.actor || actor,
+            acked_at: isoText(record?.acked_at),
+        };
+    }
+    async function alertHistory(product, input = {}) {
+        const local = await environments(product);
+        const addresses = new Set(local.flatMap(env => [env.cluster_ip, ...(env.nodes || [])]).filter(Boolean));
+        if (!addresses.size) return [];
+        const { metrics } = await connection();
+        const items = await metrics.alertHistory(new Set(), addresses, input);
+        const records = alertAcks ? await alertAcks.list(product) : [];
+        return items.map(item => {
+            const started = Date.parse(item.active_at);
+            const ended = item.resolved_at ? Date.parse(item.resolved_at) : Infinity;
+            const record = records.find(entry => {
+                if (entry.alert_key !== item.key) return false;
+                const acked = Date.parse(entry.acked_at);
+                return Number.isFinite(acked) && acked >= started && (ended === Infinity || acked <= ended + 300000);
+            });
+            return {
+                ...item,
+                acked: !!record,
+                acked_by: record?.actor || '',
+                acked_at: isoText(record?.acked_at),
+            };
+        });
     }
 
     async function start(product, actor, action, input) {
@@ -226,6 +282,6 @@ function createService({ store, connections, environments, enable, disable, save
         void execute().catch(() => {});
         return { attempt_id: id };
     }
-    return { overview, start, dashboard, alerts };
+    return { overview, start, dashboard, alerts, ack, alertHistory };
 }
 module.exports = { createService, supportedComponents, statusOf, collectorsOf, healthOf, desiredComponents };

@@ -1,5 +1,6 @@
 'use strict';
 const net = require('node:net');
+const { createHash } = require('node:crypto');
 const { MonitorError } = require('./client');
 const { HOST_PANELS } = require('./host-panels');
 
@@ -25,6 +26,33 @@ function selectorOf(scope, metricPort) {
     if (!scope?.cluster) throw new MonitorError(404, '当前环境没有可用的监控节点');
     const cluster = String(scope.cluster).replace(/[\\"]/g, '\\$&');
     return `cluster="${cluster}"`;
+}
+
+/** instance 去掉端口与 IPv6 方括号，得到主机地址。 */
+function instanceAddress(instance) {
+    return String(instance || '').replace(/^\[([^\]]+)\]:\d+$/, '$1').replace(/^(\d+(?:\.\d+){3}):\d+$/, '$1');
+}
+
+/** 告警范围过滤：优先 cluster 标签，否则 instance 主机落在环境地址集合内。 */
+function inScope(labels, clusters, addresses) {
+    return labels?.cluster ? clusters.has(labels.cluster) : addresses.has(instanceAddress(labels?.instance));
+}
+
+/** 告警身份：同一组标签（去掉内部标签与状态）视为同一条告警，用于确认与历史匹配。 */
+function alertKey(labels) {
+    const pairs = Object.entries(labels || {})
+        .filter(([key, value]) => !key.startsWith('__') && key !== 'alertstate' && value !== undefined && value !== null && value !== '')
+        .map(([key, value]) => `${key}=${value}`)
+        .sort();
+    return createHash('sha1').update(pairs.join('|')).digest('hex');
+}
+
+/** 历史告警窗口：默认近 7 天，步长不超过 5 分钟。 */
+function historyWindow(input = {}, now = Date.now()) {
+    const end = input.end === undefined ? Math.floor(now / 1000) : Number(input.end);
+    const start = input.start === undefined ? end - 7 * 86400 : Number(input.start);
+    const window = rangeWindow({ start, end }, now);
+    return { ...window, step: Math.min(window.step, 300) };
 }
 
 function createMetrics(baseUrl, fetchImpl = globalThis.fetch) {
@@ -76,12 +104,8 @@ function createMetrics(baseUrl, fetchImpl = globalThis.fetch) {
     async function alerts(clusters, addresses) {
         if (!clusters.size && !addresses.size) return [];
         const data = await get('alerts');
-        return (data?.alerts || []).filter(item => {
-            const labels = item.labels || {};
-            if (labels.cluster) return clusters.has(labels.cluster);
-            const instance = String(labels.instance || '').replace(/^\[([^\]]+)\]:\d+$/, '$1').replace(/^(\d+(?:\.\d+){3}):\d+$/, '$1');
-            return addresses.has(instance);
-        }).map(item => ({
+        return (data?.alerts || []).filter(item => inScope(item.labels || {}, clusters, addresses)).map(item => ({
+            key:alertKey(item.labels),
             name:item.labels?.alertname || '未命名告警',
             target:item.labels?.cluster || item.labels?.instance || '',
             severity:item.labels?.severity || '',
@@ -89,6 +113,56 @@ function createMetrics(baseUrl, fetchImpl = globalThis.fetch) {
             summary:item.annotations?.summary || item.annotations?.description || '',
             active_at:item.activeAt || '',
         }));
+    }
+
+    /**
+     * 历史告警：查询 Prometheus ALERTS{alertstate="firing"} 的区间，按采样点聚合为「一次触发」：
+     * 相邻采样间隔超过 1.5 步长视为新的一次；窗口末尾仍在触发记为 firing，否则记为 resolved。
+     */
+    async function alertHistory(clusters, addresses, input) {
+        if (!clusters.size && !addresses.size) return [];
+        const window = historyWindow(input);
+        const data = await get('query_range', {
+            start:window.start, end:window.end, step:window.step, query:'ALERTS{alertstate="firing"}',
+        });
+        const gap = window.step * 1.5;
+        const items = [];
+        for (const item of data?.result || []) {
+            const labels = item.metric || {};
+            if (!inScope(labels, clusters, addresses)) continue;
+            const points = (item.values || [])
+                .map(([ts, value]) => [Number(ts), Number(value)])
+                .filter(([ts, value]) => Number.isFinite(ts) && value > 0)
+                .sort((a, b) => a[0] - b[0]);
+            if (!points.length) continue;
+            const key = alertKey(labels);
+            const name = labels.alertname || '未命名告警';
+            const severity = labels.severity || '';
+            const target = labels.cluster || labels.instance || '';
+            let start = points[0][0];
+            let last = points[0][0];
+            const push = end => {
+                const ongoing = end >= window.end - gap;
+                items.push({
+                    key, name, target, severity,
+                    state:ongoing ? 'firing' : 'resolved',
+                    active_at:new Date(start * 1000).toISOString(),
+                    resolved_at:ongoing ? '' : new Date(end * 1000).toISOString(),
+                    duration_seconds:Math.max(0, end - start),
+                });
+            };
+            for (let i = 1; i < points.length; i++) {
+                const [ts] = points[i];
+                if (ts - last > gap) {
+                    push(last);
+                    start = ts;
+                }
+                last = ts;
+            }
+            push(last);
+        }
+        items.sort((a, b) => Date.parse(b.active_at) - Date.parse(a.active_at));
+        return items;
     }
 
     async function check() {
@@ -108,6 +182,6 @@ function createMetrics(baseUrl, fetchImpl = globalThis.fetch) {
         return map;
     }
 
-    return { board, alerts, check, up };
+    return { board, alerts, alertHistory, check, up };
 }
-module.exports = { createMetrics, rangeWindow };
+module.exports = { createMetrics, rangeWindow, alertKey, historyWindow };

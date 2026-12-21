@@ -5,20 +5,40 @@ vi.mock('naive-ui', async () => {
   const { defineComponent, h } = await import('vue');
   return {
     NButton: defineComponent({
-      props: ['size', 'type', 'loading'],
+      props: ['size', 'type', 'loading', 'disabled'],
       emits: ['click'],
-      setup(_props, { slots, emit }) {
+      setup(props, { slots, emit }) {
         return () =>
-          h('button', { class: 'n-button-stub', onClick: () => emit('click') }, [
-            slots.icon?.(),
-            slots.default?.(),
-          ]);
+          h(
+            'button',
+            {
+              class: 'n-button-stub',
+              disabled: Boolean(props.disabled),
+              onClick: () => emit('click'),
+            },
+            [slots.icon?.(), slots.default?.()],
+          );
       },
     }),
     NSelect: defineComponent({
       props: ['value', 'options'],
       emits: ['update:value'],
-      setup: (props) => () => h('div', { class: 'n-select-stub', 'data-value': JSON.stringify(props.value) }),
+      setup: (props, { emit }) => () =>
+        h(
+          'div',
+          { class: 'n-select-stub', 'data-value': JSON.stringify(props.value) },
+          ((props.options || []) as { label: string; value: string }[]).map((option) =>
+            h(
+              'button',
+              {
+                class: 'n-select-option-stub',
+                'data-option': option.value,
+                onClick: () => emit('update:value', option.value),
+              },
+              option.label,
+            ),
+          ),
+        ),
     }),
     NDatePicker: defineComponent({
       props: ['value'],
@@ -346,6 +366,141 @@ describe('MonitoringCenter · 告警中心', () => {
     await retry!.trigger('click');
     await flushPromises();
     expect(w.text()).toContain('A告警');
+    w.unmount();
+  });
+
+  it('实时告警可确认，成功后标记已确认并提示', async () => {
+    const toast = vi.fn();
+    window.showToast = toast;
+    const ackCalls: { url: string; init?: RequestInit }[] = [];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/platform-monitor/alerts') {
+        return response([
+          { key: 'alert-key-1', name: 'A告警', target: 'host1', severity: 'critical', state: 'firing', active_at: null, summary: '说明A', acked: false },
+          { key: 'alert-key-2', name: 'B告警', target: 'host2', severity: 'warning', state: 'pending', active_at: null, summary: '说明B', acked: true, acked_by: 'qa' },
+        ]);
+      }
+      if (url === '/api/platform-monitor/alerts/ack') {
+        ackCalls.push({ url, init });
+        return response({ key: 'alert-key-1', acked: true, acked_by: 'qa', acked_at: '2026-12-21T22:00:00Z' });
+      }
+      if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
+      return response({ error: 'not found' }, false);
+    });
+    const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
+    await flushPromises();
+
+    expect(w.findAll('.alert-ack-tag')).toHaveLength(1);
+    const buttons = w.findAll('.alert-ack-btn');
+    expect(buttons).toHaveLength(1);
+    await buttons[0].trigger('click');
+    await flushPromises();
+
+    expect(ackCalls).toHaveLength(1);
+    expect(ackCalls[0].init?.method).toBe('POST');
+    expect(ackCalls[0].init?.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(ackCalls[0].init?.body).toBe('{"key":"alert-key-1"}');
+    expect(w.findAll('.alert-ack-tag')).toHaveLength(2);
+    expect(w.findAll('.alert-ack-btn')).toHaveLength(0);
+    expect(toast).toHaveBeenCalledWith('告警已确认', 'success');
+    w.unmount();
+  });
+
+  it('确认失败时提示错误且不标记已确认', async () => {
+    const toast = vi.fn();
+    window.showToast = toast;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/platform-monitor/alerts') {
+        return response([
+          { key: 'alert-key-1', name: 'A告警', target: 'host1', severity: 'critical', state: 'firing', active_at: null, summary: '说明A', acked: false },
+        ]);
+      }
+      if (url === '/api/platform-monitor/alerts/ack') {
+        return response({ error: '告警已恢复，无法确认' }, false);
+      }
+      if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
+      return response({ error: 'not found' }, false);
+    });
+    const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
+    await flushPromises();
+
+    await w.find('.alert-ack-btn').trigger('click');
+    await flushPromises();
+    expect(toast).toHaveBeenCalledWith('告警已恢复，无法确认', 'error');
+    expect(w.findAll('.alert-ack-tag')).toHaveLength(0);
+    expect(w.findAll('.alert-ack-btn')).toHaveLength(1);
+    w.unmount();
+  });
+
+  it('可在实时告警、历史告警、告警配置三个维度间切换', async () => {
+    const historyCalls: string[] = [];
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/platform-monitor/alerts') return response([]);
+      if (url.startsWith('/api/platform-monitor/alerts/history')) {
+        historyCalls.push(url);
+        return response([
+          { key: 'h1', name: '历史A', target: 'host1', severity: 'critical', state: 'firing', active_at: '2026-12-21T00:00:00Z', resolved_at: '', duration_seconds: 120, acked: false },
+          { key: 'h2', name: '历史B', target: 'host2', severity: 'warning', state: 'resolved', active_at: '2026-12-20T00:00:00Z', resolved_at: '2026-12-20T02:00:00Z', duration_seconds: 7200, acked: true, acked_by: 'qa' },
+        ]);
+      }
+      if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
+      return response({ error: 'not found' }, false);
+    });
+    const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
+    await flushPromises();
+
+    const tabs = w.findAll('.alert-dim-tab');
+    expect(tabs.map((tab) => tab.text())).toEqual(['实时告警', '历史告警', '告警配置']);
+    expect(tabs.map((tab) => tab.attributes('aria-selected'))).toEqual(['true', 'false', 'false']);
+    expect(w.find('[data-alert-dimension="live"]').attributes('style') ?? '').not.toContain('display: none');
+
+    await tabs[1].trigger('click');
+    await flushPromises();
+    expect(historyCalls).toHaveLength(1);
+    expect(historyCalls[0]).toMatch(/^\/api\/platform-monitor\/alerts\/history\?start=\d+&end=\d+$/);
+    const historyPanel = w.find('[data-alert-dimension="history"]');
+    expect(historyPanel.attributes('style') ?? '').not.toContain('display: none');
+    expect(w.find('[data-alert-dimension="live"]').attributes('style') ?? '').toContain('display: none');
+    expect(historyPanel.text()).toContain('历史告警');
+    expect(historyPanel.text()).toContain('共 2 条');
+    expect(historyPanel.text()).toContain('历史A');
+    expect(historyPanel.text()).toContain('历史B');
+    expect(historyPanel.text()).toContain('已恢复');
+    expect(historyPanel.text()).toContain('2 分钟');
+    expect(historyPanel.text()).toContain('2 小时');
+    expect(historyPanel.text()).toContain('已确认');
+    expect(historyPanel.text()).toContain('未确认');
+    expect(w.findAll('.alert-history-state-tag').map((tag) => tag.attributes('data-type'))).toEqual([
+      'error',
+      'success',
+    ]);
+    expect(w.find('.monitor-history-controls .n-select-stub').attributes('data-value')).toBe('"7d"');
+
+    const rangeSelect = w.find('.monitor-history-controls .n-select-stub');
+    await rangeSelect.find('[data-option="24h"]').trigger('click');
+    await flushPromises();
+    expect(historyCalls).toHaveLength(2);
+
+    await tabs[2].trigger('click');
+    await flushPromises();
+    expect(w.find('[data-alert-dimension="config"]').attributes('style') ?? '').not.toContain('display: none');
+    expect(w.find('[data-alert-dimension="config"]').text()).toContain('告警规则配置');
+    w.unmount();
+  });
+
+  it('历史告警为空时显示空态', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/platform-monitor/alerts') return response([]);
+      if (url.startsWith('/api/platform-monitor/alerts/history')) return response([]);
+      if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
+      return response({ error: 'not found' }, false);
+    });
+    const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
+    await flushPromises();
+
+    await w.findAll('.alert-dim-tab')[1].trigger('click');
+    await flushPromises();
+    expect(w.find('[data-alert-dimension="history"]').text()).toContain('所选时间范围内没有历史告警');
     w.unmount();
   });
 });

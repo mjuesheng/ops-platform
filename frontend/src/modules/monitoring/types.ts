@@ -50,12 +50,31 @@ export interface HostDashboard {
   jump_url?: string;
 }
 export interface MonitorAlert {
+  /** 告警身份（后端按标签生成），用于确认。 */
+  key?: string;
   name: string;
   target: string;
   severity: string;
   state: string;
   summary: string;
   active_at: string;
+  acked?: boolean;
+  acked_by?: string;
+  acked_at?: string;
+}
+/** 历史告警：Prometheus 告警记录按一次触发聚合后的条目。 */
+export interface AlertHistoryItem {
+  key: string;
+  name: string;
+  target: string;
+  severity: string;
+  state: string;
+  active_at: string;
+  resolved_at: string;
+  duration_seconds: number;
+  acked?: boolean;
+  acked_by?: string;
+  acked_at?: string;
 }
 export type AlertSeverity = 'warning' | 'critical';
 export type AlertDuration = '1m' | '5m' | '10m' | '15m' | '30m' | '1h';

@@ -652,7 +652,9 @@ test('监控中心聚合看板、告警、接入与诊断', async ({page}) => {
     await expect(monitor.getByRole('heading',{name:'节点 CPU 使用率'})).toBeVisible();
     await expect(monitor.getByRole('img',{name:/指标趋势/}).locator('canvas')).toBeVisible();
     await monitor.getByRole('button',{name:'告警中心'}).click();
+    await expect(monitor.getByRole('tab',{name:'实时告警'})).toHaveAttribute('aria-selected','true');
     await expect(monitor.getByRole('cell',{name:'CPU 告警'})).toBeVisible();
+    await monitor.getByRole('tab',{name:'告警配置'}).click();
     await expect(monitor.getByText('告警规则配置',{exact:true})).toBeVisible();
     await expect(monitor.locator('.alert-rules-table').getByText('主机采集不可达',{exact:true})).toBeVisible();
     await expect(monitor.getByText('已启用 2 / 共 2 条')).toBeVisible();

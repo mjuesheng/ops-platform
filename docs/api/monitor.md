@@ -952,6 +952,63 @@ node_exporter（9100）、process_exporter（9256）、Prometheus（9090，生�
 设置 `OPS_MONITOR_OVERWRITE_CONFIG=1` 才覆盖。环境接入时由平台通过 SSH 将采集器部署到
 目的主机（HCI/SCP 使用硬件平台节点 SSH，ACG 使用环境登记的采集口令）。
 
+### 15.6 告警规则配置
+
+内置主流主机/进程告警规则（共 9 条），由平台写入本机 Prometheus 规则文件并在页面
+（监控中心 → 告警中心）配置开关、阈值、级别与持续时长。
+
+| 规则 key | 告警 | 分类 | 默认级别 | 默认时长 | 阈值 |
+| --- | --- | --- | --- | --- | --- |
+| `node_down` | 主机采集不可达 | 主机 | critical | 1m | 固定条件 |
+| `node_cpu_high` | 主机 CPU 使用率过高 | 主机 | warning | 5m | 1~100 %，默认 85 |
+| `node_memory_high` | 主机内存使用率过高 | 主机 | warning | 5m | 1~100 %，默认 90 |
+| `node_disk_high` | 主机磁盘使用率过高 | 主机 | warning | 5m | 1~100 %，默认 85 |
+| `node_load_high` | 主机负载过高 | 主机 | warning | 5m | 0.1~64 核，默认 2 |
+| `node_disk_io_high` | 主机磁盘 IO 繁忙 | 主机 | warning | 5m | 1~100 %，默认 90 |
+| `process_down` | 进程采集不可达 | 进程 | warning | 1m | 固定条件 |
+| `process_cpu_high` | 进程 CPU 使用率过高 | 进程 | warning | 5m | 1~100 %，默认 80 |
+| `process_memory_high` | 进程内存占用过高 | 进程 | warning | 10m | 16~1048576 MB，默认 2048 |
+
+- 规则文件：`<rules_dir>/ops-platform.yml`，目录取环境变量 `OPS_MONITOR_RULES_DIR`，
+  否则 `config/monitor.yaml` 的 `rules_dir`，再否则 `targets_dir` 同级 `rules/`
+  （默认 `/usr/local/prometheus/rules`）；`prometheus.yml` 的 `rule_files` 指向该文件。
+- 页面覆盖值存 `platform_monitor_alert_rule`（迁移
+  `20261221_170000_platform_monitor_alert_rule.sql`），未保存的规则沿用内置默认值。
+- 采集器 `job` 标签为节点 IP（由 targets relabel 写入），告警表达式按
+  `instance` 端口区分主机（9100/9254）与进程（9255/9256/9257）采集器，不依赖 `job` 名称。
+
+```
+GET /api/platform-monitor/alert-rules
+```
+
+需平台会话（任意角色可读）。返回：
+
+| 字段 | 说明 |
+| --- | --- |
+| `rules[]` | 规则列表：`key` / `title` / `category` / `description` / `enabled` / `threshold` / `threshold_min` / `threshold_max` / `threshold_unit` / `severity` / `duration` / `default_threshold` / `default_severity` / `default_duration` |
+| `updated_by` / `updated_at` | 最近一次保存人与时间 |
+| `rules_file` | 实际写入的规则文件路径 |
+| `can_edit` | 当前用户是否平台管理员 |
+
+```
+PUT /api/platform-monitor/alert-rules
+Content-Type: application/json
+
+{
+  "rules": [
+    { "key": "node_cpu_high", "enabled": true, "threshold": 85, "severity": "warning", "duration": "5m" }
+  ]
+}
+```
+
+- 需平台管理员，响应体 `{ error }` 失败口径（`400` 参数错误、`500` 文件写入或保存失败）。
+- `rules` 可只提交需要修改的规则，字段均可缺省；`enabled` 接受布尔值，`threshold` 为
+  数值且需在规则范围内（固定条件规则不支持阈值），`severity` 为 `warning`/`critical`，
+  `duration` 为 `1m`/`5m`/`10m`/`15m`/`30m`/`1h`；未知 key 或重复 key 返回 `400`。
+- 保存先写规则文件与数据库，再调用 Prometheus `POST /-/reload`；重载失败时返回
+  `{"applied":false,"apply_error":"..."}` 且规则文件已写入，页面提示「已保存，但
+  Prometheus 重载失败：...」。
+
 ---
 
 更新时间：2026-12-21

@@ -76,10 +76,20 @@ vi.mock('naive-ui', async () => {
         ]),
     }),
     NTag: defineComponent({
-      props: ['type'],
+      props: ['type', 'size', 'bordered'],
       setup(props, { slots }) {
         return () => h('span', { class: 'n-tag-stub', 'data-type': props.type }, slots.default?.());
       },
+    }),
+    NSwitch: defineComponent({
+      props: ['value', 'disabled'],
+      emits: ['update:value'],
+      setup: () => () => h('button', { class: 'n-switch-stub' }),
+    }),
+    NInputNumber: defineComponent({
+      props: ['value', 'min', 'max', 'size', 'step', 'showButton', 'disabled'],
+      emits: ['update:value'],
+      setup: () => () => h('input', { class: 'n-input-number-stub' }),
     }),
   };
 });
@@ -117,6 +127,25 @@ const ALERTS = [
   { name: 'B告警', target: 'host2', severity: 'warning', state: 'pending', active_at: '2026-01-01T00:00:00Z', summary: '说明B' },
 ];
 
+const ALERT_RULES = {
+  rules: [
+    {
+      key: 'node_down', title: '主机采集不可达', category: '主机', description: '节点主机采集器不可达',
+      enabled: true, threshold: null, threshold_min: null, threshold_max: null, threshold_unit: '',
+      severity: 'critical', duration: '1m', default_threshold: null, default_severity: 'critical', default_duration: '1m',
+    },
+    {
+      key: 'node_cpu_high', title: '主机 CPU 使用率过高', category: '主机', description: '主机 CPU 使用率持续超过阈值',
+      enabled: false, threshold: 85, threshold_min: 1, threshold_max: 100, threshold_unit: '%',
+      severity: 'warning', duration: '5m', default_threshold: 85, default_severity: 'warning', default_duration: '5m',
+    },
+  ],
+  updated_by: 'admin',
+  updated_at: '2026-01-01T00:00:00Z',
+  rules_file: '/usr/local/prometheus/rules/ops-platform.yml',
+  can_edit: true,
+};
+
 let fetchMock: ReturnType<typeof vi.fn>;
 
 function setProduct(product: string) {
@@ -139,6 +168,7 @@ beforeEach(() => {
     if (url === '/api/platform-monitor') return response(OVERVIEW);
     if (url.startsWith('/api/platform-monitor/host-dashboard/1')) return response(BOARD);
     if (url === '/api/platform-monitor/alerts') return response(ALERTS);
+    if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
     return response({ error: 'not found' }, false);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -267,21 +297,55 @@ describe('MonitoringCenter · 告警中心', () => {
     expect(w.text()).toContain('告警中');
     expect(w.text()).toContain('待触发');
     expect(w.text()).toContain('说明A');
-    const tags = w.findAll('.n-tag-stub');
-    expect(tags.length).toBe(2);
-    expect(tags[0].attributes('data-type')).toBe('error');
-    expect(tags[1].attributes('data-type')).toBe('warning');
+    expect(w.text()).toContain('当前告警');
+    expect(w.text()).toContain('共 2 条');
+    expect(w.text()).toContain('已启用告警规则');
+    expect(w.text()).toContain('1 /');
+    expect(w.text()).toContain('告警规则配置');
+    expect(w.text()).toContain('主机 CPU 使用率过高');
+    const severityTags = w.findAll('.alert-severity-tag');
+    expect(severityTags.map((tag) => tag.attributes('data-type'))).toEqual(['error', 'warning']);
+    const stateTags = w.findAll('.alert-state-tag');
+    expect(stateTags.map((tag) => tag.attributes('data-type'))).toEqual(['error', 'warning']);
     w.unmount();
   });
 
   it('告警为空时显示空态', async () => {
     fetchMock.mockImplementation((url: string) =>
-      url === '/api/platform-monitor/alerts' ? response([]) : response({ error: 'unexpected' }, false),
+      url === '/api/platform-monitor/alerts'
+        ? response([])
+        : url === '/api/platform-monitor/alert-rules'
+          ? response(ALERT_RULES)
+          : response({ error: 'unexpected' }, false),
     );
     const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
     await flushPromises();
 
     expect(w.text()).toContain('当前筛选下没有告警');
+    expect(w.text()).toContain('共 0 条');
+    w.unmount();
+  });
+
+  it('告警加载失败时显示错误并可重试', async () => {
+    let first = true;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
+      if (url === '/api/platform-monitor/alerts' && first) {
+        first = false;
+        return response({ error: '告警查询失败' }, false);
+      }
+      if (url === '/api/platform-monitor/alerts') return response(ALERTS);
+      return response({ error: 'not found' }, false);
+    });
+    const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
+    await flushPromises();
+
+    expect(w.find('.monitor-error').text()).toContain('告警查询失败');
+    const retry = w.findAll('button').find((b) => b.text().includes('重试'));
+    expect(retry).toBeTruthy();
+    await retry!.trigger('click');
+    await flushPromises();
+    expect(w.text()).toContain('A告警');
     w.unmount();
   });
 });

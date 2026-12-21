@@ -51,3 +51,37 @@ export interface MonitorAlert {
   summary: string;
   active_at: string;
 }
+export type AlertSeverity = 'warning' | 'critical';
+export type AlertDuration = '1m' | '5m' | '10m' | '15m' | '30m' | '1h';
+export interface AlertRule {
+  key: string;
+  title: string;
+  category: string;
+  description: string;
+  enabled: boolean;
+  threshold: number | null;
+  threshold_min: number | null;
+  threshold_max: number | null;
+  threshold_unit: string;
+  severity: AlertSeverity;
+  duration: AlertDuration;
+  default_threshold: number | null;
+  default_severity: AlertSeverity;
+  default_duration: AlertDuration;
+}
+export interface AlertRuleUpdate {
+  key: string;
+  enabled?: boolean;
+  threshold?: number | null;
+  severity?: AlertSeverity;
+  duration?: AlertDuration;
+}
+export interface AlertRulesResponse {
+  rules: AlertRule[];
+  updated_by: string;
+  updated_at: string | null;
+  rules_file: string;
+  can_edit?: boolean;
+  applied?: boolean;
+  apply_error?: string;
+}

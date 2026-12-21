@@ -6,6 +6,8 @@
  */
 import { apiJson, fieldText } from './client';
 import type {
+  AlertRuleUpdate,
+  AlertRulesResponse,
   HostDashboard,
   MonitorAlert,
   Overview,
@@ -28,6 +30,24 @@ export function getMonitorAlerts(signal: AbortSignal): Promise<MonitorAlert[]> {
   return apiJson<MonitorAlert[]>(`${MONITOR_API}/alerts`, {
     signal,
     validate: statusValidate('监控查询失败'),
+  });
+}
+
+export function getMonitorAlertRules(signal: AbortSignal): Promise<AlertRulesResponse> {
+  return apiJson<AlertRulesResponse>(`${MONITOR_API}/alert-rules`, {
+    signal,
+    validate: statusValidate('读取告警规则失败'),
+  });
+}
+
+export function saveMonitorAlertRules(
+  rules: AlertRuleUpdate[],
+): Promise<AlertRulesResponse> {
+  return apiJson<AlertRulesResponse>(`${MONITOR_API}/alert-rules`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: { rules },
+    validate: statusValidate('告警规则保存失败'),
   });
 }
 

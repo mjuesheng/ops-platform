@@ -8,6 +8,7 @@ REPO_DIR="${OPS_MONITOR_REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pw
 BIN_DIR="${OPS_MONITOR_BIN_DIR:-/usr/local/bin}"
 PROM_DIR="${OPS_MONITOR_PROM_DIR:-/usr/local/prometheus}"
 PROM_TARGETS_DIR="${OPS_MONITOR_TARGETS_DIR:-${PROM_DIR}/targets}"
+RULES_DIR="${OPS_MONITOR_RULES_DIR:-${PROM_DIR}/rules}"
 PROM_DATA_DIR="${OPS_MONITOR_PROM_DATA_DIR:-/data/prometheus/data}"
 PROM_PORT="${OPS_MONITOR_PROM_PORT:-9090}"
 NODE_PORT="${OPS_MONITOR_NODE_PORT:-9100}"
@@ -54,7 +55,7 @@ write_if_allowed() {
 }
 
 ARCH="$(detect_arch)"
-ensure_dir "$PROM_DIR" "$PROM_TARGETS_DIR" "$PROM_DATA_DIR" "$PROCESS_CONFIG_DIR" "$BIN_DIR"
+ensure_dir "$PROM_DIR" "$PROM_TARGETS_DIR" "$RULES_DIR" "$PROM_DATA_DIR" "$PROCESS_CONFIG_DIR" "$BIN_DIR"
 
 # 1. 本机采集器：node_exporter（所有节点都要有）+ process-exporter（进程采集）
 NODE_BIN="${BIN_DIR}/node_exporter"
@@ -133,7 +134,8 @@ write_if_allowed "${PROM_DIR}/prometheus.yml" 0644 "global:
 alerting:
   alertmanagers: []
 
-rule_files: []
+rule_files:
+  - ${RULES_DIR}/ops-platform.yml
 
 scrape_configs:
   - job_name: 'node'
@@ -176,6 +178,17 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:${PROM_PORT}']
 "
+# 4.1 默认告警规则文件：由平台模块生成，页面保存后按当前配置重写
+NODE_CMD=""
+if [ -x /usr/local/nodejs/bin/node ]; then NODE_CMD=/usr/local/nodejs/bin/node;
+elif command -v node >/dev/null 2>&1; then NODE_CMD="$(command -v node)"; fi
+if [ -n "$NODE_CMD" ] && [ -f "${REPO_DIR}/Service/api_server/modules/platform-monitor/alert-rules.js" ]; then
+    if ! OPS_MONITOR_RULES_DIR="$RULES_DIR" "$NODE_CMD" -e "const r=require('${REPO_DIR}/Service/api_server/modules/platform-monitor/alert-rules');console.log('[monitor-stack] 已写入默认告警规则: '+r.writeDefaultRules(process.env.OPS_MONITOR_RULES_DIR));"; then
+        log "警告: 写入默认告警规则失败，请检查 Node 依赖"
+    fi
+else
+    log "未找到 Node 或告警规则模块，跳过默认告警规则写入"
+fi
 
 if [ -n "$PROM_BIN" ]; then
     write_if_allowed /etc/systemd/system/prometheus.service 0644 "[Unit]

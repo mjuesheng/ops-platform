@@ -247,4 +247,35 @@ onBeforeUnmount(() => {
 .monitor-header {
   margin-bottom: 24px;
 }
+
+.monitor-page :deep(.tab-btn) {
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.1s ease;
+}
+.monitor-page :deep(.tab-btn:hover:not(:disabled)) {
+  color: var(--accent);
+}
+.monitor-page :deep(.tab-btn:active:not(:disabled)) {
+  transform: translateY(1px);
+}
+.monitor-page :deep(.tab-btn:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.monitor-page :deep(.tab-btn:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.monitor-page :deep(.n-button:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.monitor-access-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
 </style>

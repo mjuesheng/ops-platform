@@ -26,6 +26,7 @@ import Panel from '../../components/Panel.vue';
 // 静态引入 echarts 图表：懒加载拆出的 chunk 会再执行一次入口模块并二次挂载应用，
 // 把当前 legacy 页容器清空；随主包加载可避开该问题。
 import RangeChart from '../../components/RangeChart.vue';
+import AlertRulesPanel from './AlertRulesPanel.vue';
 import {
   getMonitorAlerts,
   getMonitorHostDashboard,
@@ -67,6 +68,20 @@ const visibleAlerts = computed(
       (item) => !alertState.value || item.state === alertState.value,
     ) || [],
 );
+const firingCount = computed(
+  () => (alerts.value || []).filter((item) => item.state === 'firing').length,
+);
+const pendingCount = computed(
+  () => (alerts.value || []).filter((item) => item.state === 'pending').length,
+);
+const ruleStats = ref({ enabled: 0, total: 0 });
+function onRulesLoaded(payload: { enabled: number; total: number }): void {
+  ruleStats.value = payload;
+}
+function onRulesSaved(payload: { enabled: number; total: number }): void {
+  ruleStats.value = payload;
+  void refresh();
+}
 /** 时间范围只有日历一个入口，常用档位作为日历面板内的快捷选项。 */
 const PRESETS = [
   { label: '15 分钟', minutes: 15 },
@@ -91,26 +106,61 @@ function alertStateText(state: string): string {
   if (state === 'pending') return '待触发';
   return state;
 }
+function alertSeverityText(severity: string): string {
+  if (severity === 'critical') return '严重';
+  if (severity === 'warning') return '警告';
+  if (severity === 'info') return '提示';
+  return severity;
+}
+function alertSeverityType(severity: string): 'error' | 'warning' | 'info' {
+  if (severity === 'critical') return 'error';
+  if (severity === 'warning') return 'warning';
+  return 'info';
+}
 const alertColumns: DataTableColumn<MonitorAlert>[] = [
-  { title: '告警', key: 'name' },
-  { title: '范围', key: 'target' },
-  { title: '等级', key: 'severity', render: (row) => row.severity || '—' },
+  { title: '告警', key: 'name', width: 200, ellipsis: { tooltip: true } },
+  { title: '范围', key: 'target', width: 180, ellipsis: { tooltip: true } },
+  {
+    title: '等级',
+    key: 'severity',
+    width: 96,
+    align: 'center',
+    render: (row) =>
+      row.severity
+        ? h(
+            NTag,
+            {
+              size: 'small',
+              class: 'alert-severity-tag',
+              type: alertSeverityType(row.severity),
+            },
+            { default: () => alertSeverityText(row.severity) },
+          )
+        : '—',
+  },
   {
     title: '状态',
     key: 'state',
+    width: 100,
+    align: 'center',
     render: (row) =>
       h(
         NTag,
-        { size: 'small', type: row.state === 'firing' ? 'error' : 'warning' },
+        {
+          size: 'small',
+          class: 'alert-state-tag',
+          type: row.state === 'firing' ? 'error' : 'warning',
+        },
         { default: () => alertStateText(row.state) },
       ),
   },
   {
     title: '触发时间',
     key: 'active_at',
+    width: 180,
     render: (row) => (row.active_at ? time(row.active_at) : '—'),
   },
-  { title: '说明', key: 'summary' },
+  { title: '说明', key: 'summary', ellipsis: { tooltip: true } },
 ];
 let controller: AbortController | undefined;
 
@@ -353,15 +403,52 @@ onBeforeUnmount(() => {
         <NEmpty v-else-if="!loading" description="选择一个环境后加载主机监控面板。" />
       </template>
     </template>
-    <div v-else-if="alerts" class="monitor-alert-table">
-      <NDataTable
-        v-if="visibleAlerts.length"
+    <template v-else>
+      <div class="monitor-alert-stats">
+        <div class="monitor-stat-card monitor-stat-card--danger">
+          <span class="monitor-stat-label">告警中</span>
+          <span class="monitor-stat-value">{{ firingCount }}</span>
+        </div>
+        <div class="monitor-stat-card monitor-stat-card--warn">
+          <span class="monitor-stat-label">待触发</span>
+          <span class="monitor-stat-value">{{ pendingCount }}</span>
+        </div>
+        <div class="monitor-stat-card">
+          <span class="monitor-stat-label">已启用告警规则</span>
+          <span class="monitor-stat-value">
+            {{ ruleStats.enabled
+            }}<span class="monitor-stat-total"> / {{ ruleStats.total }}</span>
+          </span>
+        </div>
+      </div>
+      <div v-if="error" class="monitor-error" role="alert">
+        {{ error }}
+        <span class="monitor-error-actions">
+          <NButton size="small" @click="refresh(true)">重试</NButton>
+        </span>
+      </div>
+      <NSpin
+        v-else-if="!alerts"
         size="small"
-        :columns="alertColumns"
-        :data="visibleAlerts"
+        class="monitor-center-loading"
       />
-      <NEmpty v-else description="当前筛选下没有告警" />
-    </div>
+      <div v-if="alerts" class="monitor-alert-card">
+        <div class="monitor-card-head">
+          <h2>当前告警</h2>
+          <span class="monitor-muted">共 {{ visibleAlerts.length }} 条</span>
+        </div>
+        <NDataTable
+          v-if="visibleAlerts.length"
+          size="small"
+          :bordered="false"
+          :single-line="false"
+          :columns="alertColumns"
+          :data="visibleAlerts"
+        />
+        <NEmpty v-else description="当前筛选下没有告警" />
+      </div>
+      <AlertRulesPanel @loaded="onRulesLoaded" @saved="onRulesSaved" />
+    </template>
   </section>
 </template>
 
@@ -393,6 +480,14 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   font-size: 12px;
+  transition: color 0.15s ease;
+}
+.monitor-jump-link:hover {
+  color: var(--accent);
+}
+.monitor-jump-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .monitor-chart-grid {
   display: grid;
@@ -427,7 +522,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   margin-bottom: 10px;
-  color: var(--danger, #d9534f);
+  color: var(--red);
 }
 .monitor-error-actions {
   display: inline-flex;
@@ -441,10 +536,75 @@ onBeforeUnmount(() => {
 .monitor-center-loading {
   margin: 12px 0;
 }
-.monitor-alert-table {
+.monitor-alert-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.monitor-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.monitor-stat-card--danger {
+  border-left-color: var(--red);
+}
+.monitor-stat-card--warn {
+  border-left-color: var(--amber);
+}
+.monitor-stat-label {
+  color: var(--muted);
+  font-size: var(--console-action-compact-size);
+}
+.monitor-stat-value {
+  color: var(--text);
+  font-size: var(--console-dialog-title-size);
+  line-height: 1.2;
+}
+.monitor-stat-total {
+  color: var(--muted);
+  font-size: var(--console-action-compact-size);
+}
+.monitor-alert-card {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
   overflow-x: auto;
 }
-.monitor-alert-table table {
-  min-width: 560px;
+.monitor-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.monitor-card-head h2 {
+  margin: 0;
+  font-size: var(--console-action-size);
+}
+.monitor-alert-card :deep(table) {
+  min-width: 760px;
+}
+.monitor-center-toolbar :deep(.n-button) {
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.monitor-center-toolbar :deep(.n-button:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 820px) {
+  .monitor-center-filters :deep(.n-select),
+  .monitor-center-filters :deep(.n-date-picker) {
+    width: 100%;
+  }
 }
 </style>

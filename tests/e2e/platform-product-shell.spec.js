@@ -640,12 +640,22 @@ test('监控中心聚合看板、告警、接入与诊断', async ({page}) => {
         ],
     }}));
     await page.route('**/api/platform-monitor/alerts', route=>route.fulfill({json:[{name:'CPU 告警',target:'fixture',severity:'warning',state:'firing',summary:'测试告警'}]}));
+    await page.route('**/api/platform-monitor/alert-rules', route=>route.fulfill({json:{
+        rules:[
+            {key:'node_down',title:'主机采集不可达',category:'主机',description:'节点主机采集器连续 1 分钟不可达',enabled:true,threshold:null,threshold_min:null,threshold_max:null,threshold_unit:'',severity:'critical',duration:'1m',default_threshold:null,default_severity:'critical',default_duration:'1m'},
+            {key:'node_cpu_high',title:'主机 CPU 使用率过高',category:'主机',description:'主机 CPU 使用率持续超过阈值',enabled:true,threshold:85,threshold_min:1,threshold_max:100,threshold_unit:'%',severity:'warning',duration:'5m',default_threshold:85,default_severity:'warning',default_duration:'5m'},
+        ],
+        updated_by:'admin',updated_at:'2026-01-01T00:00:00Z',rules_file:'/usr/local/prometheus/rules/ops-platform.yml',can_edit:true,
+    }}));
     await page.goto(base+'/app.html?platform_product=hci#/monitor');
     const monitor=page.locator('#page-monitor');
     await expect(monitor.getByRole('heading',{name:'节点 CPU 使用率'})).toBeVisible();
     await expect(monitor.getByRole('img',{name:/指标趋势/}).locator('canvas')).toBeVisible();
     await monitor.getByRole('button',{name:'告警中心'}).click();
     await expect(monitor.getByRole('cell',{name:'CPU 告警'})).toBeVisible();
+    await expect(monitor.getByText('告警规则配置',{exact:true})).toBeVisible();
+    await expect(monitor.locator('.alert-rules-table').getByText('主机采集不可达',{exact:true})).toBeVisible();
+    await expect(monitor.getByText('已启用 2 / 共 2 条')).toBeVisible();
     for (const name of ['环境维度','节点维度','进程维度','存储维度','网络维度']) {
         await expect(monitor.getByRole('button',{name,exact:true})).toHaveCount(0);
     }

@@ -1,0 +1,167 @@
+'use strict';
+const { test, expect } = require('@playwright/test');
+const express = require('express');
+const fs = require('node:fs');
+const path = require('node:path');
+
+let server;
+let base;
+const putBodies = [];
+const rules = [
+    {
+        key: 'node_down', title: '主机采集不可达', category: '主机', description: '节点主机采集器连续 1 分钟不可达',
+        enabled: true, threshold: null, threshold_min: null, threshold_max: null, threshold_unit: '',
+        severity: 'critical', duration: '1m', default_threshold: null, default_severity: 'critical', default_duration: '1m',
+    },
+    {
+        key: 'node_cpu_high', title: '主机 CPU 使用率过高', category: '主机', description: '主机 CPU 使用率持续超过阈值',
+        enabled: true, threshold: 85, threshold_min: 1, threshold_max: 100, threshold_unit: '%',
+        severity: 'warning', duration: '5m', default_threshold: 85, default_severity: 'warning', default_duration: '5m',
+    },
+    {
+        key: 'process_down', title: '进程采集不可达', category: '进程', description: '节点进程采集器连续 1 分钟不可达',
+        enabled: true, threshold: null, threshold_min: null, threshold_max: null, threshold_unit: '',
+        severity: 'warning', duration: '1m', default_threshold: null, default_severity: 'warning', default_duration: '1m',
+    },
+];
+const alerts = [
+    { name: '主机 CPU 使用率过高', target: '192.0.2.10', severity: 'critical', state: 'firing', summary: '当前 95%', active_at: '2026-12-21T08:00:00Z' },
+    { name: '主机内存使用率过高', target: '192.0.2.11', severity: 'warning', state: 'pending', summary: '当前 92%', active_at: '' },
+];
+
+function rulesView() {
+    return {
+        rules: rules.map((rule) => ({ ...rule })),
+        updated_by: 'admin',
+        updated_at: '2026-01-01T00:00:00Z',
+        rules_file: '/usr/local/prometheus/rules/ops-platform.yml',
+        can_edit: true,
+        applied: true,
+        apply_error: '',
+    };
+}
+
+test.beforeAll(async () => {
+    const app = express();
+    app.use(express.json());
+    const ui = path.resolve(__dirname, '../../Web_UI');
+    app.get('/api/auth/userinfo', (_req, res) => res.json({ success: true, data: { name: 'qa' } }));
+    app.get('/api/platform-products', (_req, res) => res.json({ items: [
+        { code: 'hci', name: 'HCI' }, { code: 'scp', name: 'SCP' }, { code: 'acg', name: 'ACG' },
+    ] }));
+    app.get('/api/platform-monitor', (_req, res) => res.json({ items: [], attempts: [], can_write: true }));
+    app.get('/api/platform-monitor/alerts', (_req, res) => res.json(alerts));
+    app.get('/api/platform-monitor/alert-rules', (_req, res) => res.json(rulesView()));
+    app.put('/api/platform-monitor/alert-rules', (req, res) => {
+        putBodies.push(req.body);
+        for (const item of req.body.rules || []) {
+            const target = rules.find((rule) => rule.key === item.key);
+            if (target) Object.assign(target, item);
+        }
+        res.json(rulesView());
+    });
+    app.use('/api', (_req, res) => res.json({ success: true, data: [], items: [] }));
+    app.use(express.static(ui));
+    app.get('/', (_req, res) => res.sendFile(path.join(ui, 'app.html')));
+    server = await new Promise((resolve) => {
+        const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+    });
+    base = 'http://127.0.0.1:' + server.address().port;
+});
+test.afterAll(async () => {
+    if (server) await new Promise((resolve) => server.close(resolve));
+});
+
+test('告警中心排版、告警状态与规则页面配置（暗色与浅色）', async ({ page }) => {
+    const shotDir = path.resolve(__dirname, '../../_work/monitor-alert-rules');
+    fs.mkdirSync(shotDir, { recursive: true });
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(String(error)));
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(base + '/app.html?platform_product=hci#/monitor');
+    const monitor = page.locator('#page-monitor');
+    await monitor.getByRole('button', { name: '告警中心', exact: true }).click();
+
+    // 统计卡
+    const stats = monitor.locator('.monitor-alert-stats');
+    await expect(stats.locator('.monitor-stat-card--danger')).toContainText('告警中');
+    await expect(stats.locator('.monitor-stat-card--danger')).toContainText('1');
+    await expect(stats.locator('.monitor-stat-card--warn')).toContainText('待触发');
+    await expect(stats.locator('.monitor-stat-card--warn')).toContainText('1');
+    await expect(stats).toContainText('已启用告警规则');
+    await expect(stats).toContainText('3 / 3');
+
+    // 当前告警状态与级别标签
+    const alertCard = monitor.locator('.monitor-alert-card');
+    await expect(alertCard).toContainText('当前告警');
+    await expect(alertCard).toContainText('共 2 条');
+    const firingRow = alertCard.getByRole('row').filter({ hasText: '主机 CPU 使用率过高' });
+    await expect(firingRow.locator('.alert-severity-tag')).toHaveText('严重');
+    await expect(firingRow.locator('.alert-state-tag')).toHaveText('告警中');
+    const pendingRow = alertCard.getByRole('row').filter({ hasText: '主机内存使用率过高' });
+    await expect(pendingRow.locator('.alert-severity-tag')).toHaveText('警告');
+    await expect(pendingRow.locator('.alert-state-tag')).toHaveText('待触发');
+    const firingColor = await firingRow.locator('.alert-severity-tag').evaluate((el) => getComputedStyle(el).color);
+    const warningColor = await pendingRow.locator('.alert-severity-tag').evaluate((el) => getComputedStyle(el).color);
+    expect(firingColor).not.toBe(warningColor);
+    const firingStateColor = await firingRow.locator('.alert-state-tag').evaluate((el) => getComputedStyle(el).color);
+    const pendingStateColor = await pendingRow.locator('.alert-state-tag').evaluate((el) => getComputedStyle(el).color);
+    expect(firingStateColor).not.toBe(pendingStateColor);
+
+    // 告警规则面板
+    const panel = monitor.getByRole('region', { name: '告警规则配置' });
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('已启用 3 / 共 3 条');
+    const cpuRow = panel.locator('tbody tr').filter({ hasText: '主机 CPU 使用率过高' });
+    await expect(cpuRow).toBeVisible();
+    const saveButton = panel.getByRole('button', { name: '保存配置' });
+    await expect(saveButton).toBeDisabled();
+
+    for (const theme of ['dark', 'light']) {
+        if (theme === 'light') {
+            await page.getByRole('button', { name: '切换浅色主题', exact: true }).click();
+            await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+        }
+        await page.screenshot({ path: path.join(shotDir, `${theme}.png`), fullPage: false });
+    }
+
+    // 按钮状态反馈：刷新按钮有过渡且悬停背景变化
+    const refreshButton = panel.getByRole('button', { name: '刷新' });
+    await expect(refreshButton).toHaveCSS('transition-property', /background-color/);
+    const baseBg = await refreshButton.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await refreshButton.hover();
+    await page.waitForTimeout(250);
+    const hoverBg = await refreshButton.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(hoverBg).not.toBe(baseBg);
+
+    // 修改阈值与开关后保存
+    const thresholdInput = cpuRow.locator('input');
+    await thresholdInput.fill('90');
+    await thresholdInput.blur();
+    const processRow = panel.locator('tbody tr').filter({ hasText: '进程采集不可达' });
+    await processRow.getByRole('switch').click();
+    await expect(processRow).toHaveClass(/alert-rule-row--off/);
+    await expect(panel).toContainText('已启用 2 / 共 3 条');
+    await expect(saveButton).toBeEnabled();
+    await saveButton.click();
+    await expect(panel).toContainText('已保存并生效');
+    await expect(saveButton).toBeDisabled();
+
+    expect(putBodies).toHaveLength(1);
+    const cpuPayload = putBodies[0].rules.find((item) => item.key === 'node_cpu_high');
+    const processPayload = putBodies[0].rules.find((item) => item.key === 'process_down');
+    expect(cpuPayload).toEqual({ key: 'node_cpu_high', enabled: true, threshold: 90, severity: 'warning', duration: '5m' });
+    expect(processPayload).toEqual({ key: 'process_down', enabled: false, threshold: null, severity: 'warning', duration: '1m' });
+
+    // 恢复默认后可以重新保存默认配置
+    await panel.getByRole('button', { name: '恢复默认' }).click();
+    await expect(panel).toContainText('已启用 3 / 共 3 条');
+    await expect(saveButton).toBeEnabled();
+
+    // 页面按钮点击反馈样式存在（transition 生效）
+    const tabButton = monitor.getByRole('button', { name: '告警中心', exact: true });
+    await expect(tabButton).toHaveCSS('transition-property', /color/);
+
+    expect(pageErrors).toEqual([]);
+});

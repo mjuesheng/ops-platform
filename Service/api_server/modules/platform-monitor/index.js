@@ -6,6 +6,7 @@ const { createStore } = require('./store');
 const { createService } = require('./service');
 const { createConfiguration } = require('./configuration');
 const { createSync } = require('./sync');
+const { createAlertRules } = require('./alert-rules');
 const { nodesOf } = require('./env-nodes');
 const monitor = require('../monitor');
 const targets = require('../targets');
@@ -30,9 +31,10 @@ function statesOf(value) {
     return result;
 }
 
-function createRouter({ pool, service, metrics, configuration }) {
+function createRouter({ pool, service, metrics, configuration, alertRules }) {
     const router = express.Router();
     const settings = configuration || (pool && createConfiguration({ pool }));
+    const rules = alertRules || (pool ? createAlertRules({ pool }) : null);
     if (!service) {
         service = createService({
             store: createStore(pool),
@@ -120,6 +122,21 @@ function createRouter({ pool, service, metrics, configuration }) {
         if (typeof timer.unref === 'function') timer.unref();
     } else if (sync) {
         log.warn('[采集目标同步] 定时同步已关闭（OPS_DISABLE_SCHEDULER=1），可在设置页手动同步');
+    }
+
+    if (rules) {
+        router.get('/alert-rules', handle(async (req,res) => {
+            res.set('Cache-Control', 'no-store').json({
+                ...(await rules.list()),
+                can_edit: req.platformActor.role === 'admin',
+            });
+        }));
+        router.put('/alert-rules', handle(async (req,res) => {
+            res.json({
+                ...(await rules.save(req.body, String(req.platformActor.id))),
+                can_edit: true,
+            });
+        }, { admin: true }));
     }
 
     router.get('/', handle(async (req,res) => {

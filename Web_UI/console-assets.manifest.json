@@ -1,14 +1,14 @@
 {
   "$comment": "由 scripts/check_console_assets.js --write 生成。重建 Web_UI/console-assets 后必须重新盖章。",
-  "generated_at": "2026-12-21T08:08:26.062Z",
-  "artifact_built_at": "2026-12-21T08:08:17.232Z",
+  "generated_at": "2026-12-21T08:57:01.116Z",
+  "artifact_built_at": "2026-12-21T08:56:51.577Z",
   "source": {
     "path": "frontend/src",
-    "file_count": 129,
-    "tree_sha256": "e12693bd95511443dd0057b6170ee139ffefbdce193c017bd30719705ae5b343"
+    "file_count": 130,
+    "tree_sha256": "b2bfd71d3b3da0d3c168331726c1406827b6671dcb5e5bd2d9315edd859bca09"
   },
   "files": {
-    "console.css": "ff3f360a24da6a4529525a6e5b8d85923377558734d9ec8ffd2f371b04230427",
-    "console.js": "24a84867ebfa72c1715d71981d4e48d1d6472ec2dc1d04dec3358409a01952ef"
+    "console.css": "773f6d470f8e395337809d6bde1ca8b71d5191e501b0481b602b570e92c4c6cc",
+    "console.js": "6c78dfd6a896a5d0a484599568a4b380a7d71af3fe9284d1753a1acb27c1f474"
   }
 }

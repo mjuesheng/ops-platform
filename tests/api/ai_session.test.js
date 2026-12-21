@@ -412,7 +412,7 @@ describe('ai_session 模块', () => {
       return buildApp(pool);
     };
 
-    it('回写 codex_thread_id，且 task_id 不转发给设备', async () => {
+    it('回写会话 id、daemon 与工号，且 task_id 不转发给设备', async () => {
       const query = jest.fn().mockResolvedValue([{ affectedRows: 1 }]);
       const res = await request(withTask({ query }))
         .post('/api/ai/sessions').set('Cookie', USER_COOKIE)
@@ -421,9 +421,41 @@ describe('ai_session 模块', () => {
       expect(res.status).toBe(200);
       expect(shenma.shenmaRequest.mock.calls[0][1].body.task_id).toBeUndefined();
       const [sql, params] = query.mock.calls[0];
-      expect(sql).toContain('UPDATE testclaw_results_new SET codex_thread_id');
-      expect(sql).toContain('COALESCE');
-      expect(params).toEqual(['c-abc', 'task_20261103_0001']);
+      expect(sql).toContain('UPDATE testclaw_results_new');
+      expect(sql).toContain('codex_thread_id = COALESCE(codex_thread_id, ?)');
+      expect(sql).toContain('codex_daemon_id = ?');
+      expect(sql).toContain('codex_employee_id = ?');
+      expect(params).toEqual(['c-abc', 'daemon-1', '59032', 'task_20261103_0001']);
+    });
+
+    it('带产品时回写会话信息并限定产品范围', async () => {
+      workspaceAgent.getMyRuntime.mockResolvedValue(READY_RUNTIME);
+      shenma.getValidToken.mockResolvedValue(TOKEN);
+      shenma.shenmaRequest.mockResolvedValue({ status: 200, json: { id: 'c-prod' } });
+      const calls = [];
+      const query = jest.fn().mockImplementation(async (sql, params) => {
+        calls.push([sql, params]);
+        if (sql.startsWith('SELECT 1 FROM testclaw_results_new')) return [[{ 1: 1 }]];
+        if (sql.startsWith('INSERT INTO ops_ai_session_product')) return [{}];
+        if (sql.startsWith('SELECT product_code')) return [[{ product_code: 'hci' }]];
+        if (sql.startsWith('UPDATE testclaw_results_new')) return [{ affectedRows: 1 }];
+        return [[]];
+      });
+      const app = express();
+      app.use(express.json());
+      app.use((req, _res, next) => { req.productCode = 'hci'; next(); });
+      app.use(aiSession.init({ query }));
+
+      const res = await request(app)
+        .post('/api/ai/sessions').set('Cookie', USER_COOKIE)
+        .send({ task_id: 'task_hci' });
+      expect(res.status).toBe(200);
+      const update = calls.find(([sql]) => sql.startsWith('UPDATE testclaw_results_new'));
+      expect(update).toBeTruthy();
+      expect(update[0]).toContain('codex_daemon_id = ?');
+      expect(update[0]).toContain('codex_employee_id = ?');
+      expect(update[0]).toContain('AND platform_product_code=?');
+      expect(update[1]).toEqual(['c-prod', 'daemon-1', '59032', 'task_hci', 'hci']);
     });
 
     it('不带 task_id 时不碰数据库', async () => {

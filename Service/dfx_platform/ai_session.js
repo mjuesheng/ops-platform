@@ -422,16 +422,22 @@ function init(dbPool) {
             }
             if (taskId && cid) {
                 try {
+                    // 连同 daemon / 工号一起写回：后台任务（看门狗）据此直连会话，
+                    // 不需要再靠环境反查维护人，也不会因旧记录缺字段轮询失败直到超时。
                     const [upd] = await dbPool.query(
-                        `UPDATE testclaw_results_new SET codex_thread_id = COALESCE(codex_thread_id, ?)
+                        `UPDATE testclaw_results_new
+                            SET codex_thread_id = COALESCE(codex_thread_id, ?),
+                                codex_daemon_id = ?, codex_employee_id = ?
                           WHERE result_id = ?` + (req.productCode ? ' AND platform_product_code=?' : ''),
-                        req.productCode ? [String(cid), taskId, req.productCode] : [String(cid), taskId]);
+                        req.productCode
+                            ? [String(cid), vt.daemonId, vt.actor, taskId, req.productCode]
+                            : [String(cid), vt.daemonId, vt.actor, taskId]);
                     if (upd.affectedRows === 0) {
                         log.warn(`[AISession] 会话 ${cid} 未挂到巡检记录：task_id=${taskId} 不存在`);
                     }
                 } catch (e) {
                     // 挂不上只影响列表里的会话链接，不能让已建好的会话凭空失败
-                    log.warn(`[AISession] 回写 codex_thread_id 失败: task_id=${taskId}, ${e.message}`);
+                    log.warn(`[AISession] 回写会话信息失败: task_id=${taskId}, ${e.message}`);
                 }
             }
             res.json(created);

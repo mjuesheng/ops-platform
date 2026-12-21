@@ -68,7 +68,9 @@ POST /api/ai/sessions
 
 `task_id` 可选，巡检下发时带上（即 `POST /api/testclaw/tasks` 返回的 task_id）。
 建会话成功后平台把设备返回的会话 id 回写到 `testclaw_results_new.codex_thread_id`
-（`COALESCE` 保留已有值），AI 运维历史列表据此给出「会话 ↗」直达链接。
+（`COALESCE` 保留已有值），同时写入本次运行时的 `codex_daemon_id` 与当前用户工号
+`codex_employee_id`（与定时巡检下发口径一致；带产品请求时 `WHERE` 追加 `platform_product_code`）。
+看门狗据此直连会话，不再按环境反查维护人。AI 运维历史列表据此给出「会话 ↗」直达链接。
 该字段不转发给设备；回写失败只记 warning，不影响会话创建本身。
 
 ---

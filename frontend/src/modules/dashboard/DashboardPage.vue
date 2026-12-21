@@ -13,16 +13,22 @@ import {
   Server,
   TriangleAlert,
 } from 'lucide-vue-next';
-import { DASHBOARD_SOURCES as SOURCES, getDashboardSource } from '../../api/dashboard';
+import {
+  DASHBOARD_SOURCES as SOURCES,
+  DASHBOARD_TIMEOUT_MS,
+  getDashboardSource,
+} from '../../api/dashboard';
+import { getMonitorAlerts } from '../../api/monitoring';
+import type { MonitorAlert } from '../monitoring/types';
 
 /**
  * 运维看板（原 Web_UI/pages/dashboard.js 的 Vue 迁移）。
  *
  * 行为与原实现一致：
- *  - 7 个统计接口并发加载（含超时 10s / 切换页面 abort / 过期请求丢弃）
+ *  - 8 个统计接口并发加载（7 个原有统计 + 监控中心告警；含超时 10s / 切换页面 abort / 过期请求丢弃）
  *  - 4 个指标卡、全景观测与 4 个面板的数字全部取自真实接口，不写示例值
- *  - 状态条、更新时间、异常列表、环境详情链接
- *  - 刷新按钮、查看告警跳转
+ *  - 状态条、更新时间、告警与异常合并列表、环境详情链接
+ *  - 刷新按钮、查看告警跳转（告警中心）
  *
  * 全景观测左侧集群节点只展示当前产品（window.PlatformProduct.current()），
  * 产品切换会整页刷新，因此在 setup 时读取一次即可。
@@ -91,6 +97,19 @@ interface DashboardData {
   testclaw?: TestclawStats;
   anomalies?: DashboardAnomaly[];
   envStats?: EnvStatItem[];
+  alerts?: MonitorAlert[];
+}
+
+interface AlertItem {
+  key: string;
+  severity: 'critical' | 'warning';
+  state: 'firing' | 'pending';
+  stateLabel: string;
+  name: string;
+  summary: string;
+  target: string;
+  ip: string | null;
+  timeInfo: { iso: string; label: string } | null;
 }
 
 type DashboardRouteName = 'test-suite' | 'ops' | 'environments' | 'monitor';
@@ -154,6 +173,7 @@ interface CometEdge {
 }
 
 const PRODUCT_LABELS: Record<ProductCode, string> = { hci: 'HCI', scp: 'SCP', acg: 'ACG' };
+const ALERT_SOURCE_LABEL = '监控告警';
 const SPARK_PATH = 'M1 20 L12 17 L22 18 L33 11 L44 13 L55 7 L66 9 L83 3';
 const COMET_EDGES: CometEdge[] = [
   { id: 'ds-in1', dur: '3.2s', resDur: '4.00s' },
@@ -172,6 +192,7 @@ const statusType = ref<'default' | 'warning' | 'success'>('default');
 const updatedIso = ref('');
 const updatedText = ref('—');
 const anomaliesFresh = ref(false);
+const alertsFresh = ref(false);
 const product = ref<ProductCode>(readProductCode());
 
 let controller: AbortController | undefined;
@@ -217,6 +238,8 @@ const metrics = computed<Metric[]>(() => {
   const errors = Array.isArray(monitor?.collectErrors) ? monitor.collectErrors.length : 0;
   const monitored = count(monitor?.monitored);
   const monitorTotal = count(monitor?.total);
+  const alertsReady = alertsAvailable.value;
+  const alertFiring = alertCounts.value.firing;
   return [
     {
       title: '测试套',
@@ -263,8 +286,10 @@ const metrics = computed<Metric[]>(() => {
       unit: '已启用',
       tag: '全部',
       tone: 'var(--pl)',
-      dot: monitor ? (errors > 0 ? 'danger' : 'ok') : 'warn',
-      footLeft: monitor ? `采集失败 ${errors}` : '数据暂不可用',
+      dot: monitor ? (errors > 0 || alertFiring > 0 ? 'danger' : 'ok') : 'warn',
+      footLeft: monitor
+        ? `采集失败 ${errors}${alertsReady ? ` · 告警中 ${alertFiring}` : ''}`
+        : '数据暂不可用',
       footRight: monitor && monitorTotal ? `覆盖 ${Math.round((monitored / monitorTotal) * 100)}%` : '',
       icon: Gauge,
       spark: SPARK_PATH,
@@ -370,19 +395,66 @@ const monitorRing = computed(() => {
   };
 });
 
-const anomalyMode = computed<'empty' | 'list' | 'unavailable'>(() => {
-  const anomalies = data.value.anomalies;
-  if (anomaliesFresh.value && !anomalies?.length) return 'empty';
-  if (anomalies?.length) return 'list';
-  return 'unavailable';
-});
-
 const anomalyItems = computed(() =>
   (Array.isArray(data.value.anomalies) ? data.value.anomalies : []).map((anomaly) => ({
     ...anomaly,
     timeInfo: timeInfo(anomaly.time),
   })),
 );
+
+const alertsAvailable = computed(() => data.value.alerts !== undefined);
+
+const alertCounts = computed(() => {
+  const alerts = Array.isArray(data.value.alerts) ? data.value.alerts : [];
+  const firing = alerts.filter((alert) => alert.state === 'firing').length;
+  return { total: alerts.length, firing, pending: alerts.length - firing };
+});
+
+const alertItems = computed<AlertItem[]>(() => {
+  const alerts = Array.isArray(data.value.alerts) ? data.value.alerts : [];
+  return alerts
+    .map((alert, index) => {
+      const severity: AlertItem['severity'] = alert.severity === 'critical' ? 'critical' : 'warning';
+      const state: AlertItem['state'] = alert.state === 'firing' ? 'firing' : 'pending';
+      return {
+        key: `${alert.name || 'alert'}-${alert.target || index}-${index}`,
+        severity,
+        state,
+        stateLabel: state === 'firing' ? '告警中' : '待触发',
+        name: String(alert.name || '').trim() || '监控告警',
+        summary: String(alert.summary || '').trim(),
+        target: String(alert.target || '').trim(),
+        ip: alertIp(alert.target),
+        timeInfo: timeInfo(alert.active_at),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.severity !== 'critical') - Number(b.severity !== 'critical') ||
+        Number(a.state !== 'firing') - Number(b.state !== 'firing'),
+    );
+});
+
+// 告警与异常合并展示：有任意数据即列表，两者都成功返回且为空才算空态
+const attentionMode = computed<'empty' | 'list' | 'unavailable'>(() => {
+  if (alertItems.value.length || anomalyItems.value.length) return 'list';
+  if (alertsFresh.value && anomaliesFresh.value) return 'empty';
+  return 'unavailable';
+});
+
+const attentionMeta = computed(() => {
+  const parts: string[] = [];
+  if (alertsAvailable.value) {
+    parts.push(`告警中 ${alertCounts.value.firing} · 待触发 ${alertCounts.value.pending}`);
+  }
+  parts.push('近 24 小时异常');
+  return parts.join(' · ');
+});
+
+function alertIp(target: unknown): string | null {
+  const host = String(target ?? '').trim().replace(/:\d+$/, '');
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ? host : null;
+}
 
 function timeInfo(value: unknown): { iso: string; label: string } | null {
   if (!value) return null;
@@ -423,6 +495,10 @@ const panorama = computed(() => {
   const collectEnabled = ops ? count(ops.collectEnabled) : null;
   const issueCount = ops ? count(ops.issueCount) : null;
   const anomaliesCount = anomalies ? anomalies.length : null;
+  const alertsReady = alertsAvailable.value;
+  const alertTotal = alertCounts.value.total;
+  const alertFiring = alertCounts.value.firing;
+  const alertPending = alertCounts.value.pending;
   const inspectTotal = inspections ? aiTotal('total') : null;
   const inspectDone = inspections ? aiTotal('completed') : null;
   const inspectUnconfirmed = inspections ? aiTotal('unconfirmed') : null;
@@ -472,11 +548,15 @@ const panorama = computed(() => {
     },
     {
       key: 'anomalies',
-      tone: 'danger',
+      tone: alertFiring > 0 ? 'danger' : 'amber',
       icon: 'alert',
       name: '异常告警',
-      sub: anomalies ? '近 24 小时' : '数据暂不可用',
-      num: anomaliesCount ?? '—',
+      sub: alertsReady
+        ? alertTotal
+          ? `告警中 ${alertFiring} · 待触发 ${alertPending}`
+          : '暂无监控告警'
+        : '数据暂不可用',
+      num: alertsReady ? alertTotal : '—',
     },
   ];
 
@@ -585,6 +665,10 @@ const panorama = computed(() => {
     inspectEnabled,
     suiteStats,
     anomaliesCount,
+    alertTotal,
+    alertFiring,
+    alertPending,
+    alertsReady,
     inspectUnconfirmed,
     rightNodes,
     bars,
@@ -606,8 +690,8 @@ async function refresh() {
   loading.value = true;
   setStatus('正在刷新数据…');
 
-  const results = await Promise.allSettled(
-    SOURCES.map(async ([key, , path]) => {
+  const results = await Promise.allSettled([
+    ...SOURCES.map(async ([key, , path]) => {
       const json = await getDashboardSource<Record<string, unknown>>(path, current.signal);
       if (key === 'pipelineStats') return isRecord(json.suite) ? json.suite : {};
       if (key === 'anomalies') {
@@ -617,7 +701,12 @@ async function refresh() {
       if (key === 'envStats') return Array.isArray(json.data) ? json.data : [];
       return json;
     }),
-  );
+    (async () => {
+      const alerts = await getMonitorAlerts(current.signal, DASHBOARD_TIMEOUT_MS);
+      if (!Array.isArray(alerts)) throw new Error('Invalid alert data');
+      return alerts;
+    })(),
+  ]);
   if (seq !== requestSeq) return;
 
   controller = undefined;
@@ -627,6 +716,7 @@ async function refresh() {
   const failed: string[] = [];
   const next: DashboardData = { ...data.value };
   results.forEach((result, index) => {
+    if (index >= SOURCES.length) return;
     const [key, label] = SOURCES[index];
     if (key === 'anomalies') anomaliesFresh.value = result.status === 'fulfilled';
     if (result.status !== 'fulfilled') {
@@ -657,9 +747,16 @@ async function refresh() {
         break;
     }
   });
+  const alertResult = results[SOURCES.length];
+  alertsFresh.value = alertResult?.status === 'fulfilled';
+  if (alertResult?.status === 'fulfilled') {
+    next.alerts = alertResult.value as MonitorAlert[];
+  } else {
+    failed.push(ALERT_SOURCE_LABEL);
+  }
   data.value = next;
 
-  if (failed.length < SOURCES.length) {
+  if (failed.length < SOURCES.length + 1) {
     const now = new Date();
     updatedIso.value = now.toISOString();
     updatedText.value = now.toLocaleString('zh-CN', { hour12: false });
@@ -667,12 +764,18 @@ async function refresh() {
   if (failed.length) {
     setStatus('刷新失败：' + failed.join('、'), 'warning');
   } else {
+    const alerts = Array.isArray(data.value.alerts) ? data.value.alerts : [];
+    const firing = alerts.filter((alert) => alert.state === 'firing').length;
     const anomalies = data.value.anomalies || [];
+    const alertText = alerts.length
+      ? `监控告警 ${alerts.length} 条（告警中 ${firing}）`
+      : '暂无监控告警';
+    const anomalyText = anomalies.length
+      ? `已列出近 24 小时最近 ${anomalies.length} 条异常`
+      : '近 24 小时暂无异常记录';
     setStatus(
-      anomalies.length
-        ? `已列出近 24 小时最近 ${anomalies.length} 条异常`
-        : '近 24 小时暂无异常记录',
-      anomalies.length ? 'warning' : 'success',
+      `${alertText} · ${anomalyText}`,
+      alerts.length || anomalies.length ? 'warning' : 'success',
     );
   }
 }
@@ -724,6 +827,11 @@ onBeforeUnmount(() => {
         <NButton size="small" @click="goAlerts">
           <template #icon><Activity :size="14" aria-hidden="true" /></template>
           查看告警
+          <span
+            v-if="panorama.alertTotal"
+            class="alert-badge"
+            aria-hidden="true"
+          >{{ panorama.alertTotal }}</span>
         </NButton>
       </div>
     </div>
@@ -991,7 +1099,9 @@ onBeforeUnmount(() => {
           <span class="pc-k">数据与基线</span>
           <span class="pc-v">
             监控采集 <b>{{ panorama.monitored ?? '—' }}</b> · 日志采集 <b>{{ panorama.collectEnabled ?? '—' }}</b>
-            · 测试套 <b>{{ panorama.suiteStats.total ?? '—' }}</b> · 异常告警 <b>{{ panorama.anomaliesCount ?? '—' }}</b>
+            · 测试套 <b>{{ panorama.suiteStats.total ?? '—' }}</b> · 监控告警
+            <b>{{ panorama.alertsReady ? panorama.alertTotal : '—' }}</b>
+            <template v-if="panorama.alertsReady && panorama.alertFiring">（告警中 {{ panorama.alertFiring }}）</template>
           </span>
         </div>
         <div class="pc-foot">
@@ -1084,17 +1194,46 @@ onBeforeUnmount(() => {
       <section class="panel" aria-labelledby="dashboard-anomalies-title">
         <header class="sec-head" :style="{ '--tone': 'var(--r)' }">
           <span class="sec-ico"><TriangleAlert :size="14" :stroke-width="1.8" aria-hidden="true" /></span>
-          <h2 id="dashboard-anomalies-title" class="sec-title">近期异常</h2>
-          <span class="sec-meta">近 24 小时 · 最近 6 条</span>
+          <h2 id="dashboard-anomalies-title" class="sec-title">近期告警与异常</h2>
+          <span class="sec-meta">{{ attentionMeta }}</span>
         </header>
         <div id="dashboard-activity-list">
           <NSpin v-if="!loaded" size="small" />
-          <div v-else-if="anomalyMode === 'empty'" class="ds-empty">暂无近期异常</div>
-          <ul v-else-if="anomalyMode === 'list'" class="anom-list dashboard-attention-list">
+          <div v-else-if="attentionMode === 'empty'" class="ds-empty">暂无近期告警与异常</div>
+          <ul v-else-if="attentionMode === 'list'" class="anom-list dashboard-attention-list">
+            <li
+              v-for="alert in alertItems"
+              :key="alert.key"
+              class="anom-item"
+              :data-level="alert.severity"
+              data-kind="alert"
+              :title="alert.summary || alert.name"
+            >
+              <span class="anom-tag">{{ alert.severity === 'critical' ? '严重' : '警告' }}</span>
+              <div class="anom-main">
+                <strong>{{ alert.name }}</strong>
+                <div class="anom-meta">
+                  <span class="anom-state" :data-state="alert.state">{{ alert.stateLabel }}</span>
+                  <RouterLink
+                    v-if="alert.ip"
+                    class="dashboard-env-link"
+                    :to="{ name: 'environments', query: { envIp: alert.ip } }"
+                  >{{ alert.ip }}</RouterLink>
+                  <span v-else-if="alert.target">{{ alert.target }}</span>
+                  <span v-if="alert.timeInfo">{{ alert.timeInfo.label }}</span>
+                </div>
+              </div>
+              <RouterLink
+                class="anom-go"
+                :to="{ name: 'monitor', query: { tab: 'alerts' } }"
+                :aria-label="`在告警中心查看 ${alert.name}`"
+              >查看</RouterLink>
+            </li>
             <li
               v-for="(anomaly, index) in anomalyItems"
-              :key="index"
+              :key="`anomaly-${index}`"
               class="anom-item"
+              data-kind="anomaly"
               :data-level="anomaly.level === 'critical' ? 'critical' : 'warning'"
             >
               <span class="anom-tag">{{ anomaly.level === 'critical' ? '严重' : '警告' }}</span>
@@ -1283,6 +1422,21 @@ onBeforeUnmount(() => {
   gap: 6px;
   flex-wrap: wrap;
   align-items: center;
+}
+.dashboard-actions .alert-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: var(--ds-radius-pill);
+  background: color-mix(in srgb, var(--r) 16%, transparent);
+  color: var(--r);
+  font-family: var(--mono);
+  font-size: var(--ds-fs-10);
+  line-height: 1;
 }
 
 /* 状态提示：紧凑 pill（覆盖旧 #dashboard-status 样式） */
@@ -1622,6 +1776,38 @@ onBeforeUnmount(() => {
   font-size: var(--ds-fs-105);
   color: var(--t3);
   white-space: nowrap;
+}
+.anom-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--ds-radius-pill);
+  font-size: var(--ds-fs-10);
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  white-space: nowrap;
+}
+.anom-state[data-state="firing"] {
+  --tone: var(--r);
+}
+.anom-state[data-state="pending"] {
+  --tone: var(--y);
+}
+.anom-go {
+  font-size: var(--ds-fs-105);
+  color: var(--c);
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 1px solid transparent;
+  transition: border-color .2s;
+}
+.anom-go:hover {
+  border-color: currentColor;
+}
+.anom-go:focus-visible {
+  outline: 2px solid var(--c);
+  outline-offset: 2px;
+  border-radius: var(--ds-radius-2);
 }
 
 /* 运维任务 */

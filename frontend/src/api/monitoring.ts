@@ -26,9 +26,13 @@ export function getMonitorOverview(signal: AbortSignal): Promise<Overview> {
   return apiJson<Overview>(MONITOR_API, { signal, validate: statusValidate('监控查询失败') });
 }
 
-export function getMonitorAlerts(signal: AbortSignal): Promise<MonitorAlert[]> {
+export function getMonitorAlerts(
+  signal: AbortSignal,
+  timeoutMs = 0,
+): Promise<MonitorAlert[]> {
   return apiJson<MonitorAlert[]>(`${MONITOR_API}/alerts`, {
     signal,
+    timeoutMs,
     validate: statusValidate('监控查询失败'),
   });
 }

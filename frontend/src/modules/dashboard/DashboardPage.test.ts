@@ -40,6 +40,24 @@ const INITIAL: Record<string, unknown> = {
     ],
   },
   '/api/testclaw/env-stats': { data: [{ suspected_bug: 1, pending: 0 }, { suspected_bug: 0, pending: 2 }] },
+  '/api/platform-monitor/alerts': [
+    {
+      name: '主机 CPU 使用率过高',
+      target: '192.0.2.60:9100',
+      severity: 'critical',
+      state: 'firing',
+      summary: 'CPU 使用率 93%',
+      active_at: '2026-11-20T08:05:00Z',
+    },
+    {
+      name: '进程采集不可达',
+      target: '192.0.2.61',
+      severity: 'warning',
+      state: 'pending',
+      summary: '',
+      active_at: '2026-11-20T08:10:00Z',
+    },
+  ],
 };
 
 let currentData: Record<string, unknown>;
@@ -95,10 +113,10 @@ async function mountPage() {
 }
 
 describe('DashboardPage · 加载与指标', () => {
-  it('并发请求 7 个看板接口，指标/面板/状态/更新时间按原口径渲染', async () => {
+  it('并发请求 8 个看板接口，指标/面板/状态/更新时间按原口径渲染', async () => {
     const w = await mountPage();
 
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
     for (const path of Object.keys(INITIAL)) {
       expect(fetchMock.mock.calls.some((c) => String(c[0]) === path)).toBe(true);
     }
@@ -111,7 +129,7 @@ describe('DashboardPage · 加载与指标', () => {
       '#/test-suite', '#/ops', '#/environments', '#/monitor',
     ]);
 
-    expect(w.find('#dashboard-status').text()).toBe('已列出近 24 小时最近 2 条异常');
+    expect(w.find('#dashboard-status').text()).toBe('监控告警 2 条（告警中 1） · 已列出近 24 小时最近 2 条异常');
     expect(w.find('#dashboard-status').attributes('data-status')).toBe('warning');
     expect(w.find('#dashboard-update-time').text()).not.toBe('—');
 
@@ -128,6 +146,7 @@ describe('DashboardPage · 加载与指标', () => {
     expect(w.find('#dashboard-testclaw-summary').findAll('.ring .val').length).toBe(4);
     expect(w.find('#dashboard-monitor-summary').text()).toContain('无离线告警');
     expect(w.find('#dashboard-monitor-summary').text()).toContain('24');
+    expect(w.find('#dashboard-kpi-grid').text()).toContain('采集失败 1 · 告警中 1');
     expect(w.find('#dashboard-issue-summary').text()).toContain('17/21');
     expect(w.find('#dashboard-issue-summary').text()).toContain('192.0.2.35');
     expect(w.find('#dashboard-issue-summary').find('.ring')).toBeTruthy();
@@ -150,8 +169,20 @@ describe('DashboardPage · 加载与指标', () => {
     expect(w.text()).toContain('采集异常测试记录');
     expect(w.text()).toContain('环境存储容量预警');
     expect(w.find('#dashboard-issue-summary a').attributes('href')).toBe('#/environments?envIp=192.0.2.35');
-    expect(w.find('.dashboard-attention-list a.dashboard-env-link').attributes('href')).toBe('#/environments?envIp=192.0.2.35');
-    expect(w.findAll('.anom-tag').map((t) => t.text())).toEqual(['严重', '警告']);
+    // 告警行在前：严重告警（firing）→ 警告告警（pending）→ 异常行
+    const rows = w.findAll('.dashboard-attention-list .anom-item');
+    expect(rows).toHaveLength(4);
+    expect(rows.map((r) => r.attributes('data-kind'))).toEqual(['alert', 'alert', 'anomaly', 'anomaly']);
+    expect(rows[0].text()).toContain('主机 CPU 使用率过高');
+    expect(rows[0].find('.anom-state').text()).toBe('告警中');
+    expect(rows[0].find('.anom-state').attributes('data-state')).toBe('firing');
+    expect(rows[0].find('a.dashboard-env-link').attributes('href')).toBe('#/environments?envIp=192.0.2.60');
+    expect(rows[0].find('a.anom-go').attributes('href')).toBe('#/monitor?tab=alerts');
+    expect(rows[1].find('.anom-state').text()).toBe('待触发');
+    expect(rows[1].find('a.anom-go').attributes('href')).toBe('#/monitor?tab=alerts');
+    expect(rows[2].find('a.dashboard-env-link').attributes('href')).toBe('#/environments?envIp=192.0.2.35');
+    expect(w.find('.dashboard-attention-list a.dashboard-env-link').attributes('href')).toBe('#/environments?envIp=192.0.2.60');
+    expect(w.findAll('.anom-tag').map((t) => t.text())).toEqual(['严重', '警告', '严重', '警告']);
     w.unmount();
   });
 
@@ -167,7 +198,7 @@ describe('DashboardPage · 加载与指标', () => {
     await flushPromises();
     await flushPromises();
 
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    expect(fetchMock).toHaveBeenCalledTimes(16);
     expect(w.find('#dashboard-kpi-grid').text()).toContain('50%');
     w.unmount();
   });
@@ -186,13 +217,41 @@ describe('DashboardPage · 加载与指标', () => {
     w.unmount();
   });
 
-  it('异常为空时显示空态与成功状态', async () => {
+  it('告警与异常都为空时显示空态与成功状态', async () => {
     currentData['/api/dashboard/anomalies?limit=6'] = { data: [] };
+    currentData['/api/platform-monitor/alerts'] = [];
     const w = await mountPage();
 
-    expect(w.find('#dashboard-status').text()).toBe('近 24 小时暂无异常记录');
+    expect(w.find('#dashboard-status').text()).toBe('暂无监控告警 · 近 24 小时暂无异常记录');
     expect(w.find('#dashboard-status').attributes('data-status')).toBe('success');
-    expect(w.find('#dashboard-activity-list').text()).toContain('暂无近期异常');
+    expect(w.find('#dashboard-activity-list').text()).toContain('暂无近期告警与异常');
+    w.unmount();
+  });
+
+  it('仅告警为空时仍显示异常列表，状态提示暂无监控告警', async () => {
+    currentData['/api/platform-monitor/alerts'] = [];
+    const w = await mountPage();
+
+    expect(w.find('#dashboard-status').text()).toBe('暂无监控告警 · 已列出近 24 小时最近 2 条异常');
+    expect(w.findAll('.dashboard-attention-list .anom-item')).toHaveLength(2);
+    expect(w.find('#dashboard-kpi-grid').text()).toContain('采集失败 1');
+    expect(w.find('#dashboard-kpi-grid').text()).toContain('告警中 0');
+    expect(w.find('#dashboard-panorama').text()).toContain('暂无监控告警');
+    w.unmount();
+  });
+
+  it('监控告警接口失败时提示监控告警，异常列表仍展示且不出现告警计数', async () => {
+    currentData['/api/platform-monitor/alerts'] = undefined;
+    const w = await mountPage();
+
+    const status = w.find('#dashboard-status').text();
+    expect(status).toContain('刷新失败');
+    expect(status).toContain('监控告警');
+    expect(status).not.toContain('告警中 0');
+    const nums = w.findAll('.pnode-num').map((n) => n.text());
+    expect(nums[3]).toBe('—');
+    expect(w.findAll('.dashboard-attention-list .anom-item')).toHaveLength(2);
+    expect(w.find('#dashboard-kpi-grid').text()).not.toContain('告警中');
     w.unmount();
   });
 });
@@ -209,7 +268,7 @@ describe('DashboardPage · 交互与生命周期', () => {
 
   it('进入看板事件触发刷新，离开事件中止在途请求', async () => {
     const w = await mountPage();
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
 
     let release: (value: unknown) => void = () => {};
     const signals: AbortSignal[] = [];
@@ -222,8 +281,8 @@ describe('DashboardPage · 交互与生命周期', () => {
 
     window.dispatchEvent(new Event('dashboard-activate'));
     await flushPromises();
-    expect(fetchMock).toHaveBeenCalledTimes(14);
-    expect(signals.length).toBe(7);
+    expect(fetchMock).toHaveBeenCalledTimes(16);
+    expect(signals.length).toBe(8);
     expect(signals.every((s) => !s.aborted)).toBe(true);
 
     window.dispatchEvent(new Event('dashboard-deactivate'));
@@ -239,7 +298,7 @@ describe('DashboardPage · 交互与生命周期', () => {
     const w = await mountPage();
     const status = w.find('#dashboard-status').text();
     expect(status).toContain('刷新失败');
-    for (const label of ['监控覆盖', '环境状态', '运维配置', '测试套', '巡检记录', '近期异常', '巡检结果']) {
+    for (const label of ['监控覆盖', '环境状态', '运维配置', '测试套', '巡检记录', '近期异常', '巡检结果', '监控告警']) {
       expect(status).toContain(label);
     }
     expect(w.find('#dashboard-update-time').text()).toBe('—');

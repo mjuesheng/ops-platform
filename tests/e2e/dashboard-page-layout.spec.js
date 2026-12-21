@@ -23,6 +23,24 @@ const ANOMALIES = {
     ],
 };
 const ENV_STATS = { data: [{ suspected_bug: 1, pending: 0 }, { suspected_bug: 0, pending: 2 }] };
+const ALERTS = [
+    {
+        name: '主机 CPU 使用率过高',
+        target: '10.57.3.109:9100',
+        severity: 'critical',
+        state: 'firing',
+        summary: 'CPU 使用率 93%',
+        active_at: '2026-12-17T19:10:00Z',
+    },
+    {
+        name: '进程采集不可达',
+        target: '10.103.243.105',
+        severity: 'warning',
+        state: 'pending',
+        summary: '',
+        active_at: '2026-12-17T19:15:00Z',
+    },
+];
 
 test.beforeAll(async () => {
     const app = express();
@@ -38,6 +56,7 @@ test.beforeAll(async () => {
     app.get('/api/testclaw/stats', (_req, res) => res.json(TESTCLAW));
     app.get('/api/dashboard/anomalies', (_req, res) => res.json(ANOMALIES));
     app.get('/api/testclaw/env-stats', (_req, res) => res.json(ENV_STATS));
+    app.get('/api/platform-monitor/alerts', (_req, res) => res.json(ALERTS));
     app.use('/api', (_req, res) => res.json({ success: true, data: [], items: [] }));
     app.use(express.static(ui));
     app.get('/', (_req, res) => res.sendFile(path.join(ui, 'app.html')));
@@ -139,7 +158,7 @@ test('运维看板按全景观测样式重做，使用真实数据并适配浅/�
             expect(metrics.pnodeSubs[1]).toBe('采集失败 1 次');
             expect(metrics.pnodeSubs[2]).toBe('共 56 台环境');
             expect(metrics.pnodeSubs[3]).toBe('完成 200 · 失败 3');
-            expect(metrics.pnodeSubs[4]).toBe('近 24 小时');
+            expect(metrics.pnodeSubs[4]).toBe('告警中 1 · 待触发 1');
             // 链路双向箭头：5 条链路各 1 个正向 + 1 个回流
             expect(metrics.arrowCount).toBe(10);
             expect(metrics.arrowRevCount).toBe(5);
@@ -189,8 +208,8 @@ test('运维看板按全景观测样式重做，使用真实数据并适配浅/�
             expect(metrics.opsText).toContain('启用巡检 1/56');
             expect(metrics.opsText).toContain('日志采集 1/56');
             expect(metrics.opsText).toContain('有待确认结果 1 个环境');
-            expect(metrics.anomTags).toEqual(['警告', '严重']);
-            expect(metrics.status).toBe('已列出近 24 小时最近 2 条异常');
+            expect(metrics.anomTags).toEqual(['严重', '警告', '警告', '严重']);
+            expect(metrics.status).toBe('监控告警 2 条（告警中 1） · 已列出近 24 小时最近 2 条异常');
             expect(metrics.statusType).toBe('warning');
             expect(metrics.issueText).toContain('19/56');
             expect(metrics.collectIps).toEqual(['10.57.3.109']);

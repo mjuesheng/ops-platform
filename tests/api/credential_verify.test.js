@@ -680,7 +680,7 @@ describe('GET /api/gitlab/validate-token 已移除', () => {
 
     test('前端不再调用 validate-token', () => {
         const src = fs.readFileSync(
-            require('path').join(__dirname, '../../Web_UI/pages/settings.js'), 'utf8');
+            require('path').join(__dirname, '../../frontend/src/api/settings.ts'), 'utf8');
         expect(src).not.toContain('/api/gitlab/validate-token');
         expect(src).toContain('/api/credentials/verify');
     });

@@ -57,6 +57,8 @@ if (!customElements.get('dfx-pipeline-inspection-page'))
   customElements.define('dfx-pipeline-inspection-page', class extends WidgetHost {});
 if (!customElements.get('dfx-ai-assistant-page'))
   customElements.define('dfx-ai-assistant-page', class extends WidgetHost {});
+if (!customElements.get('dfx-settings-page'))
+  customElements.define('dfx-settings-page', class extends WidgetHost {});
 </script>
 <script setup lang="ts">
 import ListPagination from './ListPagination.vue';
@@ -78,6 +80,7 @@ import TestSuitePage from '../modules/pipeline/TestSuitePage.vue';
 import PipelineDetailPage from '../modules/pipeline/PipelineDetailPage.vue';
 import PipelineInspectionPage from '../modules/pipeline/PipelineInspectionPage.vue';
 import AiAssistantPage from '../modules/ai-assistant/AiAssistantPage.vue';
+import SettingsPage from '../modules/settings/SettingsPage.vue';
 import { NButton, NCard, NEmpty, NSpin, NStatistic } from 'naive-ui';
 import {
   Activity,
@@ -169,6 +172,7 @@ function typeFor(host: HTMLElement) {
     <PipelineDetailPage v-else-if="host.localName === 'dfx-pipeline-detail-page'" />
     <PipelineInspectionPage v-else-if="host.localName === 'dfx-pipeline-inspection-page'" />
     <AiAssistantPage v-else-if="host.localName === 'dfx-ai-assistant-page'" />
+    <SettingsPage v-else-if="host.localName === 'dfx-settings-page'" />
     <SmartTable
       v-else-if="host.localName === 'dfx-smart-table'"
       :host="host"

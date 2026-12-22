@@ -16,7 +16,7 @@
     <script src="common/api.js?v=b702d98122"></script>
     <!-- 必须在 nav.js 之前：nav.js 的 pageModules 是立即求值，
          其中引用的 init/destroy 函数此刻必须已定义，否则抛 ReferenceError 导致全局导航失效 -->
-    <script src="common/nav.js?v=4d7a9ee772"></script>
+    <script src="common/nav.js?v=57e1051dcd"></script>
     <script src="pages/issue-shared.js?v=af08d965fa"></script>
     <script src="pages/detail-actions.js?v=59bf54d7e8"></script>
     <script src="pages/batch-ops.js?v=89479cb005"></script>
@@ -26,7 +26,6 @@
     <script src="pages/log-detail.js?v=6028841935"></script>
     <script src="pages/inspection-detail.js?v=63a2b3b72e"></script>
     <script src="pages/testclaw-detail.js?v=45d3f6840e"></script>
-    <script src="pages/settings.js?v=c7d9763b1d"></script>
     <link rel="stylesheet" href="css/base.css?v=93a9e3f50c">
     <link rel="stylesheet" href="css/components.css?v=cb9a1a5a9c">
     <link rel="stylesheet" href="css/pages.css?v=f8fdb60b21">
@@ -46,9 +45,9 @@
             animation: tcJumpFade 3s ease-out forwards;
         }
     </style>
-    <link rel="stylesheet" href="console-assets/console.css?v=97daa7729a">
+    <link rel="stylesheet" href="console-assets/console.css?v=375860b34b">
     <link rel="stylesheet" href="css/component-alignment.css?v=5ed76871d8">
-    <script type="module" src="console-assets/console.js?v=fab3e68a00"></script>
+    <script type="module" src="console-assets/console.js?v=550697e3b9"></script>
     <link rel="stylesheet" href="css/platform-8191.css?v=7204e27668">
 </head>
 <body>
@@ -455,140 +454,7 @@
             </div>
 
             <div id="page-settings" class="page-container">
-                <div class="header">
-                    <div>
-                        <h1>系统设置</h1>
-                        <p class="sub">定时任务与系统配置</p>
-                    </div>
-                </div>
-
-                <!-- Tab切换栏 -->
-                <div class="tab-bar">
-                    <button class="tab-btn" data-tab="schedule" onclick="settingsSwitchTab('schedule', true)">定时任务</button>
-                    <button class="tab-btn" data-tab="gitlab" onclick="settingsSwitchTab('gitlab', true)">GitLab Token</button>
-                    <button class="tab-btn" data-tab="crh" onclick="settingsSwitchTab('crh', true)">CRH Token</button>
-                    <button class="tab-btn" data-tab="monitor" onclick="settingsSwitchTab('monitor', true)">监控接入</button>
-                    <button class="tab-btn active" data-tab="ai" onclick="settingsSwitchTab('ai', true)">AI配置</button>
-                </div>
-
-                <!-- 定时任务Tab -->
-                <div class="tab-content" id="settings-tab-schedule">
-                    <div id="settings-schedule-content">
-                        <!-- 动态生成任务配置区域 -->
-                    </div>
-                </div>
-
-                <!-- GitLab Token Tab -->
-                <div class="tab-content" id="settings-tab-gitlab">
-                    <div id="settings-gitlab-content">
-                        <!-- 动态生成GitLab Token配置区域 -->
-                    </div>
-                </div>
-
-                <!-- CRH Token Tab -->
-                <div class="tab-content" id="settings-tab-crh">
-                    <div id="settings-crh-content">
-                        <!-- 动态生成CRH Token配置区域 -->
-                    </div>
-                </div>
-
-                <div class="tab-content" id="settings-tab-monitor">
-                    <section class="monitor-connection-panel" aria-labelledby="settings-monitor-title">
-                        <header class="monitor-connection-header">
-                            <div>
-                                <h2 id="settings-monitor-title">监控数据源与接入地址</h2>
-                                <p>监控看板与告警中心读取 Prometheus 数据源，环境接入与看板跳转使用 ACG console 地址。两项设置适用于所有产品。原采集器运维与诊断沿用部署配置。</p>
-                            </div>
-                            <dfx-button id="settings-monitor-retry" hidden onclick="loadSettingsMonitorConnection()"
-                                data-kind="default" data-icon="refresh" data-label="重新加载"></dfx-button>
-                        </header>
-                        <p id="settings-monitor-status" class="monitor-connection-status" role="status"></p>
-                        <form onsubmit="event.preventDefault(); settingsSaveMonitorConnection()">
-                            <fieldset id="settings-monitor-form" hidden disabled>
-                                <div class="monitor-connection-fields">
-                                    <label>
-                                        <span>数据源地址（Prometheus）</span>
-                                        <input type="url" id="settings-monitor-prometheus" autocomplete="off"
-                                            spellcheck="false" maxlength="2048" aria-describedby="settings-monitor-prometheus-source"
-                                            oninput="settingsMonitorConnectionEdited()">
-                                        <small id="settings-monitor-prometheus-source"></small>
-                                    </label>
-                                    <label>
-                                        <span>监控平台地址（ACG console）</span>
-                                        <input type="url" id="settings-monitor-console" autocomplete="off"
-                                            spellcheck="false" maxlength="2048" aria-describedby="settings-monitor-console-source"
-                                            oninput="settingsMonitorConnectionEdited()">
-                                        <small id="settings-monitor-console-source"></small>
-                                    </label>
-                                </div>
-                                <div class="monitor-connection-fields">
-                                    <label>
-                                        <span>采集目标同步</span>
-                                        <label style="display:flex;align-items:center;gap:6px;color:var(--t)">
-                                            <input type="checkbox" id="settings-monitor-sync-enabled" style="inline-size:auto"
-                                                onchange="settingsMonitorConnectionEdited()">
-                                            从监控平台同步采集目标
-                                        </label>
-                                        <small>开启后，监控平台已接入的环境会自动写成本机 Prometheus 的采集目标。</small>
-                                    </label>
-                                    <label>
-                                        <span>自动同步周期（分钟）</span>
-                                        <input type="number" id="settings-monitor-sync-interval" min="1" max="1440" step="1"
-                                            autocomplete="off" oninput="settingsMonitorConnectionEdited()">
-                                        <small>1~1440 分钟，改动保存后立即生效，不需要重启服务。</small>
-                                    </label>
-                                </div>
-                                <div class="monitor-connection-fields">
-                                    <label>
-                                        <span>参与同步的产品</span>
-                                        <span style="display:flex;flex-wrap:wrap;gap:14px">
-                                            <label style="display:flex;align-items:center;gap:6px;color:var(--t)">
-                                                <input type="checkbox" class="settings-monitor-sync-product" value="acg"
-                                                    style="inline-size:auto" onchange="settingsMonitorConnectionEdited()"> ACG
-                                            </label>
-                                            <label style="display:flex;align-items:center;gap:6px;color:var(--t)">
-                                                <input type="checkbox" class="settings-monitor-sync-product" value="hci"
-                                                    style="inline-size:auto" onchange="settingsMonitorConnectionEdited()"> HCI
-                                            </label>
-                                            <label style="display:flex;align-items:center;gap:6px;color:var(--t)">
-                                                <input type="checkbox" class="settings-monitor-sync-product" value="scp"
-                                                    style="inline-size:auto" onchange="settingsMonitorConnectionEdited()"> SCP
-                                            </label>
-                                        </span>
-                                        <small>只勾选采集器由监控平台安装的产品；HCI/SCP 的采集器仍由本平台安装维护。</small>
-                                    </label>
-                                </div>
-                                <p id="settings-monitor-sync-info" class="monitor-connection-help"></p>
-                                <p class="monitor-connection-help">地址支持 HTTP 或 HTTPS。留空保存可恢复服务端默认配置。</p>
-                                <div class="monitor-connection-actions action-bar">
-                                    <dfx-button onclick="settingsMonitorSyncNow()"
-                                        data-kind="default" data-icon="refresh" data-label="立即同步"></dfx-button>
-                                    <dfx-button onclick="settingsTestMonitorConnection()"
-                                        data-kind="default" data-label="测试当前连接"></dfx-button>
-                                    <dfx-button onclick="settingsSaveMonitorConnection()"
-                                        data-kind="primary" data-label="保存配置"></dfx-button>
-                                </div>
-                            </fieldset>
-                        </form>
-                        <dl class="monitor-connection-results" id="settings-monitor-results" hidden aria-live="polite">
-                            <div>
-                                <dt>Prometheus</dt>
-                                <dd id="settings-monitor-test-prometheus"></dd>
-                            </div>
-                            <div>
-                                <dt>监控平台</dt>
-                                <dd id="settings-monitor-test-console"></dd>
-                            </div>
-                        </dl>
-                    </section>
-                </div>
-
-                <!-- AI配置Tab -->
-                <div class="tab-content active" id="settings-tab-ai">
-                    <div id="settings-ai-content">
-                        <!-- 动态生成AI配置区域 -->
-                    </div>
-                </div>
+                <dfx-settings-page></dfx-settings-page>
             </div>
 
             <!-- AI助手页面 -->

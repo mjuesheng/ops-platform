@@ -353,10 +353,14 @@ function destroyPipelineDetail() {
 }
 
 function initSettings() {
-    if (typeof initSettingsPage === 'function') initSettingsPage();
+    if (document.querySelector('dfx-settings-page')) {
+        window.dispatchEvent(new Event('settings-activate'));
+    }
 }
 function destroySettings() {
-    if (typeof destroySettingsPage === 'function') destroySettingsPage();
+    if (document.querySelector('dfx-settings-page')) {
+        window.dispatchEvent(new Event('settings-deactivate'));
+    }
 }
 
 function initAIAssistant() {

@@ -6,6 +6,7 @@ import {
   ApiError,
   TIMEOUT_MESSAGE,
   apiBase,
+  apiFetch,
   apiJson,
   apiUrl,
   fieldText,
@@ -202,5 +203,35 @@ describe('apiJson · 超时与中止', () => {
     fetchMock.mockReturnValueOnce(Promise.resolve(response({ ok: true })));
     await apiJson('/api/x', { timeoutMs: 1000 });
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('apiFetch · 原始响应', () => {
+  it('返回原始 Response，不解析 JSON、不做业务校验', async () => {
+    const raw = response({ error: 'x' }, false, 500);
+    fetchMock.mockReturnValueOnce(Promise.resolve(raw));
+    const result = await apiFetch('/api/ai/chat/stream');
+    expect(result).toBe(raw);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('拼接 base path 与查询串，透传方法、请求头、JSON 请求体与凭据', async () => {
+    window.__OPS_BASE__ = '/test';
+    fetchMock.mockReturnValueOnce(Promise.resolve(response({})));
+    await apiFetch('/api/ai/sessions/events', {
+      method: 'POST',
+      query: { session_id: 'cid-1', platform_product: 'hci' },
+      body: { parts: [{ type: 'text', text: 'hi' }] },
+      headers: { 'X-Custom': '1' },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/test/api/ai/sessions/events?session_id=cid-1&platform_product=hci');
+    expect(init).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Custom': '1', 'Content-Type': 'application/json' },
+    });
+    expect(init.body).toBe(JSON.stringify({ parts: [{ type: 'text', text: 'hi' }] }));
   });
 });

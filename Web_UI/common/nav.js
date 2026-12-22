@@ -360,12 +360,14 @@ function destroySettings() {
 }
 
 function initAIAssistant() {
-    if (typeof initAIAssistantPage === 'function') initAIAssistantPage();
+    if (document.querySelector('dfx-ai-assistant-page')) {
+        window.dispatchEvent(new Event('ai-assistant-activate'));
+    }
 }
 function destroyAIAssistant() {
-    if (typeof destroyAIAssistantPage === 'function') destroyAIAssistantPage();
-    // 两个标签共用一个容器，离开时要把运行时会话的轮询一并停掉
-    if (typeof destroyAIChatPage === 'function') destroyAIChatPage();
+    if (document.querySelector('dfx-ai-assistant-page')) {
+        window.dispatchEvent(new Event('ai-assistant-deactivate'));
+    }
 }
 
 

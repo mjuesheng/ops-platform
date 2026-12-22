@@ -1,5 +1,6 @@
 export {};
 import type { LeakIssuePayload } from './api/monitor';
+import type { PendingJump } from './modules/ai-assistant/aiAssistantModel';
 declare global {
   interface Window {
     __OPS_BASE__?: string;
@@ -29,6 +30,12 @@ declare global {
     goBackToPreviousPage?: () => void;
     showToast?: (message: string, type?: string) => void;
     formatMessageContent?: (content: string, opts?: { allowRelativeLinks?: boolean }) => string;
+    marked?: { setOptions?: (opts: Record<string, unknown>) => void; parse: (text: string) => string };
+    aiProductStorageKey?: (key: string) => string;
+    clientIP?: string;
+    aichatCurrentCid?: string | null;
+    aichatSelectSession?: (cid: string) => void | Promise<void>;
+    _aichatPending?: PendingJump | null;
     switchKbTab?: (name: string) => void;
     kbRefresh?: () => unknown;
     destroyProductLibraryPage?: () => void;

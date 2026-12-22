@@ -98,18 +98,12 @@ function defaultErrorMessage(body: unknown, status: number): string {
   return fieldText(body, ['message', 'error', 'msg', 'detail']) || `HTTP ${status}`;
 }
 
-export async function apiJson<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const {
-    method,
-    query,
-    body,
-    headers = {},
-    signal,
-    timeoutMs = 0,
-    parse = 'json',
-    validate,
-  } = options;
-
+/** 构造请求地址与 init；apiJson 与 apiFetch 共用，保证序列化/凭据口径一致。 */
+function buildRequest(
+  path: string,
+  options: ApiRequestOptions,
+): { url: string; init: RequestInit } {
+  const { method, query, body, headers = {}, signal } = options;
   const requestHeaders: Record<string, string> = { ...headers };
   let requestBody: BodyInit | undefined;
   if (body !== undefined) {
@@ -122,6 +116,25 @@ export async function apiJson<T>(path: string, options: ApiRequestOptions = {}):
       requestBody = body as BodyInit;
     }
   }
+  const init: RequestInit = { credentials: 'same-origin' };
+  if (method) init.method = method;
+  if (requestBody !== undefined) init.body = requestBody;
+  if (Object.keys(requestHeaders).length) init.headers = requestHeaders;
+  if (signal) init.signal = signal;
+  return { url: apiUrl(path, query), init };
+}
+
+/**
+ * 原始响应请求：供流式（SSE reader）等无法整体 JSON 解析的场景使用。
+ * 不做业务校验与超时控制，由调用方判断 response.ok 并自行处理超时。
+ */
+export function apiFetch(path: string, options: ApiRequestOptions = {}): Promise<Response> {
+  const { url, init } = buildRequest(path, options);
+  return fetch(url, init);
+}
+
+export async function apiJson<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const { query, signal, timeoutMs = 0, parse = 'json', validate } = options;
 
   let timeoutController: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -143,12 +156,8 @@ export async function apiJson<T>(path: string, options: ApiRequestOptions = {}):
     }, timeoutMs);
   }
 
-  const init: RequestInit = { credentials: 'same-origin' };
-  if (method) init.method = method;
-  if (requestBody !== undefined) init.body = requestBody;
-  if (Object.keys(requestHeaders).length) init.headers = requestHeaders;
   const requestSignal = timeoutController ? timeoutController.signal : signal;
-  if (requestSignal) init.signal = requestSignal;
+  const { init } = buildRequest(path, { ...options, signal: requestSignal });
 
   try {
     const response = await fetch(apiUrl(path, query), init);

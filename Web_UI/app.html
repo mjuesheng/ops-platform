@@ -16,7 +16,7 @@
     <script src="common/api.js?v=b702d98122"></script>
     <!-- 必须在 nav.js 之前：nav.js 的 pageModules 是立即求值，
          其中引用的 init/destroy 函数此刻必须已定义，否则抛 ReferenceError 导致全局导航失效 -->
-    <script src="common/nav.js?v=7ee5d0c4f2"></script>
+    <script src="common/nav.js?v=4d7a9ee772"></script>
     <script src="pages/issue-shared.js?v=af08d965fa"></script>
     <script src="pages/detail-actions.js?v=59bf54d7e8"></script>
     <script src="pages/batch-ops.js?v=89479cb005"></script>
@@ -27,8 +27,6 @@
     <script src="pages/inspection-detail.js?v=63a2b3b72e"></script>
     <script src="pages/testclaw-detail.js?v=45d3f6840e"></script>
     <script src="pages/settings.js?v=c7d9763b1d"></script>
-    <script src="pages/ai-assistant.js?v=ceaa5c9f17"></script>
-    <script src="pages/ai-chat.js?v=859bc3be24"></script>
     <link rel="stylesheet" href="css/base.css?v=93a9e3f50c">
     <link rel="stylesheet" href="css/components.css?v=cb9a1a5a9c">
     <link rel="stylesheet" href="css/pages.css?v=f8fdb60b21">
@@ -48,9 +46,9 @@
             animation: tcJumpFade 3s ease-out forwards;
         }
     </style>
-    <link rel="stylesheet" href="console-assets/console.css?v=a9290cde6d">
+    <link rel="stylesheet" href="console-assets/console.css?v=97daa7729a">
     <link rel="stylesheet" href="css/component-alignment.css?v=5ed76871d8">
-    <script type="module" src="console-assets/console.js?v=a41cb88bf3"></script>
+    <script type="module" src="console-assets/console.js?v=fab3e68a00"></script>
     <link rel="stylesheet" href="css/platform-8191.css?v=7204e27668">
 </head>
 <body>
@@ -598,106 +596,7 @@
                  助手对话存在浏览器 localStorage，CSC-Codex 运行时会话存在工作流 web 云端，
                  两者数据归属不同，所以用标签区分而不是两个菜单项。 -->
             <div id="page-ai-assistant" class="page-container">
-                <div class="ai-shell">
-                    <div class="ai-shell-bar">
-                        <div class="ai-tabs" role="tablist">
-                            <button class="ai-tab is-active" data-ai-tab="runtime" role="tab" aria-selected="true"
-                                onclick="aiSwitchTab('runtime')">CSC-Codex运行时会话</button>
-                            <button class="ai-tab" data-ai-tab="assistant" role="tab" aria-selected="false"
-                                onclick="aiSwitchTab('assistant')">助手对话</button>
-                        </div>
-                        <div class="ai-toolbar">
-                            <!-- 助手对话工具栏 -->
-                            <div class="ai-toolbar-group" data-ai-pane="assistant" hidden>
-                                <select id="ai-agent-select" class="btn btn-secondary" style="min-width:140px">
-                                    <option value="">默认助手</option>
-                                </select>
-                                <dfx-button onclick="clearAIConversation()" data-kind="default" data-label="清除对话"></dfx-button>
-                                <dfx-button onclick="refreshAIHistory()" data-kind="default" data-label="刷新" title="刷新历史记录"></dfx-button>
-                            </div>
-                            <!-- 运行时会话工具栏 -->
-                            <div class="ai-toolbar-group" data-ai-pane="runtime">
-                                <select id="aichat-workspace" class="ai-workspace-select" onchange="aichatSwitchWorkspace(this.value)" title="选择工作区（只列你已初始化的）"></select>
-                                <span id="aichat-runtime-status" class="ai-runtime-pill is-idle">未初始化</span>
-                                <span id="aichat-stream-status" class="rt-stream-pill is-off" hidden>未连接</span>
-                                <dfx-button onclick="aichatOpenRetentionModal()" data-kind="default" data-label="⚙ 会话清理" title="按工作区配置会话保留天数"></dfx-button>
-                                <dfx-button onclick="aichatOpenInShenma()" data-kind="default" data-label="在CSC-Codex工作流web打开" title="在 CSC-Codex 工作流 web 打开会话"></dfx-button>
-                                <dfx-button onclick="aichatShowPermissions()" data-kind="default" data-label="审批记录" title="查看当前会话的权限审批记录"></dfx-button>
-                                <dfx-button onclick="aichatLoadSessions()" data-kind="default" data-label="刷新" title="刷新会话列表"></dfx-button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 标签一：助手对话（本地会话） -->
-                    <div class="ai-pane" data-ai-pane="assistant" hidden>
-                        <div class="ai-chat-container">
-                            <div class="ai-chat-messages" id="ai-chat-messages">
-                                <!-- 消息内容动态生成 -->
-                            </div>
-                            <div class="ai-quick-actions" id="ai-quick-actions-container">
-                                <!-- 动态生成 -->
-                            </div>
-                            <div class="ai-chat-footer">
-                                <textarea id="ai-chat-input" placeholder="输入您的问题..." rows="1"></textarea>
-                                <button id="ai-send-btn" class="btn btn-primary">发送</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 标签二：运行时会话（shenma 云端会话） -->
-                    <div class="ai-pane" data-ai-pane="runtime">
-                        <div id="aichat-codex-banner" class="rt-codex-banner" hidden></div>
-                        <div class="rt-layout">
-                            <aside class="rt-sidebar">
-                                <div class="rt-sidebar-head">
-                                    <div class="rt-sidebar-actions">
-                                        <button class="btn btn-primary rt-new-btn" onclick="aichatNewSession()">新建会话</button>
-                                        <button id="aichat-batch-toggle" class="btn btn-secondary rt-batch-toggle"
-                                                onclick="aichatToggleBatchMode()" title="选择多个会话批量删除">批量操作</button>
-                                    </div>
-                                    <div class="rt-session-search">
-                                        <svg class="rt-search-icon" viewBox="0 0 24 24" aria-hidden="true">
-                                            <circle cx="10.5" cy="10.5" r="6.5"></circle>
-                                            <path d="M15.5 15.5 20 20"></path>
-                                        </svg>
-                                        <input id="aichat-session-search" type="search" autocomplete="off"
-                                               placeholder="搜索会话标题 / ID / 目录"
-                                               oninput="aichatOnSessionSearch(this.value)"
-                                               onkeydown="if(event.key==='Escape'){event.preventDefault();aichatClearSessionSearch();}">
-                                        <button type="button" class="rt-search-clear" title="清空搜索"
-                                                onclick="aichatClearSessionSearch()">×</button>
-                                    </div>
-                                </div>
-                                <!-- 点「批量操作」后每行出现勾选框，先勾选再点「删除所选」。
-                                     父会话勾选会强制带上它的子会话；删父会话连带删子会话，
-                                     删子会话不影响父会话（展开逻辑在后端 batch-delete）。 -->
-                                <div id="aichat-batch-bar" class="rt-batch-bar" hidden>
-                                    <label class="rt-batch-all" title="全选当前列表里的会话">
-                                        <input type="checkbox" id="aichat-batch-all" onchange="aichatToggleSelectAll(this.checked)">
-                                        <span>全选</span>
-                                    </label>
-                                    <span id="aichat-batch-count" class="rt-batch-count">已选 0 项</span>
-                                    <button class="btn btn-danger rt-batch-exec" onclick="aichatBatchDelete()" disabled>删除所选</button>
-                                </div>
-                                <div id="aichat-session-list" class="rt-session-list">
-                                    <!-- 会话项动态生成 -->
-                                </div>
-                            </aside>
-                            <!-- 拖动调整左栏宽度；双击恢复默认。宽度记在 localStorage -->
-                            <div id="rt-resizer" class="rt-resizer" role="separator" aria-orientation="vertical"
-                                 tabindex="0" title="拖动调整左栏宽度，双击恢复默认" aria-label="调整会话列表宽度"></div>
-                            <section class="rt-main">
-                                <div id="aichat-messages" class="rt-messages">
-                                    <p class="rt-placeholder">选择或新建一个会话开始对话</p>
-                                </div>
-                                <div class="rt-footer">
-                                    <textarea id="aichat-input" placeholder="输入消息，Enter 发送" rows="1"></textarea>
-                                    <button id="aichat-send-btn" class="btn btn-primary" onclick="aichatSend()">发送</button>
-                                </div>
-                            </section>
-                        </div>
-                    </div>
-                </div>
+                <dfx-ai-assistant-page style="display:flex;flex-direction:column;flex:1;min-height:0;min-width:0"></dfx-ai-assistant-page>
             </div>
 
             <!-- 专项检查：检查项列表和只读详情 -->
@@ -718,23 +617,6 @@
 
 
     <!-- 知识库选中文本浮层按钮由 dfx-knowledge-library-page 渲染（Teleport 到 body） -->
-
-    <!-- 会话审批记录弹窗 -->
-    <div class="modal" id="perm-records-modal">
-        <div class="modal-content" style="max-width:720px">
-            <div class="modal-header">
-                <div class="modal-title">权限审批记录</div>
-                <dfx-button onclick="aichatClosePermissions()" data-kind="default" data-label="关闭"></dfx-button>
-            </div>
-            <div class="modal-body" id="perm-records-body">
-                <div class="sc-empty"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-            </div>
-            <div class="modal-footer">
-                <span class="sub" id="perm-records-hint"></span>
-            </div>
-        </div>
-    </div>
-
 
     <!-- Issue弹窗 -->
     <div class="modal" id="issue-modal">

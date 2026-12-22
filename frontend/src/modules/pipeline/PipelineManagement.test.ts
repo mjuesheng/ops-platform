@@ -403,6 +403,8 @@ describe('PipelineManagement 流水线管理编排', () => {
     await nextTick();
 
     expect(wrapper.find('.n-modal-stub').exists()).toBe(true);
+    expect(wrapper.find('.n-modal-stub').attributes('style')).toContain('width: 920px');
+    expect(wrapper.find('.n-modal-stub').attributes('style')).toContain('max-width: calc(100vw - 48px)');
     expect(wrapper.find('#detail-modal').exists()).toBe(true);
     expect(wrapper.find('#detail-modal-title').text()).toBe('批量改环境');
     const body = wrapper.find('#detail-modal-body');

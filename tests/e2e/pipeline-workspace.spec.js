@@ -89,6 +89,26 @@ test('流水线管理保留列表、总览、环境矩阵和原有管理动作',
     await expect(workspace.getByRole('button', { name: '执行分析', exact: true })).toBeVisible();
     await expect(list.getByText(pipelines[0].name, { exact: true })).toBeVisible();
     await expect(list.getByText(pipelines[1].name, { exact: true })).toBeVisible();
+    await list.locator('.n-data-table-expand-trigger').first().click();
+    await expect(list.locator('.suite-expand-group-title').first()).toHaveText('基本信息');
+    await expect(list.locator('.suite-expand-group-title')).toHaveCount(3);
+    await expect(list.locator('.suite-expand').first()).toContainText('流水线ID');
+    await expect(list.locator('.suite-expand').first()).toContainText('运行配置');
+    await list.getByRole('button', { name: '详情' }).first().click();
+    const detailPanel = page.locator('#detail-modal');
+    await expect(detailPanel).toBeVisible();
+    await expect(detailPanel.locator('.detail-grid')).toBeVisible();
+    const detailWidth = await detailPanel.evaluate((el) => {
+      const card = el.closest('.n-card') || el.closest('.n-modal');
+      return card ? card.getBoundingClientRect().width : 0;
+    });
+    const viewport = page.viewportSize();
+    expect(detailWidth).toBeGreaterThan(0);
+    expect(detailWidth).toBeLessThanOrEqual(920);
+    expect(detailWidth).toBeLessThan(viewport.width - 40);
+    await expect(detailPanel.locator('#detail-modal-body')).toHaveCSS('overflow-y', 'auto');
+    await page.evaluate(() => closeDetailModal());
+    await expect(detailPanel).toBeHidden();
     await expect(workspace.locator('#ts-sync-pipelines-btn')).toBeVisible();
     await expect(workspace.locator('#ts-sync-builds-btn')).toBeVisible();
     await workspace.getByRole('button', { name: '默认配置', exact: true }).click();

@@ -193,6 +193,7 @@ defineExpose({
     <NModal
       :show="pipelineDetailModal.show"
       preset="card"
+      style="width: 920px; max-width: calc(100vw - 48px)"
       @update:show="onDetailShowChange"
     >
       <div id="detail-modal" class="detail-modal-panel">
@@ -235,6 +236,8 @@ defineExpose({
   color: var(--t);
   min-width: 0;
   overflow-wrap: anywhere;
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
 .detail-modal-actions {

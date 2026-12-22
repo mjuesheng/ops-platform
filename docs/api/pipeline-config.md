@@ -86,6 +86,7 @@ GET /api/env-pipelines
 **参数**：`page`, `limit`, `env_ip`, `status`, `purpose`, `search`
 
 整合 hardware_db 和流水线配置，只展示已导入的环境（和 /api/envs 数据源一致）。
+- 流水线配置的 `env_version` 支持别名前缀（如 `acg_stability_10.103.243.100`），关联环境时按末尾 IP 匹配 `env_info` 地址。
 **响应**：`{ data: [{ env_ip, env_type, version, status, purpose, remark, product, user_info, catalogs: [...], pipelines: [...], pipeline_count }], total, page, limit }`
 - `env_type` — 环境类型，来自 hardware_db `cluster.group_info`
 - `version` — 产品版本，从 node/vnode 表 `product_version` 获取

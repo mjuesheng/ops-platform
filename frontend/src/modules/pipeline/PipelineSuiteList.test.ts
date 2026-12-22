@@ -228,6 +228,7 @@ vi.mock('naive-ui', async () => {
       setup(props) {
         return () => {
           const renderColumns = props.columns.filter((column) => column.type !== 'expand');
+          const expandColumn = props.columns.find((column) => column.type === 'expand');
           return h('div', { class: 'n-data-table-stub' }, [
             h(
               'div',
@@ -236,15 +237,22 @@ vi.mock('naive-ui', async () => {
                 h('span', { key: column.key, class: `head-${column.key}` }, column.title ?? ''),
               ),
             ),
-            ...props.data.map((row, index) => {
+            ...props.data.flatMap((row, index) => {
               const key = props.rowKey ? props.rowKey(row) : '';
-              return h('div', { class: 'n-data-table-row', key, 'data-row-key': key }, [
+              const cells = h('div', { class: 'n-data-table-row', key, 'data-row-key': key }, [
                 ...renderColumns.map((column) =>
                   h('div', { class: `cell-${column.key}`, key: column.key ?? 'cell' }, [
                     column.render ? column.render(row, index) : String(row[column.key ?? ''] ?? ''),
                   ]),
                 ),
               ]);
+              if (!expandColumn?.renderExpand) return [cells];
+              return [
+                cells,
+                h('div', { class: 'n-data-table-expand', key: `${key}-expand` }, [
+                  expandColumn.renderExpand(row, index),
+                ]),
+              ];
             }),
           ]);
         };
@@ -378,6 +386,25 @@ describe('PipelineSuiteList 列表与筛选', () => {
     expect(Array.isArray(window.testSuiteSuiteAllData)).toBe(true);
     expect(window.testSuiteSuiteAllData).toHaveLength(2);
     expect(wrapper.findAll('.n-data-table-row')).toHaveLength(2);
+  });
+
+  it('展开行按基本信息和运行配置分组展示明细', async () => {
+    const wrapper = await mountLoaded();
+    const expand = wrapper.find('.n-data-table-expand');
+    const groups = expand.findAll('.suite-expand-group');
+    expect(groups.map((group) => group.find('.suite-expand-group-title').text())).toEqual([
+      '基本信息',
+      '仓库与分支',
+      '运行配置',
+    ]);
+    const basic = groups[0];
+    expect(basic.text()).toContain('流水线ID');
+    expect(basic.text()).toContain('qa-first');
+    expect(basic.find('.suite-expand-item--full').text()).toContain('描述');
+    const config = groups[2];
+    expect(config.text()).toContain('环境');
+    expect(config.text()).toContain('192.0.2.10');
+    expect(expand.findAll('.suite-expand-grid')).toHaveLength(3);
   });
 
   it('再次调用 load 不会重复请求，force 时重新拉取并更新全局数据', async () => {

@@ -1,4 +1,4 @@
-const { source } = require('./pipeline_product_scope');
+const { source, stripEnvAlias } = require('./pipeline_product_scope');
 const tpProxy = require('./tp_proxy');
 /**
  * 流水线配置管理模块
@@ -640,8 +640,8 @@ router.get('/api/env-pipelines', async (req, res) => {
                 });
             }
 
-            // 只取合法 IPv4（别名暂时无法关联到具体 IP，跳过）
-            const ips = new Set([...allEnvs].filter(s => ipRegex.test(s)));
+            // env_version 常带别名前缀（如 acg_stability_10.103.243.100），剥离前缀后再按 IP 关联环境
+            const ips = new Set([...allEnvs].map(stripEnvAlias).filter(s => ipRegex.test(s)));
 
             for (const ip of ips) {
                 if (!envPipelineMap[ip]) continue; // 只显示已导入的环境

@@ -50,10 +50,13 @@ async function ownsAll(pool, product, table, column, ids) {
     const found = new Set(rows.map(row=>String(row.value)));
     return keys.every(key=>found.has(key));
 }
+function stripEnvAlias(value) {
+    return String(value).trim().replace(/^[A-Za-z][\w-]*_(\d+(?:\.\d+){3})$/, '$1');
+}
 async function ownsEnvironments(pool, product, raw) {
     if (!product) return true;
     const keys = [...new Set(ids(raw).flatMap(value => value.split(/[,\s]+/))
-        .filter(Boolean).map(value => value.replace(/^[A-Za-z][\w-]*_(\d+(?:\.\d+){3})$/, '$1')))];
+        .filter(Boolean).map(stripEnvAlias))];
     if (!keys.length) return true;
     const [rows] = await pool.query(
         'SELECT id, env_key, cluster_ip, platform_product_code FROM env_info WHERE cluster_ip IN (?) OR env_key IN (?)',
@@ -68,5 +71,5 @@ function ids(raw) {
     if (raw === undefined || raw === null || raw === '') return [];
     return (Array.isArray(raw) ? raw : String(raw).split(',')).map(v=>String(v).trim()).filter(Boolean);
 }
-module.exports = { source, ownsAll, ownsEnvironments, canonicalProduct, ids };
+module.exports = { source, ownsAll, ownsEnvironments, canonicalProduct, ids, stripEnvAlias };
 

@@ -213,15 +213,56 @@ function toggleRowSelection(row: SuiteRow, checked: boolean): void {
   }
 }
 
+const EXPAND_GROUPS: Array<{ title: string; labels: string[] }> = [
+  {
+    title: '基本信息',
+    labels: ['流水线ID', '流水线编号', '路径', '特性', '流水線类型', '责任人', '状态', '进度', '描述'],
+  },
+  {
+    title: '仓库与分支',
+    labels: ['ecloud分支', 'testclaw分支', '产品仓库分支', '产品仓库地址', '测试框架', 'epoch分支'],
+  },
+  {
+    title: '运行配置',
+    labels: ['并发数', 'xdist', '运行集合', '用例目录', 'CPU类型', 'TL级别', '环境'],
+  },
+];
+
 function renderExpand(row: SuiteRow) {
   const fields = expandSuiteFields(row);
+  const byLabel = new Map(fields.map((field) => [field.label, field]));
+  const groups = EXPAND_GROUPS.map((group) => ({
+    title: group.title,
+    fields: group.labels
+      .map((label) => byLabel.get(label))
+      .filter((field): field is { label: string; value: string } => Boolean(field)),
+  })).filter((group) => group.fields.length > 0);
+  const usedLabels = new Set(groups.flatMap((group) => group.fields.map((field) => field.label)));
+  const rest = fields.filter((field) => !usedLabels.has(field.label));
+  if (rest.length > 0) groups.push({ title: '其他', fields: rest });
   return h(
     'div',
     { class: 'suite-expand' },
-    fields.map((field) =>
-      h('div', { class: 'suite-expand-item', key: field.label }, [
-        h('span', { class: 'suite-expand-label' }, field.label),
-        h('span', { class: 'suite-expand-value' }, field.value),
+    groups.map((group) =>
+      h('section', { class: 'suite-expand-group', key: group.title }, [
+        h('div', { class: 'suite-expand-group-title' }, group.title),
+        h(
+          'div',
+          { class: 'suite-expand-grid' },
+          group.fields.map((field) =>
+            h(
+              'div',
+              {
+                class: ['suite-expand-item', { 'suite-expand-item--full': field.label === '描述' }],
+                key: field.label,
+              },
+              [
+                h('span', { class: 'suite-expand-label' }, field.label),
+                h('span', { class: 'suite-expand-value', title: field.value }, field.value),
+              ],
+            ),
+          ),
+        ),
       ]),
     ),
   );
@@ -929,26 +970,55 @@ onBeforeUnmount(() => {
   gap: var(--ps-gap-4);
 }
 
-.suite-expand {
+:deep(.suite-expand) {
   display: flex;
   flex-direction: column;
-  gap: var(--ps-gap-4);
-  padding: var(--ps-gap-8) var(--ps-gap-12);
+  gap: var(--ps-gap-12);
+  padding: var(--ps-gap-12);
 }
 
-.suite-expand-item {
+:deep(.suite-expand-group) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ps-gap-8);
+  padding: var(--ps-gap-8) var(--ps-gap-12);
+  border: 1px solid var(--border);
+  border-radius: var(--ps-radius-6);
+  background: var(--surface-2);
+}
+
+:deep(.suite-expand-group-title) {
+  padding-bottom: var(--ps-gap-4);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--ps-fs-12);
+  font-weight: var(--ps-fw-600);
+  color: var(--c);
+}
+
+:deep(.suite-expand-grid) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--ps-gap-6) var(--ps-gap-12);
+}
+
+:deep(.suite-expand-item) {
   display: flex;
   gap: var(--ps-gap-8);
+  min-width: 0;
   font-size: var(--ps-fs-12);
   line-height: 1.6;
 }
 
-.suite-expand-label {
+:deep(.suite-expand-item--full) {
+  grid-column: 1 / -1;
+}
+
+:deep(.suite-expand-label) {
   flex: 0 0 96px;
   color: var(--t2);
 }
 
-.suite-expand-value {
+:deep(.suite-expand-value) {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--t);

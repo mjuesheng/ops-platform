@@ -2,6 +2,7 @@
 const net = require('node:net');
 const { MonitorError } = require('./client');
 const { portsOf } = require('./env-nodes');
+const { historyWindow } = require('./metrics');
 
 const supportedComponents = ['node', 'process', 'k8s'];
 
@@ -215,16 +216,23 @@ function createService({ store, connections, environments, enable, disable, save
         const addresses = new Set(local.flatMap(env => [env.cluster_ip, ...(env.nodes || [])]).filter(Boolean));
         if (!addresses.size) return [];
         const { metrics } = await connection();
-        const items = await metrics.alertHistory(new Set(), addresses, input);
-        const records = alertAcks ? await alertAcks.list(product) : [];
-        return items.map(item => {
+        const window = historyWindow(input);
+        const [items, active, records] = await Promise.all([
+            metrics.alertHistory(new Set(), addresses, input),
+            metrics.alerts(new Set(), addresses),
+            alertAcks ? alertAcks.list(product) : Promise.resolve([]),
+        ]);
+        const used = new Set();
+        const merged = items.map(item => {
             const started = Date.parse(item.active_at);
             const ended = item.resolved_at ? Date.parse(item.resolved_at) : Infinity;
-            const record = records.find(entry => {
-                if (entry.alert_key !== item.key) return false;
+            const index = records.findIndex((entry, i) => {
+                if (used.has(i) || entry.alert_key !== item.key) return false;
                 const acked = Date.parse(entry.acked_at);
                 return Number.isFinite(acked) && acked >= started && (ended === Infinity || acked <= ended + 300000);
             });
+            const record = index >= 0 ? records[index] : null;
+            if (record) used.add(index);
             return {
                 ...item,
                 acked: !!record,
@@ -232,6 +240,33 @@ function createService({ store, connections, environments, enable, disable, save
                 acked_at: isoText(record?.acked_at),
             };
         });
+        // 已确认但不在触发历史里的告警（待触发确认或已恢复）也要归入历史告警。
+        records.forEach((record, i) => {
+            if (used.has(i)) return;
+            const activeAlert = active.find(alert => alert.key === record.alert_key && (alert.active_at || '') === (record.active_at || ''));
+            const started = Date.parse(record.active_at);
+            const acked = Date.parse(record.acked_at);
+            const inWindow = (Number.isFinite(started) && started >= window.start * 1000 && started <= window.end * 1000)
+                || (Number.isFinite(acked) && acked >= window.start * 1000 && acked <= window.end * 1000);
+            if (!inWindow) return;
+            const startMs = Number.isFinite(started) ? started : (Number.isFinite(acked) ? acked : window.end * 1000);
+            const endMs = activeAlert ? window.end * 1000 : Math.max(startMs, Number.isFinite(acked) ? acked : startMs);
+            merged.push({
+                key: record.alert_key,
+                name: record.alert_name || activeAlert?.name || '未命名告警',
+                target: record.target || activeAlert?.target || '',
+                severity: record.severity || activeAlert?.severity || '',
+                state: activeAlert ? activeAlert.state : 'resolved',
+                active_at: new Date(startMs).toISOString(),
+                resolved_at: '',
+                duration_seconds: Math.max(0, Math.floor((endMs - startMs) / 1000)),
+                acked: true,
+                acked_by: record.actor || '',
+                acked_at: isoText(record?.acked_at),
+            });
+        });
+        merged.sort((a, b) => Date.parse(b.active_at) - Date.parse(a.active_at));
+        return merged;
     }
 
     async function start(product, actor, action, input) {

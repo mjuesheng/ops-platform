@@ -114,8 +114,13 @@ test('告警中心排版、告警状态与规则页面配置（暗色与浅色�
     await expect(monitor.getByRole('tab', { name: '历史告警' })).toHaveAttribute('aria-selected', 'false');
     await expect(monitor.getByRole('tab', { name: '告警配置' })).toHaveAttribute('aria-selected', 'false');
 
-    // 当前告警状态与级别标签
+    // 维度切换在工具条，状态过滤在实时告警卡片内，不占用独立筛选行
+    await expect(monitor.locator('.monitor-center-toolbar .alert-dimensions')).toBeVisible();
+    await expect(monitor.locator('.monitor-center-toolbar .monitor-center-filters')).toHaveCount(0);
     const alertCard = monitor.locator('.monitor-alert-card');
+    await expect(alertCard.locator('.monitor-live-controls')).toBeVisible();
+
+    // 当前告警状态与级别标签
     await expect(alertCard).toContainText('当前告警');
     await expect(alertCard).toContainText('共 2 条');
     const firingRow = alertCard.getByRole('row').filter({ hasText: '主机 CPU 使用率过高' });
@@ -131,10 +136,22 @@ test('告警中心排版、告警状态与规则页面配置（暗色与浅色�
     const pendingStateColor = await pendingRow.locator('.alert-state-tag').evaluate((el) => getComputedStyle(el).color);
     expect(firingStateColor).not.toBe(pendingStateColor);
 
-    // 实时告警可确认：点击后按钮变为已确认，并提示
+    // 状态过滤：只看告警中，再切回全部
+    const stateSelect = alertCard.locator('.monitor-live-controls .n-base-selection');
+    await stateSelect.click();
+    const stateMenu = page.locator('.n-base-select-menu');
+    await expect(stateMenu).toBeVisible();
+    await stateMenu.locator('.n-base-select-option').filter({ hasText: '告警中' }).click();
+    await expect(alertCard).toContainText('共 1 条');
+    await expect(alertCard).not.toContainText('主机内存使用率过高');
+    await stateSelect.click();
+    await stateMenu.locator('.n-base-select-option').filter({ hasText: '全部告警状态' }).click();
+    await expect(alertCard).toContainText('共 2 条');
+
+    // 实时告警可确认：确认后移出实时告警并归入历史告警
     await firingRow.getByRole('button', { name: '确认' }).click();
-    await expect(firingRow.locator('.alert-ack-tag')).toHaveText('已确认');
-    await expect(firingRow.getByRole('button', { name: '确认' })).toHaveCount(0);
+    await expect(alertCard).not.toContainText('主机 CPU 使用率过高');
+    await expect(alertCard).toContainText('共 1 条');
     await expect(page.locator('.toast')).toContainText('告警已确认');
     expect(ackBodies).toEqual([{ key: 'alert-cpu' }]);
 
@@ -164,7 +181,7 @@ test('告警中心排版、告警状态与规则页面配置（暗色与浅色�
 
     const beforeRange = historyQueries.length;
     await historyCard.locator('.monitor-history-controls .n-base-selection').click();
-    const rangeMenu = page.locator('.n-base-select-menu');
+    const rangeMenu = page.locator('.n-base-select-menu').filter({ hasText: '近 24 小时' });
     await expect(rangeMenu).toBeVisible();
     await rangeMenu.locator('.n-base-select-option').filter({ hasText: '近 24 小时' }).click();
     await expect.poll(() => historyQueries.length).toBe(beforeRange + 1);
@@ -222,6 +239,66 @@ test('告警中心排版、告警状态与规则页面配置（暗色与浅色�
     // 页面按钮点击反馈样式存在（transition 生效）
     const tabButton = monitor.getByRole('button', { name: '告警中心', exact: true });
     await expect(tabButton).toHaveCSS('transition-property', /color/);
+
+    expect(pageErrors).toEqual([]);
+});
+
+test('历史告警分页每页 20 条，切到告警配置再切回不重复请求', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(String(error)));
+    const bigHistory = Array.from({ length: 45 }, (_, index) => ({
+        key: `hist-${index + 1}`,
+        name: `历史告警 ${index + 1}`,
+        target: `192.0.2.${index + 1}`,
+        severity: index % 3 === 0 ? 'critical' : 'warning',
+        state: index % 5 === 0 ? 'firing' : 'resolved',
+        active_at: `2026-12-${String(21 - (index % 10)).padStart(2, '0')}T08:00:00Z`,
+        resolved_at: index % 5 === 0 ? '' : `2026-12-${String(21 - (index % 10)).padStart(2, '0')}T09:00:00Z`,
+        duration_seconds: 3600,
+        acked: index % 2 === 0,
+        acked_by: index % 2 === 0 ? 'qa' : '',
+    }));
+    let historyRequests = 0;
+    await page.route(
+        (url) => url.pathname === '/api/platform-monitor/alerts/history',
+        (route) => {
+            historyRequests += 1;
+            return route.fulfill({ json: bigHistory });
+        },
+    );
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(base + '/app.html?platform_product=hci#/monitor');
+    const monitor = page.locator('#page-monitor');
+    await monitor.getByRole('button', { name: '告警中心', exact: true }).click();
+
+    await monitor.getByRole('tab', { name: '历史告警' }).click();
+    const historyCard = monitor.locator('.monitor-history-card');
+    await expect(historyCard).toContainText('历史告警');
+    await expect(historyCard).toContainText('共 45 条');
+    await expect(historyCard.locator('tbody tr')).toHaveCount(20);
+    expect(historyRequests).toBe(1);
+
+    // 翻页：第二页 20 条，第三页 5 条
+    const nextButton = historyCard.locator('.n-pagination-item--button').last();
+    await nextButton.click();
+    await expect(historyCard.locator('tbody tr').first()).toContainText('历史告警 21');
+    await expect(historyCard.locator('tbody tr')).toHaveCount(20);
+    await nextButton.click();
+    await expect(historyCard.locator('tbody tr')).toHaveCount(5);
+    await expect(historyCard.locator('tbody tr').last()).toContainText('历史告警 45');
+
+    // 切到告警配置再切回历史告警：不重新请求，页码保留在第三页
+    const startedAt = Date.now();
+    await monitor.getByRole('tab', { name: '告警配置' }).click();
+    await expect(monitor.getByRole('region', { name: '告警规则配置' })).toBeVisible();
+    await monitor.getByRole('tab', { name: '历史告警' }).click();
+    await expect(historyCard.locator('tbody tr')).toHaveCount(5);
+    expect(historyRequests).toBe(1);
+    expect(Date.now() - startedAt).toBeLessThan(1500);
+
+    // 维度切换在工具条固定位置，不产生额外筛选行
+    await expect(monitor.locator('.monitor-center-toolbar .alert-dimensions')).toBeVisible();
+    await expect(monitor.locator('.monitor-center-toolbar .monitor-center-filters')).toHaveCount(0);
 
     expect(pageErrors).toEqual([]);
 });

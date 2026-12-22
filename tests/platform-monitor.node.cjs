@@ -337,3 +337,31 @@ test('历史告警：按时间区间查询并合并确认状态', async t => {
     assert.equal((await f.request('/alerts/history?start=1710000000&end=1710086400', undefined, 'hci', null)).status, 401);
     assert.deepEqual(await (await f.request('/alerts/history?start=1710000000&end=1710086400', undefined, 'scp')).json(), []);
 });
+
+test('已确认的告警归入历史告警，历史里展示已确认与已恢复状态', async t => {
+    const f = fixture(t);
+    await f.start();
+    const start = Date.parse('2026-12-21T00:00:00Z') / 1000;
+    const end = Date.parse('2026-12-22T00:00:00Z') / 1000;
+
+    // 确认实时告警后，实时列表标记已确认，历史告警能查到该条（即使触发历史里没有它）
+    assert.equal((await f.request('/alerts/ack', { key: 'alert-key-1' }, 'hci', 'operator')).status, 200);
+    const live = await (await f.request('/alerts')).json();
+    assert.equal(live[0].acked, true);
+    assert.equal(live[0].acked_by, 'qa');
+
+    const res = await f.request(`/alerts/history?start=${start}&end=${end}`);
+    assert.equal(res.status, 200);
+    const items = await res.json();
+    const confirmed = items.find(item => item.key === 'alert-key-1' && item.acked === true && item.active_at === '2026-12-21T08:00:00.000Z');
+    assert.ok(confirmed, '已确认告警应出现在历史告警中');
+    assert.equal(confirmed.name, '本产品告警');
+    assert.equal(confirmed.acked_by, 'qa');
+    assert.equal(confirmed.target, '192.0.2.5');
+    // 历史里的已恢复条目 state 为 resolved（界面展示“已恢复”）
+    const resolved = items.find(item => item.state === 'resolved');
+    assert.ok(resolved);
+    assert.ok(resolved.resolved_at);
+    // 已确认的同一段不会重复出现
+    assert.equal(items.filter(item => item.key === 'alert-key-1' && item.acked === true && item.state === 'firing' && item.resolved_at === '').length, 1);
+});

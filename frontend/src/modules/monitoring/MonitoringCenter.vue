@@ -49,8 +49,16 @@ const alertDimension = ref<AlertDimension>('live');
 const historyRange = ref<'24h' | '7d' | '30d'>('7d');
 const history = ref<AlertHistoryItem[]>();
 const acking = ref('');
+const PAGE_SIZE = 20;
+const alertPage = ref(1);
+const historyPage = ref(1);
 const loading = ref(false);
 const error = ref('');
+const ALERT_STATE_OPTIONS = [
+  { label: '全部告警状态', value: '' },
+  { label: '告警中', value: 'firing' },
+  { label: '待触发', value: 'pending' },
+];
 const options = computed(() =>
   (inventory.value?.items || []).map((env) => ({
     label:
@@ -70,18 +78,53 @@ const consoleDown = computed(
   () =>
     Boolean(inventory.value && !inventory.value.upstream_available),
 );
-const visibleAlerts = computed(
-  () =>
-    alerts.value?.filter(
-      (item) => !alertState.value || item.state === alertState.value,
-    ) || [],
+const unackedAlerts = computed(
+  () => (alerts.value || []).filter((item) => !item.acked),
+);
+const visibleAlerts = computed(() =>
+  unackedAlerts.value.filter(
+    (item) => !alertState.value || item.state === alertState.value,
+  ),
 );
 const firingCount = computed(
-  () => (alerts.value || []).filter((item) => item.state === 'firing').length,
+  () => unackedAlerts.value.filter((item) => item.state === 'firing').length,
 );
 const pendingCount = computed(
-  () => (alerts.value || []).filter((item) => item.state === 'pending').length,
+  () => unackedAlerts.value.filter((item) => item.state === 'pending').length,
 );
+const alertPagination = computed(() =>
+  visibleAlerts.value.length > PAGE_SIZE
+    ? {
+        page: alertPage.value,
+        pageSize: PAGE_SIZE,
+        itemCount: visibleAlerts.value.length,
+        'onUpdate:page': (value: number) => {
+          alertPage.value = value;
+        },
+      }
+    : undefined,
+);
+const historyPagination = computed(() =>
+  (history.value?.length || 0) > PAGE_SIZE
+    ? {
+        page: historyPage.value,
+        pageSize: PAGE_SIZE,
+        itemCount: history.value?.length || 0,
+        'onUpdate:page': (value: number) => {
+          historyPage.value = value;
+        },
+      }
+    : undefined,
+);
+watch(
+  () => visibleAlerts.value,
+  () => {
+    alertPage.value = 1;
+  },
+);
+watch(history, () => {
+  historyPage.value = 1;
+});
 const ruleStats = ref({ enabled: 0, total: 0 });
 function onRulesLoaded(payload: { enabled: number; total: number }): void {
   ruleStats.value = payload;
@@ -175,27 +218,17 @@ const alertColumns: DataTableColumn<MonitorAlert>[] = [
     width: 96,
     align: 'center',
     render: (row) =>
-      row.acked
-        ? h(
-            NTag,
-            {
-              size: 'small',
-              type: 'success',
-              class: 'alert-ack-tag',
-            },
-            { default: () => '已确认' },
-          )
-        : h(
-            NButton,
-            {
-              size: 'tiny',
-              class: 'alert-ack-btn',
-              loading: acking.value === row.key,
-              disabled: !row.key,
-              onClick: () => void acknowledge(row),
-            },
-            { default: () => '确认' },
-          ),
+      h(
+        NButton,
+        {
+          size: 'tiny',
+          class: 'alert-ack-btn',
+          loading: acking.value === row.key,
+          disabled: !row.key,
+          onClick: () => void acknowledge(row),
+        },
+        { default: () => '确认' },
+      ),
   },
 ];
 const HISTORY_RANGES = [
@@ -206,8 +239,14 @@ const HISTORY_RANGES = [
 const HISTORY_HOURS: Record<string, number> = { '24h': 24, '7d': 24 * 7, '30d': 24 * 30 };
 function historyStateText(state: string): string {
   if (state === 'firing') return '告警中';
+  if (state === 'pending') return '待触发';
   if (state === 'resolved') return '已恢复';
   return state;
+}
+function historyStateType(state: string): 'error' | 'warning' | 'success' {
+  if (state === 'firing') return 'error';
+  if (state === 'pending') return 'warning';
+  return 'success';
 }
 function durationText(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '—';
@@ -253,7 +292,7 @@ const historyColumns: DataTableColumn<AlertHistoryItem>[] = [
         {
           size: 'small',
           class: 'alert-history-state-tag',
-          type: row.state === 'firing' ? 'error' : 'success',
+          type: historyStateType(row.state),
         },
         { default: () => historyStateText(row.state) },
       ),
@@ -363,7 +402,12 @@ function switchDimension(next: AlertDimension) {
   }
   alertDimension.value = next;
   error.value = '';
-  if (next === 'history' || alerts.value === undefined) void refresh();
+  if (
+    (next === 'history' && history.value === undefined) ||
+    alerts.value === undefined
+  ) {
+    void refresh();
+  }
 }
 async function acknowledge(row: MonitorAlert) {
   if (!row.key || acking.value) return;
@@ -375,6 +419,8 @@ async function acknowledge(row: MonitorAlert) {
         ? { ...item, acked: true, acked_by: result.acked_by, acked_at: result.acked_at }
         : item,
     );
+    // 已确认的告警归入历史告警，下次进入历史维度时重新读取。
+    history.value = undefined;
     window.showToast?.('告警已确认', 'success');
   } catch (err) {
     window.showToast?.(err instanceof Error ? err.message : '告警确认失败', 'error');
@@ -440,9 +486,8 @@ onBeforeUnmount(() => {
     :aria-label="mode === 'dashboard' ? '监控看板' : '告警中心'"
   >
     <div v-if="product" class="monitor-center-toolbar">
-      <div class="monitor-center-filters">
+      <div v-if="mode === 'dashboard'" class="monitor-center-filters">
         <NSelect
-          v-if="mode === 'dashboard'"
           :value="selected"
           :options="options"
           filterable
@@ -452,7 +497,6 @@ onBeforeUnmount(() => {
           @update:value="selectEnvironment"
         />
         <NDatePicker
-          v-if="mode === 'dashboard'"
           v-model:value="range"
           type="datetimerange"
           size="small"
@@ -460,17 +504,39 @@ onBeforeUnmount(() => {
           :clearable="false"
           :actions="['confirm']"
         />
-        <NSelect
-          v-else-if="alertDimension === 'live'"
-          v-model:value="alertState"
-          :options="[
-            { label: '全部告警状态', value: '' },
-            { label: '告警中', value: 'firing' },
-            { label: '待触发', value: 'pending' },
-          ]"
-          aria-label="告警状态"
-        />
       </div>
+      <nav v-else class="alert-dimensions" role="tablist" aria-label="告警维度">
+        <button
+          type="button"
+          role="tab"
+          class="alert-dim-tab"
+          :class="{ 'alert-dim-tab--active': alertDimension === 'live' }"
+          :aria-selected="alertDimension === 'live'"
+          @click="switchDimension('live')"
+        >
+          实时告警
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="alert-dim-tab"
+          :class="{ 'alert-dim-tab--active': alertDimension === 'history' }"
+          :aria-selected="alertDimension === 'history'"
+          @click="switchDimension('history')"
+        >
+          历史告警
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="alert-dim-tab"
+          :class="{ 'alert-dim-tab--active': alertDimension === 'config' }"
+          :aria-selected="alertDimension === 'config'"
+          @click="switchDimension('config')"
+        >
+          告警配置
+        </button>
+      </nav>
       <div class="monitor-center-actions">
         <NButton size="small" :loading="loading" @click="refresh(true)">
           <template #icon><RefreshCw :size="14" /></template>刷新
@@ -582,38 +648,6 @@ onBeforeUnmount(() => {
       </template>
     </template>
     <template v-else>
-      <nav class="alert-dimensions" role="tablist" aria-label="告警维度">
-        <button
-          type="button"
-          role="tab"
-          class="alert-dim-tab"
-          :class="{ 'alert-dim-tab--active': alertDimension === 'live' }"
-          :aria-selected="alertDimension === 'live'"
-          @click="switchDimension('live')"
-        >
-          实时告警
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="alert-dim-tab"
-          :class="{ 'alert-dim-tab--active': alertDimension === 'history' }"
-          :aria-selected="alertDimension === 'history'"
-          @click="switchDimension('history')"
-        >
-          历史告警
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="alert-dim-tab"
-          :class="{ 'alert-dim-tab--active': alertDimension === 'config' }"
-          :aria-selected="alertDimension === 'config'"
-          @click="switchDimension('config')"
-        >
-          告警配置
-        </button>
-      </nav>
       <div
         v-show="alertDimension === 'live'"
         class="alert-dimension"
@@ -650,7 +684,15 @@ onBeforeUnmount(() => {
         <div v-if="alerts" class="monitor-alert-card">
           <div class="monitor-card-head">
             <h2>当前告警</h2>
-            <span class="monitor-muted">共 {{ visibleAlerts.length }} 条</span>
+            <span class="monitor-live-controls">
+              <NSelect
+                v-model:value="alertState"
+                size="small"
+                :options="ALERT_STATE_OPTIONS"
+                aria-label="告警状态"
+              />
+              <span class="monitor-muted">共 {{ visibleAlerts.length }} 条</span>
+            </span>
           </div>
           <NDataTable
             v-if="visibleAlerts.length"
@@ -659,6 +701,7 @@ onBeforeUnmount(() => {
             :single-line="false"
             :columns="alertColumns"
             :data="visibleAlerts"
+            :pagination="alertPagination"
           />
           <NEmpty v-else description="当前筛选下没有告警" />
         </div>
@@ -700,6 +743,7 @@ onBeforeUnmount(() => {
               :single-line="false"
               :columns="historyColumns"
               :data="history"
+              :pagination="historyPagination"
             />
             <NEmpty v-else description="所选时间范围内没有历史告警" />
           </template>
@@ -864,7 +908,6 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 14px;
 }
 .alert-dim-tab {
   padding: 6px 14px;
@@ -892,11 +935,13 @@ onBeforeUnmount(() => {
   border-color: var(--accent);
   background: var(--active);
 }
+.monitor-live-controls,
 .monitor-history-controls {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
+.monitor-live-controls :deep(.n-select),
 .monitor-history-controls :deep(.n-select) {
   width: 140px;
 }

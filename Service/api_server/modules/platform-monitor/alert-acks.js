@@ -17,10 +17,13 @@ function createAlertAcks(pool) {
                 [product, alert.key, alert.name || '', alert.target || '', alert.severity || '', alert.active_at || '', actor]);
         },
         async list(product) {
-            const records = await rows(`SELECT alert_key,actor,acked_at,active_at
+            const records = await rows(`SELECT alert_key,alert_name,target,severity,actor,acked_at,active_at
                 FROM platform_monitor_alert_ack WHERE product_code=? ORDER BY acked_at DESC,id DESC`, [product]);
             return records.map(row => ({
                 alert_key: row.alert_key,
+                alert_name: row.alert_name || '',
+                target: row.target || '',
+                severity: row.severity || '',
                 actor: row.actor,
                 acked_at: row.acked_at,
                 active_at: row.active_at,

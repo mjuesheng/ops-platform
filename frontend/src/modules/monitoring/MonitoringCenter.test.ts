@@ -58,42 +58,64 @@ vi.mock('naive-ui', async () => {
       setup: () => () => h('div', { class: 'n-spin-stub' }),
     }),
     NDataTable: defineComponent({
-      props: ['columns', 'data'],
-      setup: (props) => () =>
-        h('table', { class: 'n-data-table-stub' }, [
-          h(
-            'thead',
-            {},
-            (props.columns || []).map((column: { title?: string }) =>
-              h('th', {}, column.title),
+      props: ['columns', 'data', 'pagination'],
+      setup: (props) => () => {
+        const p = props.pagination as
+          | { page?: number; pageSize?: number; itemCount?: number; 'onUpdate:page'?: (value: number) => void }
+          | undefined;
+        const rows = (props.data || []) as Record<string, unknown>[];
+        const page = p?.page || 1;
+        const size = p?.pageSize || Math.max(1, rows.length);
+        const shown = p ? rows.slice((page - 1) * size, page * size) : rows;
+        const totalPages = p ? Math.max(1, Math.ceil(rows.length / size)) : 1;
+        return h('div', { class: 'n-data-table-stub', 'data-page': page }, [
+          h('table', {}, [
+            h(
+              'thead',
+              {},
+              (props.columns || []).map((column: { title?: string }) =>
+                h('th', {}, column.title),
+              ),
             ),
-          ),
-          h(
-            'tbody',
-            {},
-            (props.data || []).map((row: Record<string, unknown>) =>
-              h(
-                'tr',
-                {},
-                (props.columns || []).map(
-                  (column: {
-                    key?: string;
-                    render?: (
-                      row: Record<string, unknown>,
-                    ) => string | undefined | ReturnType<typeof h>;
-                  }) =>
-                    h(
-                      'td',
-                      {},
-                      typeof column.render === 'function'
-                        ? column.render(row)
-                        : String(row[column.key || ''] ?? ''),
-                    ),
+            h(
+              'tbody',
+              {},
+              shown.map((row) =>
+                h(
+                  'tr',
+                  {},
+                  (props.columns || []).map(
+                    (column: {
+                      key?: string;
+                      render?: (
+                        row: Record<string, unknown>,
+                      ) => string | undefined | ReturnType<typeof h>;
+                    }) =>
+                      h(
+                        'td',
+                        {},
+                        typeof column.render === 'function'
+                          ? column.render(row)
+                          : String(row[column.key || ''] ?? ''),
+                      ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ]),
+          ]),
+          p && totalPages > 1
+            ? h(
+                'button',
+                {
+                  class: 'n-pagination-next',
+                  disabled: page >= totalPages,
+                  onClick: () => p['onUpdate:page']?.(page + 1),
+                },
+                '下一页',
+              )
+            : null,
+        ]);
+      },
     }),
     NTag: defineComponent({
       props: ['type', 'size', 'bordered'],
@@ -369,10 +391,11 @@ describe('MonitoringCenter · 告警中心', () => {
     w.unmount();
   });
 
-  it('实时告警可确认，成功后标记已确认并提示', async () => {
+  it('实时告警可确认，确认后移出实时列表并归入历史告警', async () => {
     const toast = vi.fn();
     window.showToast = toast;
     const ackCalls: { url: string; init?: RequestInit }[] = [];
+    const historyCalls: string[] = [];
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
       if (url === '/api/platform-monitor/alerts') {
         return response([
@@ -384,13 +407,24 @@ describe('MonitoringCenter · 告警中心', () => {
         ackCalls.push({ url, init });
         return response({ key: 'alert-key-1', acked: true, acked_by: 'qa', acked_at: '2026-12-21T22:00:00Z' });
       }
+      if (url.startsWith('/api/platform-monitor/alerts/history')) {
+        historyCalls.push(url);
+        return response([
+          { key: 'alert-key-1', name: 'A告警', target: 'host1', severity: 'critical', state: 'resolved', active_at: '2026-12-21T08:00:00Z', resolved_at: '2026-12-21T09:00:00Z', duration_seconds: 3600, acked: true, acked_by: 'qa', acked_at: '2026-12-21T22:00:00Z' },
+        ]);
+      }
       if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
       return response({ error: 'not found' }, false);
     });
     const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
     await flushPromises();
 
-    expect(w.findAll('.alert-ack-tag')).toHaveLength(1);
+    // 已确认的告警不再出现在实时告警列表
+    const live = () => w.find('[data-alert-dimension="live"]');
+    expect(live().text()).toContain('A告警');
+    expect(live().text()).not.toContain('B告警');
+    expect(live().text()).toContain('共 1 条');
+    expect(w.findAll('.alert-ack-tag')).toHaveLength(0);
     const buttons = w.findAll('.alert-ack-btn');
     expect(buttons).toHaveLength(1);
     await buttons[0].trigger('click');
@@ -400,9 +434,20 @@ describe('MonitoringCenter · 告警中心', () => {
     expect(ackCalls[0].init?.method).toBe('POST');
     expect(ackCalls[0].init?.headers).toEqual({ 'Content-Type': 'application/json' });
     expect(ackCalls[0].init?.body).toBe('{"key":"alert-key-1"}');
-    expect(w.findAll('.alert-ack-tag')).toHaveLength(2);
+    expect(w.findAll('.alert-ack-tag')).toHaveLength(0);
     expect(w.findAll('.alert-ack-btn')).toHaveLength(0);
+    expect(live().text()).toContain('当前筛选下没有告警');
+    expect(live().text()).toContain('共 0 条');
     expect(toast).toHaveBeenCalledWith('告警已确认', 'success');
+
+    // 确认后进入历史告警：重新读取并展示已确认、已恢复的条目
+    await w.findAll('.alert-dim-tab')[1].trigger('click');
+    await flushPromises();
+    expect(historyCalls).toHaveLength(1);
+    const historyPanel = w.find('[data-alert-dimension="history"]');
+    expect(historyPanel.text()).toContain('A告警');
+    expect(historyPanel.text()).toContain('已恢复');
+    expect(historyPanel.text()).toContain('已确认');
     w.unmount();
   });
 
@@ -441,6 +486,7 @@ describe('MonitoringCenter · 告警中心', () => {
         return response([
           { key: 'h1', name: '历史A', target: 'host1', severity: 'critical', state: 'firing', active_at: '2026-12-21T00:00:00Z', resolved_at: '', duration_seconds: 120, acked: false },
           { key: 'h2', name: '历史B', target: 'host2', severity: 'warning', state: 'resolved', active_at: '2026-12-20T00:00:00Z', resolved_at: '2026-12-20T02:00:00Z', duration_seconds: 7200, acked: true, acked_by: 'qa' },
+          { key: 'h3', name: '历史C', target: 'host3', severity: 'warning', state: 'pending', active_at: '2026-12-19T00:00:00Z', resolved_at: '', duration_seconds: 0, acked: true, acked_by: 'qa' },
         ]);
       }
       if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
@@ -462,10 +508,12 @@ describe('MonitoringCenter · 告警中心', () => {
     expect(historyPanel.attributes('style') ?? '').not.toContain('display: none');
     expect(w.find('[data-alert-dimension="live"]').attributes('style') ?? '').toContain('display: none');
     expect(historyPanel.text()).toContain('历史告警');
-    expect(historyPanel.text()).toContain('共 2 条');
+    expect(historyPanel.text()).toContain('共 3 条');
     expect(historyPanel.text()).toContain('历史A');
     expect(historyPanel.text()).toContain('历史B');
+    expect(historyPanel.text()).toContain('历史C');
     expect(historyPanel.text()).toContain('已恢复');
+    expect(historyPanel.text()).toContain('待触发');
     expect(historyPanel.text()).toContain('2 分钟');
     expect(historyPanel.text()).toContain('2 小时');
     expect(historyPanel.text()).toContain('已确认');
@@ -473,6 +521,7 @@ describe('MonitoringCenter · 告警中心', () => {
     expect(w.findAll('.alert-history-state-tag').map((tag) => tag.attributes('data-type'))).toEqual([
       'error',
       'success',
+      'warning',
     ]);
     expect(w.find('.monitor-history-controls .n-select-stub').attributes('data-value')).toBe('"7d"');
 
@@ -485,6 +534,110 @@ describe('MonitoringCenter · 告警中心', () => {
     await flushPromises();
     expect(w.find('[data-alert-dimension="config"]').attributes('style') ?? '').not.toContain('display: none');
     expect(w.find('[data-alert-dimension="config"]').text()).toContain('告警规则配置');
+    w.unmount();
+  });
+
+  it('实时告警的状态过滤在实时告警卡片内，切换维度不占用筛选行', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/platform-monitor/alerts') {
+        return response([
+          { key: 'a1', name: 'A告警', target: 'host1', severity: 'critical', state: 'firing', active_at: null, summary: '说明A', acked: false },
+          { key: 'a2', name: 'B告警', target: 'host2', severity: 'warning', state: 'pending', active_at: null, summary: '说明B', acked: false },
+        ]);
+      }
+      if (url.startsWith('/api/platform-monitor/alerts/history')) return response([]);
+      if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
+      return response({ error: 'not found' }, false);
+    });
+    const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
+    await flushPromises();
+
+    // 维度切换与刷新在工具条，状态过滤在实时告警卡片头部，不再单独占一行筛选区
+    expect(w.find('.monitor-center-toolbar .alert-dimensions').exists()).toBe(true);
+    expect(w.find('.monitor-center-toolbar .monitor-center-filters').exists()).toBe(false);
+    const liveControls = w.find('.monitor-alert-card .monitor-live-controls');
+    expect(liveControls.exists()).toBe(true);
+    const live = () => w.find('[data-alert-dimension="live"]');
+    expect(live().text()).toContain('共 2 条');
+    expect(live().findAll('tbody tr')).toHaveLength(2);
+
+    const stateSelect = liveControls.find('.n-select-stub');
+    expect(stateSelect.attributes('data-value')).toBe('""');
+    await stateSelect.find('[data-option="firing"]').trigger('click');
+    await flushPromises();
+    expect(live().text()).toContain('A告警');
+    expect(live().text()).not.toContain('B告警');
+    expect(live().text()).toContain('共 1 条');
+
+    const tabs = w.findAll('.alert-dim-tab');
+    await tabs[1].trigger('click');
+    await flushPromises();
+    expect(w.find('.monitor-center-toolbar .alert-dimensions').exists()).toBe(true);
+    expect(w.find('.monitor-center-toolbar .monitor-center-filters').exists()).toBe(false);
+    expect(w.find('.monitor-alert-card .monitor-live-controls').exists()).toBe(true);
+    expect(live().attributes('style') ?? '').toContain('display: none');
+
+    await tabs[2].trigger('click');
+    await flushPromises();
+    expect(w.find('.monitor-center-toolbar .monitor-center-filters').exists()).toBe(false);
+    expect(w.find('.monitor-center-toolbar .alert-dimensions').exists()).toBe(true);
+    w.unmount();
+  });
+
+  it('历史告警分页每页 20 条，切换维度后不重复请求', async () => {
+    const historyCalls: string[] = [];
+    const historyItems = Array.from({ length: 45 }, (_, index) => ({
+      key: `h-${index + 1}`,
+      name: `历史告警${index + 1}`,
+      target: `host${index + 1}`,
+      severity: 'warning',
+      state: 'resolved',
+      active_at: `2026-12-${String(21 - (index % 20)).padStart(2, '0')}T00:00:00Z`,
+      resolved_at: `2026-12-${String(21 - (index % 20)).padStart(2, '0')}T01:00:00Z`,
+      duration_seconds: 3600,
+      acked: false,
+    }));
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/platform-monitor/alerts') return response([]);
+      if (url.startsWith('/api/platform-monitor/alerts/history')) {
+        historyCalls.push(url);
+        return response(historyItems);
+      }
+      if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
+      return response({ error: 'not found' }, false);
+    });
+    const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
+    await flushPromises();
+
+    const tabs = w.findAll('.alert-dim-tab');
+    await tabs[1].trigger('click');
+    await flushPromises();
+    expect(historyCalls).toHaveLength(1);
+    const historyPanel = () => w.find('[data-alert-dimension="history"]');
+    const rows = () => historyPanel().find('tbody').findAll('tr');
+    expect(historyPanel().text()).toContain('共 45 条');
+    expect(rows()).toHaveLength(20);
+    expect(rows()[0].text()).toContain('历史告警1');
+    expect(rows()[19].text()).toContain('历史告警20');
+    expect(historyPanel().text()).not.toContain('历史告警21');
+
+    await historyPanel().find('.n-pagination-next').trigger('click');
+    await flushPromises();
+    expect(rows()).toHaveLength(20);
+    expect(rows()[0].text()).toContain('历史告警21');
+
+    await historyPanel().find('.n-pagination-next').trigger('click');
+    await flushPromises();
+    expect(rows()).toHaveLength(5);
+    expect(rows()[4].text()).toContain('历史告警45');
+
+    // 切到告警配置再切回历史告警：不重复请求、页码保留
+    await tabs[2].trigger('click');
+    await flushPromises();
+    await tabs[1].trigger('click');
+    await flushPromises();
+    expect(historyCalls).toHaveLength(1);
+    expect(rows()).toHaveLength(5);
     w.unmount();
   });
 

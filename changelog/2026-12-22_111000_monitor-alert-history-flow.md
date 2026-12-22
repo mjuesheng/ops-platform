@@ -1,0 +1,25 @@
+# 2026-12-22 11:10:00 告警中心：已确认自动归历史、历史分页与状态筛选位置优化
+
+- 时间：2026-12-22 11:10:00
+- 范围：
+  - `Service/api_server/modules/platform-monitor/alert-acks.js`
+  - `Service/api_server/modules/platform-monitor/service.js`
+  - `frontend/src/modules/monitoring/MonitoringCenter.vue`
+  - `frontend/src/modules/monitoring/MonitoringCenter.test.ts`
+  - `tests/platform-monitor.node.cjs`
+  - `tests/e2e/monitor-alert-rules.spec.js`
+  - `docs/api/monitor.md`
+  - `Web_UI/console-assets/console.js`、`console.css`、`Web_UI/console-assets.manifest.json`、`Web_UI/app.html`
+- 备份路径（远端）：`/root/backups/monitor-alert-history-flow-20261222_111000/`（含 MANIFEST.sha256，覆盖改动前 8 个既有文件；`Web_UI/base-path.js` 未改动）
+- 生产变更：无（生产 `/root/workspace/ops-platform` 只读未动）；测试环境无新增迁移
+- 改动：
+  - 已确认告警自动归入历史告警：实时告警列表只展示未确认告警（`acked` 为真时隐藏），顶部「告警中 / 待触发」统计同样只统计未确认告警；「操作」列只保留「确认」按钮，确认成功后该行移出实时列表并提示「告警已确认」。
+  - 后端 `alert-acks.list` 增查 `alert_name/target/severity`；`service.alertHistory` 在 Prometheus 触发历史之外，把「已确认但不在触发历史里」的确认记录（如待触发告警被确认、或已恢复告警）合成历史条目：`state` 取当前实时告警状态，已恢复记为 `resolved`（页面显示「已恢复」），`acked` 恒为 true，并带确认人与确认时间；时间窗按触发时间或确认时间落在查询窗口内过滤；已恢复告警状态继续显示「已恢复」；历史状态新增 `pending`（待触发）显示。
+  - 历史告警切换告警配置卡顿优化：历史告警与实时告警表格改为前端分页（每页 20 条，超过一页才显示分页条）；`switchDimension` 在历史已加载时切回历史不再重复请求；确认告警成功后使历史缓存失效，下次进入历史维度重新读取；维度面板继续用 `v-show` 保留告警配置未保存编辑。优化前本地实测 2000 条历史（7 列）切到告警配置 139~302ms、切回历史 2205~2420ms；优化后切换 <1.5s（e2e 断言）且每页只渲染 20 行。
+  - 实时告警「告警状态」过滤下拉框从顶部工具栏移入实时告警卡片头部（与历史告警的时间范围控件对称，`.monitor-live-controls`），维度切换按钮（实时告警/历史告警/告警配置）并入工具栏同一行，切换历史/告警配置时不再占用空筛选行。
+  - 测试：`MonitoringCenter.test.ts` 更新确认用例（确认后行移出实时、历史展示已恢复/已确认）并新增「状态过滤在实时卡片内、切换维度无空筛选行」「历史分页每页 20 条、翻页、切告警配置再切回不重复请求」用例，NDataTable mock 支持分页；`tests/platform-monitor.node.cjs` 新增「已确认的告警归入历史告警，历史里展示已确认与已恢复状态」用例；`tests/e2e/monitor-alert-rules.spec.js` 更新确认流程断言与筛选位置断言、新增历史分页/缓存 e2e 用例（45 条历史数据）；删除临时性能探针 `tests/e2e/_probe-perf.spec.js`；`docs/api/monitor.md` 15.8 节补充上述口径。
+  - 重建前端产物并盖章：`console.js?v=90796903e0`、`console.css?v=0d9ab2174e`；`app.html` 保留 `base-path.js?v=a60e31d94b`（本地 `base-path.js` 未上传）。
+- 验证命令与结果：
+  - 本地：`node --check` 改动后端文件通过；`node --test tests/platform-monitor.node.cjs tests/platform-monitor-configuration.node.cjs tests/platform-monitor-alert-rules.node.cjs tests/platform-monitor-alert-history.node.cjs` 23 pass / 0 fail；`npx vue-tsc --noEmit` 通过；`npx vitest run src/modules/monitoring src/api/domains.test.ts` 19 files / 221 tests 通过；`npx playwright test tests/e2e/monitor-alert-rules.spec.js` 2 passed、`tests/e2e/platform-product-shell.spec.js -g "告警中心|监控中心|历史告警"` 3 passed（截图 `_work/monitor-alert-rules/`）。
+  - 远端（测试环境 `/root/workspace/ops-platform-v2`）：`node --check` 通过；`node --test tests/platform-monitor*.node.cjs` 23 pass / 0 fail；`npx vue-tsc --noEmit` 通过；`npx vitest run src/modules/monitoring src/api/domains.test.ts` 19 files / 221 tests 通过；`bash scripts/check_webui_anchors.sh`、`npm run test:versions`、`test:assets`、`test:ui-kit`、`bash docs/api/check_apis.sh` 通过；重启 `ops-platform-v2-test.service` active，`http://127.0.0.1:18091/app.html` 返回 200 且引用 `console.js?v=90796903e0`、`console.css?v=0d9ab2174e`、`base-path.js?v=a60e31d94b`；接口实测 `GET /api/platform-monitor/alerts/history`（带 `x-platform-product: acg`，近 7 天）返回 146 条，其中已确认 9 条（`acked:true`、带 `acked_by`/`acked_at`），状态 resolved 95 条、firing 51 条；`x-platform-product: hci` 近 30 天返回 2013 条（当前无确认记录，acked 0）。
+- 回滚步骤：从 `/root/backups/monitor-alert-history-flow-20261222_111000/` 按原相对路径拷回改动文件，然后 `systemctl restart ops-platform-v2-test.service`；或对新提交执行 `git revert <commit>`。

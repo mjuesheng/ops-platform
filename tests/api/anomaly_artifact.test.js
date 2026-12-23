@@ -475,6 +475,57 @@ describe('anomaly_artifact · 列举', () => {
         expect(map.size).toBe(0);
         expect(pool.queries.length).toBe(0);
     });
+
+    test('排序放在应用层：不带 payload_json 进 SQL ORDER BY，按 id 倒序', async () => {
+        const pool = makePool({
+            artifacts: [
+                { id: 11, anomaly_id: 101, kind: 'issue', status: 'proposed',
+                    payload_json: JSON.stringify({ title: 'x', body_md: 'y'.repeat(5000) }) },
+                { id: 12, anomaly_id: 102, kind: 'issue', status: 'proposed', payload_json: '{}' },
+                { id: 13, anomaly_id: 101, kind: 'issue', status: 'proposed', payload_json: '{}' },
+            ],
+        });
+        const one = await artifact.listForAnomaly(pool, 101);
+        expect(one.map(x => x.id)).toEqual([13, 11]);
+        const map = await artifact.listForAnomalies(pool, [101, 102]);
+        expect(map.get(101).map(x => x.id)).toEqual([13, 11]);
+        expect(map.get(102).map(x => x.id)).toEqual([12]);
+    });
+
+    test('DTO 带上仓库名称：命中白名单配置返回 name，否则退回 group/name', async () => {
+        const config = require('../../config');
+        const prev = config.loadGitlabConfig;
+        config.loadGitlabConfig = () => ({
+            gitlab: { base_url: 'https://git.example.com', project: 'ops/default' },
+            issue_repos: [
+                { name: 'DFX测试问题', project: '69746/dfx-issues' },
+            ],
+        });
+        try {
+            const pool = makePool({
+                artifacts: [
+                    { id: 41, anomaly_id: 101, kind: 'issue', status: 'proposed',
+                        payload_json: JSON.stringify({ repo: { project: 'dfx-issues' } }) },
+                    { id: 42, anomaly_id: 101, kind: 'issue', status: 'proposed',
+                        payload_json: JSON.stringify({ repo: { project: 'https://git.sangfor.com/69746/dfx-issues' } }) },
+                    { id: 43, anomaly_id: 101, kind: 'issue', status: 'proposed',
+                        payload_json: JSON.stringify({ repo: { project: 'https://git.example.com/other/unknown' } }) },
+                    { id: 44, anomaly_id: 101, kind: 'experience', status: 'proposed',
+                        payload_json: JSON.stringify({ repo: { project: 'dfx-issues' } }) },
+                ],
+            });
+            const list = await artifact.listForAnomaly(pool, 101);
+            const byId = id => list.find(x => x.id === id);
+            // 只给仓库短名时也能按 URL 最后一段匹配到配置名称
+            expect(byId(41).repoName).toBe('DFX测试问题');
+            expect(byId(42).repoName).toBe('DFX测试问题');
+            // 匹配不到时退回 group/name，不展示整条 URL
+            expect(byId(43).repoName).toBe('other/unknown');
+            expect(byId(44).repoName).toBeNull();
+        } finally {
+            config.loadGitlabConfig = prev;
+        }
+    });
 });
 
 describe('anomaly_artifact · 状态常量', () => {
@@ -515,13 +566,23 @@ describe('updateDraft · 人直接改草稿', () => {
     });
 
     // 已提交的改了也不会同步到 GitLab，只会让页面和远端对不上
-    test('非 proposed 拒绝改（409）', async () => {
-        for (const st of ['submitted', 'published', 'discarded', 'failed']) {
+    test('非 proposed 且非 failed 拒绝改（409）', async () => {
+        for (const st of ['submitted', 'published', 'discarded']) {
             const r = await artifact.updateDraft(
                 pool([{ id: 1, status: st, payload_json: '{}' }]), 1, { title: 'x' });
             expect(r.ok).toBe(false);
             expect(r.code).toBe('NOT_PROPOSED');
         }
+    });
+
+    // 提交失败时 payload 已保留，允许再编辑后重试，否则只能另起新草稿
+    test('failed 草稿可继续编辑', async () => {
+        const r = await artifact.updateDraft(
+            pool([{ id: 1, status: 'failed', payload_json: '{"title":"旧","body_md":"旧文"}' }]),
+            1, { title: '修正后' });
+        expect(r.ok).toBe(true);
+        expect(r.payload.title).toBe('修正后');
+        expect(r.payload.body_md).toBe('旧文');
     });
 
     test('草稿不存在 → NOT_FOUND', async () => {

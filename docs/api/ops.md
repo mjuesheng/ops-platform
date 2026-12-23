@@ -220,7 +220,8 @@ GET /api/ops/environments
 **响应**：`{ data: [{ env_id, env_key, env_type, cluster_ip, version, status, arch, user_info, group_info, product, node_password, ssh_user, ssh_port, product_type }] }`
 
 **字段说明**：
-- `env_key`：抽象环境键，`cluster-{ip}`（集群）或 `single-{env_id}`（单节点）
+- `env_key`：抽象环境键，`cluster-{ip}`（集群）或 `single-{env_id}`（单节点）；历史行 `env_key` 为空时
+  按 `env_type`/`id`/`cluster_ip` 按同规则兜底后再批量补 product/maintainer/group/arch/display_name/manage_ip
 - `env_type`：`CLUSTER` / `SINGLE`
 - `cluster_ip`：集群环境有值，单节点为 `null`
 - 单节点环境跳过 `node_password` / `ssh_user` / `ssh_port` / `product_type`（无集群认证信息）

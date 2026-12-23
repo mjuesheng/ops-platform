@@ -1852,9 +1852,9 @@ function tcRenderDispSide(item) {
  */
 function tcIsNoReviewPane(item) {
     const it = (item && item.item) || {};
-    const hasProposedDraft = ((item && item.artifacts) || [])
-        .some(a => a && a.status === 'proposed');
-    return it.process_state === 'none_needed' && !hasProposedDraft;
+    const hasPendingDraft = ((item && item.artifacts) || [])
+        .some(a => a && (a.status === 'proposed' || a.status === 'failed'));
+    return it.process_state === 'none_needed' && !hasPendingDraft;
 }
 
 /**
@@ -2057,6 +2057,7 @@ function tcRenderInFlightPane(item, stage) {
         <div style="font-size:12px;color:var(--t2);line-height:1.7;margin-bottom:8px">${body}</div>
         ${chips ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${chips}</div>` : ''}
         ${drafts}
+        ${tcRenderFailedDrafts(item)}
         ${undo}
     </div>`;
 }
@@ -2084,6 +2085,40 @@ function tcRenderQueuedDrafts(item) {
             <div class="tc-na-draft-foot">
                 <span class="tc-na-draft-meta">${escHtml(tcDraftMetaText(art))}</span>
                 <span class="tc-na-draft-acts">
+                    <a href="javascript:void(0)" class="tc-na-draft-edit"
+                        onclick="tcBeginEditArtifact(${art.id},${item.id})">✎ 手动编辑</a>
+                </span>
+            </div>
+        </div>`).join('')}
+    </div>`;
+}
+
+/**
+ * 提交失败的草稿卡。
+ *
+ * 提交失败时后端把 artifact 置为 failed（payload 完整保留，可重试），
+ * 但待提交草稿只筛 proposed，失败草稿会直接“消失”。这里单独渲染出来，
+ * 带上失败原因和重试入口，避免用户以为草稿被删了。
+ */
+function tcRenderFailedDrafts(item) {
+    const arts = ((item && item.artifacts) || [])
+        .filter(a => a && a.status === 'failed')
+        .sort((x, y) => y.id - x.id);
+    if (!arts.length) return '';
+    return `<div class="tc-na-group">
+        <div class="tc-na-group-h" style="color:var(--r)">提交失败草稿（已保留，可重试）</div>
+        ${arts.map(art => `<div class="tc-na-draft" id="tc-draft-${art.id}">
+            <div class="tc-na-draft-h">
+                <b>${escHtml(TC_ARTIFACT_KIND_LABELS[art.kind] || art.kind)}</b>
+                <span class="tc-na-draft-h-right"><span class="tc-na-draft-id">#${art.id}</span></span>
+            </div>
+            <div class="tc-na-draft-body">${art.kind === 'issue' ? tcDraftSourceHtml(item) : ''}${tcDraftBodyHtml(art)}</div>
+            <div class="tc-na-draft-editbox" hidden></div>
+            <div class="tc-na-draft-foot">
+                <span class="tc-na-draft-meta" style="color:var(--r)">失败原因：${escHtml(art.errorText || '未知错误')}</span>
+                <span class="tc-na-draft-acts">
+                    <a href="javascript:void(0)" class="tc-na-draft-submit"
+                        onclick="tcDirectSubmitIssue(${art.id},${item.id})">⇪ 重试提交</a>
                     <a href="javascript:void(0)" class="tc-na-draft-edit"
                         onclick="tcBeginEditArtifact(${art.id},${item.id})">✎ 手动编辑</a>
                 </span>
@@ -2393,13 +2428,16 @@ async function tcFillReviewActionPanel(item, rv) {
     //       这组的共同点是"推翻当前结论"，跟提交草稿是两回事。
     //
     // 没有草稿时上块整个不出现（下段独占），而不是留一个空框。
-    box.innerHTML = draftPanes.length
+    // failed 草稿不进批量提交（它们需要逐条重试），但必须显示出来。
+    const failedBlock = tcRenderFailedDrafts(item);
+    box.innerHTML = (draftPanes.length || failedBlock)
         ? `${rescindBar}
-           <div class="tc-na-group tc-na-group-drafts">
+           ${draftPanes.length ? `<div class="tc-na-group tc-na-group-drafts">
                <div class="tc-na-group-h tc-na-group-h-accept">✓ 基本认可结论，并处理草稿</div>
                <div class="tc-na-draft-row ${both ? 'two' : 'one'}">${draftPanes.join('')}</div>
                ${batchBar}
-           </div>
+           </div>` : ''}
+           ${failedBlock}
            ${lower ? `<div class="tc-na-group tc-na-group-lower">
                <div class="tc-na-group-h tc-na-group-h-reject">✕ 不同意这个结论</div>
                ${lower}
@@ -2485,13 +2523,24 @@ function tcDraftChangePointsHtml(art) {
 }
 
 /** 草稿卡底部那行元信息：issue 看 labels/repo，经验看适用场景 */
+/** 仓库短名：「群组/项目」或末两段，长 URL 不进单行元信息。 */
+function tcRepoShortName(repo) {
+    if (repo && typeof repo === 'object') {
+        if (repo.name) return String(repo.name);
+        repo = repo.project || '';
+    }
+    if (!repo) return '';
+    const parts = String(repo).replace(/^https?:\/\/[^/]+\//, '').replace(/\/+$/, '').split('/');
+    return parts.slice(-2).join('/');
+}
+
 function tcDraftMetaText(art) {
     const p = art.payload || {};
     if (art.kind === 'issue') {
         const parts = [];
         if (Array.isArray(p.labels) && p.labels.length) parts.push('标签：' + p.labels.join(', '));
-        const repoName = p.repo && typeof p.repo === 'object'
-            ? (p.repo.project || p.repo.name || '') : p.repo;
+        const repoName = art.repoName || (p.repo && typeof p.repo === 'object'
+            ? (p.repo.name || tcRepoShortName(p.repo.project)) : tcRepoShortName(p.repo));
         if (repoName) parts.push('仓库：' + repoName);
         if (p.assignee_override) parts.push('指派人：' + p.assignee_override);
         else if (art.assignee) parts.push('指派人：' + art.assignee + '（默认）');
@@ -3210,7 +3259,10 @@ function tcProcessTip(rv) {
 /** 拉本结果的审核记录，按 anomaly_id 归组 */
 async function tcLoadReviews() {
     try {
-        const resp = await fetch(`${API_BASE}/api/testclaw/results/${testclawDetailId}/reviews`);
+        // 带 t 穿透浏览器缓存：/reviews 体积大（几十 KB），命中 ETag 会回 304，
+        // 某些情况下 fetch 拿到的是空 body，json() 抛错后审核列就被清空了
+        const resp = await fetch(`${API_BASE}/api/testclaw/results/${testclawDetailId}/reviews?t=${Date.now()}`);
+        if (resp.status === 304) return;
         const data = await resp.json();
         const rows = (data && data.reviews) || [];
         const map = {};
@@ -5659,6 +5711,46 @@ async function tcRefreshAfterArtifactChange(anomalyId) {
     await tcRefreshReviewWindows(anomalyId);
 }
 
+const _tcDirectSubmitInFlight = new Set();
+
+/**
+ * 直接把一条 issue 草稿提交到 GitLab（重试失败的草稿用）。
+ *
+ * 不经过 AI，直接调 POST /api/testclaw/artifacts/:id/submit：
+ * 成功 → 草稿变 published、记录 issue 链接；失败 → 草稿保持 failed，
+ * 重新刷新后仍显示在「提交失败草稿」里，可以再点一次重试。
+ */
+async function tcDirectSubmitIssue(artifactId, anomalyId) {
+    const key = String(artifactId);
+    if (_tcDirectSubmitInFlight.has(key)) return;
+    if (!confirm('直接把这条 issue 草稿提交到 GitLab？会创建真实 issue，提交后不能撤回。')) return;
+    _tcDirectSubmitInFlight.add(key);
+    try {
+        const resp = await fetch(`${API_BASE}/api/testclaw/artifacts/${artifactId}/submit`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+        });
+        const r = await resp.json().catch(() => ({}));
+        if (!resp.ok || !r.success) {
+            showToast(r.message || `提交失败（${resp.status}）`, 'error');
+            // 失败草稿状态/原因可能刚被后端更新，刷新窗口让新的失败原因可见
+            await loadTestclawDetailInfo();
+            await tcRefreshReviewWindows(anomalyId);
+            return;
+        }
+        const url = r.issue_url || (r.artifact && r.artifact.issue_url);
+        showToast(url ? `issue 已提交：${url}` : 'issue 已提交', 'success');
+        await loadTestclawDetailInfo();
+        await tcLoadReviews();
+        await tcRefreshReviewWindows(anomalyId);
+    } catch (e) {
+        showToast('提交失败: ' + (e && e.message ? e.message : e), 'error');
+    } finally {
+        _tcDirectSubmitInFlight.delete(key);
+    }
+}
+
 /**
  * 数据重拉后，按当前开着的窗口就地刷新。
  *
@@ -5670,6 +5762,11 @@ async function tcRefreshAfterArtifactChange(anomalyId) {
  * @param {number} anomalyId 优先保持选中的条目
  */
 async function tcRefreshReviewWindows(anomalyId) {
+    // 裁决/改草稿后的 loadTestclawDetailInfo 只带回当前页，并把全量缓存置空。
+    // 审核弹窗、详情弹窗都按全量重算，不先补齐的话「待审核」会被算成当前页
+    // 的子集（常见就是 0），只能关掉重开才恢复。
+    const all = await tcEnsureAllAnomalies();
+    if (!all) return;   // 全量拉取失败时保持弹窗原样，别误刷成 0
     const reviewModal = document.getElementById('tc-pending-modal');
     if (reviewModal) {
         // 重算两组，条目可能刚被裁决掉（pending → approved，不再待审）
@@ -5702,7 +5799,9 @@ async function tcRefreshReviewWindows(anomalyId) {
         return;
     }
 
-    if (typeof openAnomalyDetailModal === 'function') openAnomalyDetailModal(anomalyId);
+    if (document.getElementById('tc-anomaly-detail-modal') && typeof openAnomalyDetailModal === 'function') {
+        openAnomalyDetailModal(anomalyId);
+    }
 }
 
 /** 同一时间只留一个详情类弹窗，避免重复 id。 */
@@ -5995,14 +6094,20 @@ async function confirmTestclawDetail() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ confirmed: 1 })
         });
-        const result = await response.json();
-        if (result.success) {
-            showToast('确认成功', 'success');
-            testclawDetailData.confirm_status = 'confirmed';
-            document.getElementById('tc-confirm-btn').style.display = 'none';
-            const se = document.getElementById('tc-summary-confirm');
-            if (se) { se.textContent = '✓ 已确认'; se.style.color = 'var(--g)'; }
-        } else { showToast('确认失败', 'error'); }
+        // 网关/代理超时可能返回非 JSON，先兜住再判断
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) {
+            showToast(result.error || result.message || `确认失败（${response.status}）`, 'error');
+            return;
+        }
+        showToast('确认成功', 'success');
+        // 点「确认记录」时详情可能还在加载/已被重置，testclawDetailData 为 null；
+        // 成功回调里直接赋值会把已成功的结果报成「确认失败」。
+        if (testclawDetailData) testclawDetailData.confirm_status = 'confirmed';
+        const btn = document.getElementById('tc-confirm-btn');
+        if (btn) btn.style.display = 'none';
+        const se = document.getElementById('tc-summary-confirm');
+        if (se) { se.textContent = '✓ 已确认'; se.style.color = 'var(--g)'; }
     } catch (e) { showToast('确认失败: ' + e.message, 'error'); }
 }
 

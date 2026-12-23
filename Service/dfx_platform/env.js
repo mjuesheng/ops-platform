@@ -1467,10 +1467,7 @@ async function createGitLabIssue({ title, description, baseUrl, project, token, 
   }
 
   const client = baseUrl.startsWith('https') ? https : http;
-  const encodedProject = encodeURIComponent(projectPath);
-  const url = `${baseUrl}/api/v4/projects/${encodedProject}/issues`;
-
-  log.info('[GitLab] 请求URL:', url);
+  const issueUrlOf = p => `${baseUrl}/api/v4/projects/${encodeURIComponent(p)}/issues`;
 
   const body = {
     title,
@@ -1549,10 +1546,11 @@ async function createGitLabIssue({ title, description, baseUrl, project, token, 
     }
   }
 
-  const result = await new Promise((resolve, reject) => {
+  const postIssue = (p) => new Promise((resolve, reject) => {
     const reqBody = JSON.stringify(body);
+    log.info('[GitLab] 请求URL:', issueUrlOf(p));
     log.info('[GitLab] 请求体:', reqBody);
-    const req = client.request(url, {
+    const req = client.request(issueUrlOf(p), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1580,6 +1578,35 @@ async function createGitLabIssue({ title, description, baseUrl, project, token, 
     req.write(reqBody);
     req.end();
   });
+
+  // 项目路径是否真实存在。只用于下面 /issues 后缀的探测，失败一律当不存在。
+  const projectExists = (p) => new Promise((resolve) => {
+    const req = client.request(`${baseUrl}/api/v4/projects/${encodeURIComponent(p)}`, {
+      method: 'GET',
+      headers: { 'Private-Token': token }
+    }, (resp) => {
+      resp.resume();
+      resolve(resp.statusCode === 200);
+    });
+    req.on('error', () => resolve(false));
+    req.setTimeout(5000, () => { req.destroy(); resolve(false); });
+    req.end();
+  });
+
+  let result = await postIssue(projectPath);
+
+  // 配置里容易把 issue 列表页当成仓库地址填进来（.../VN-issues/issues）。
+  // 直接用会变成 projects/<group>/<repo>/issues → 404 Project Not Found。
+  // 但不能无脑去掉 /issues：有的仓库本身就叫 issues（.../sddc/issues）。
+  // 所以只在「原路径 404 + 父路径存在」时回退一次。
+  if (result.status === 404 && /(?:\/-\/issues|\/issues)$/i.test(projectPath)) {
+    const parent = projectPath.replace(/(?:\/-\/issues|\/issues)$/i, '');
+    if (parent && await projectExists(parent)) {
+      log.warn(`[GitLab] 项目路径 ${projectPath} 不存在，父项目 ${parent} 存在，按父项目重试`);
+      projectPath = parent;
+      result = await postIssue(projectPath);
+    }
+  }
 
   if (result.status === 201) {
     // 同步来源备注（评论）

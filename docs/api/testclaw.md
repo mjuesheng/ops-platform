@@ -160,6 +160,8 @@ GET /api/testclaw/results
 
 `test_status` 直接使用 `env_status` 字段值（pending/completed/failed/running），旧记录的 `ready`/`unknown` 等值会根据报告数据兜底为 `completed`。
 
+`filters.test_status` 另接受特殊值 `confirmed`（已审核）：传 `["confirmed"]` 只返回 `confirm_status='confirmed'` 的记录；与普通状态混传时按 OR 合并（如 `["completed","confirmed"]` 返回已完成或已审核的记录）；普通状态会排除已审核记录，避免审核确认后的巡检从状态筛选里消失。
+
 五个计数列（`suspected_bug` / `pending` / `manual_processing` / `bug` / `not_bug`）同时返回，页面按这个顺序展示。前四个（`not_bug` / `bug` / `pending` / `suspected_bug`）是 `testclaw_results_new` 上的历史字段；`manual_processing` 没有对应列，由本接口按本页 `result_id` 对 `testclaw_anomalies.verdict = 'manual_processing'` 做一次 `GROUP BY` 聚合现算后注入，缺省为 `0`（不会是 `undefined`）。因此五列之和可能小于 `total`：早期报告没有 `manual_processing` 判定，这些条目仍落在历史四列里。
 
 **审核状态五分类**（`review_untouched` / `review_followup` / `review_queued` / `review_processing` / `review_done`，另附 `review_pending` 与 `review_without_item`）与上面的经验判定是**两个不同维度**：判定回答"这条问题属于哪类"，审核状态回答"诊断后的人工处理进度"。
@@ -190,7 +192,7 @@ GET /api/testclaw/results/filter-options
 
 | 字段 | 说明 |
 |---|---|
-| `test_status` / `test_type` / `version` / `cluster_ip` | 结果表自身字段的去重值 |
+| `test_status` / `test_type` / `version` / `cluster_ip` | 结果表自身字段的去重值；带 `confirm_status='confirmed'` 的记录会额外给出 `confirmed`（已审核）候选 |
 | `product` / `maintainer` | 由 `cluster_ip` 关联硬件库得到 |
 | `product_by_ip` / `maintainer_by_ip` | `ip → 值` 映射，供按 IP 选择后联动显示 |
 
@@ -295,7 +297,7 @@ Body: { mode: "new" | "overwrite" }     // 默认 new
 | mode | 行为 |
 |---|---|
 | `new`（默认） | 新建一条记录（`trigger_type='rerun'`），`retry_of_run_id` 指向原记录；原记录不动，便于对比 |
-| `overwrite` | 复用原 `result_id`，**整单作废本轮结果与审核链路**：异常、问题项、审核、纠正单、批次、动作/回执、产物、经验草稿、反馈事件、AI 任务、执行机快照全部硬删除，结果字段清空退回 `pending`，新一轮报告从零重建。外部问题单（`issue_info` / `gitlab_issues`）与审计事件（`ops_run_event`）保留 |
+| `overwrite` | 复用原 `result_id`，**整单作废本轮结果与审核链路**：异常、问题项、审核、纠正单、批次、动作/回执、产物、经验草稿、反馈事件、AI 任务、执行机快照全部硬删除，结果字段清空退回 `pending`，新一轮报告从零重建。外部问题单（`issue_info` / `gitlab_issues`）与审计事件（`ops_run_event` / `weekly_plan_issue`）保留 |
 
 **响应**：`{ success, task_id, mode, types[] }`
 
@@ -1353,14 +1355,15 @@ POST  /api/testclaw/artifacts/:id/discard     丢弃（留着行做审计）
 ```
 
 产物状态机：`proposed → submitted | published | discarded`，提交失败落 `failed`（可重试，
-保留 payload）。**只有 `proposed` 能被提交、修改或丢弃**；已提交的不能丢弃
-（`ALREADY_OUT`），已丢弃的不能再提交（`DISCARDED`）。
+保留 payload）。**只有 `proposed` 与 `failed` 能被提交、修改或丢弃**——`failed` 是提交失败的
+中间态，允许人在失败后修复再重试；已提交的不能丢弃（`ALREADY_OUT`），已丢弃的不能再提交（`DISCARDED`）。
+页面把 `failed` 草稿单独渲染在「提交失败草稿（已保留，可重试）》，显示失败原因并提供逐条重试/手动编辑入口。
 
 **标准流程是下发执行机，不是平台直连。** `submit` / `adopt` 这两个路由是应急回退：
 执行机不可用时，人需在页面二次确认后才用。正常路径是右栏「直接提交 issue」/
 「修改后提交 issue」等动作下发执行机，回执再回来落 artifact 状态。
 
-`PATCH` 只接受 `title` / `body_md`，且只对 `status='proposed'` 生效；
+`PATCH` 只接受 `title` / `body_md`，且只对 `status='proposed'` 或 `status='failed'` 生效；
 `kind` / `status` / `external_url` 一律不接受（否则人能把产物改成任意状态）。
 请求体（全部可选，至少给一个）：
 
@@ -1371,7 +1374,7 @@ POST  /api/testclaw/artifacts/:id/discard     丢弃（留着行做审计）
 | `labels` | string[] | **仅 issue**。空数组表示清空；入库前去空、去重 |
 | `repo` | string | **仅 issue**。仓库 `project`（必须是 `gitlab.yaml issue_repos` 里的值）；空字符串表示回默认仓库（删掉 `payload.repo`） |
 
-`experience` 草稿带了 `labels` / `repo` → `409 WRONG_KIND`。非 `proposed` → `409 NOT_PROPOSED`；
+`experience` 草稿带了 `labels` / `repo` → `409 WRONG_KIND`。非 `proposed` / `failed` → `409 NOT_PROPOSED`；
 无字段可改 → `400 NOTHING_TO_UPDATE`；字段类型不对 → `400 BAD_TITLE` / `BAD_BODY` /
 `BAD_LABELS` / `BAD_REPO`；不存在 → `404 NOT_FOUND`。
 仓库白名单在提交时（`submit`）再校验一次，这里只保证形状。
@@ -1390,6 +1393,10 @@ POST  /api/testclaw/artifacts/:id/discard     丢弃（留着行做审计）
 提交成功 → `artifact.status='submitted'`、写 `external_url`，然后走
 `lifecycle.close(reason='issue_filed')`：`anomaly.issue_url` + `lifecycle_state='done'`。
 **不闭环就是假完成**——产物出去了、异常还挂在 `needs_decision`。
+
+`submit` 成功响应在 `{success:true, ...}` 之外还带 `direct_action_id`（直接提交同步结算出的
+`submit_issue`/`issue_valid` 动作 id，已存在为 `null`）与 `review_sync`（来源待审核行被同步
+置为 `approved` 的裁决结果）：直接提交 issue 后动作与审核行同步结算，异常不再卡在待审核。
 
 ### 6.5.4 经验产物的出口：采纳 → 发布 → 闭环
 
@@ -1857,7 +1864,8 @@ issue 是人在 GitLab 那边的事——页面的确认弹窗写明了这一点
 - `review_next_action` 是**最近一条已裁决**审核行的动作链（原始 JSON 字符串）。
   裁决后详情里原先只剩一句"已驳回"和一段 result_summary，人回头看不知道自己要求过什么。
 - `artifacts[]` 是执行机交回的产物（`id` / `kind` / `status` / `payload` / `externalUrl` /
-  `errorText`）。列表接口同样带，方便一次渲染完。
+  `errorText` / `assignee` / `repoName`），其中 `repoName` 是 issue 草稿对应仓库的展示短名
+  （按 `gitlab.yaml issue_repos` 匹配，未命中回退 `group/name`）。列表接口同样带，方便一次渲染完。
 
 页面（`Web_UI/pages/testclaw-detail.js`）：
 - 表格新增「闭环」列（`tcRenderLifecycleCell`），可排序可筛选；

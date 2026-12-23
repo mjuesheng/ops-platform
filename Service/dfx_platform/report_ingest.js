@@ -71,6 +71,10 @@ function businessReportHash(rawReport, envCtx, checkState, knowledgeRevision) {
         verdict: a.verdict || null,
         type: a.type || null,
         desc_hash: sha256(Buffer.from(String(a.description || ''), 'utf8')),
+        // 草稿是业务内容：补充/修改草稿后重推必须让 hash 变化，否则会走幂等分支只刷新条目、
+        // 不更新 raw_report 与草稿投影。缺字段的老报告取 null，不影响既有 hash。
+        issue_draft: a.issue_draft || null,
+        experience_draft: a.experience_draft || null,
     }));
     const payload = {
         env: {
@@ -351,9 +355,14 @@ async function ingestReport(deps, input) {
                 return { httpStatus: protoCheck.httpStatus,
                          body: { success: false, error: protoCheck.code, detail: protoCheck.detail } };
             }
-            // 4) 同业务 hash 幂等：不增加 machine_revision、不重复派发
+            // 4) 同业务 hash 幂等：不增加 machine_revision、不重复派发。
+            //    但草稿投影仍按本次内容补跑一遍：平台草稿规则会演进（比如放开
+            //    non_product_issue 的 issue_draft），客户端原样重推也能补上之前被
+            //    丢弃/缺失的草稿；createFromReceipt 按 receipt_id 幂等，
+            //    未处理（proposed）的刷新、已处理的不覆盖。
             if (protoCheck.idempotent) {
-                await connection.rollback();
+                await ingestReportedDrafts(connection, row.result_id, anomalies);
+                await connection.commit();
                 return { httpStatus: 200, body: {
                     success: true, result_id: row.result_id, updated: true,
                     idempotent: true, item_count: anomalies.length,
@@ -650,11 +659,13 @@ async function upsertAnomalies(deps, connection, o) {
  * 报告里带的诊断草稿 → `ops_anomaly_artifact`。
  *
  * 是"诊断直接交上来的"，不是执行机回执，所以没有 action_id / batch_id，
- * 幂等键用 `diagnosis:<uuid>`（同一份报告重推不会堆草稿）。
+ * 幂等键用 `diagnosis:<result_id>:<uuid>:<kind>`：同一份报告重推不会堆草稿；
+ * 带上 result_id 是因为同一确定性 uuid 会出现在不同天/不同报告里，不带会被
+ * 前一份报告的产物占住唯一键，新报告的草稿落不了库。
  *
  * 该不该带由技能侧校验（product_issue 必有 issue_draft 等），这里只搬运：
- * 有就落、没有就不落。`non_product_issue` 带了 issue_draft 属于自相矛盾，
- * 丢弃并记 warning，免得人在页面上看到与定性不符的 issue 草稿。
+ * 有就落、没有就不落，不按 disposition 过滤。`non_product_issue` 也可带
+ * issue_draft（备选），`undetermined` 带了也照落。
  */
 async function ingestReportedDrafts(connection, resultId, anomalies) {
     const artifact = require('./anomaly_artifact');
@@ -666,7 +677,7 @@ async function ingestReportedDrafts(connection, resultId, anomalies) {
     const itemByAnomaly = new Map(items.map(r => [Number(r.anomaly_id), r.id]));
 
     const [anomalyRows] = await connection.query(
-        `SELECT id, source_uuid, verdict, disposition FROM testclaw_anomalies
+        `SELECT id, source_uuid FROM testclaw_anomalies
           WHERE result_id = ? AND is_current = 1`, [resultId]);
     const byUuid = new Map();
     anomalyRows.forEach(r => { if (r.source_uuid) byUuid.set(r.source_uuid, r); });
@@ -686,13 +697,6 @@ async function ingestReportedDrafts(connection, resultId, anomalies) {
             if (!payload || typeof payload !== 'object') continue;
             if (!payload.title) continue;   // 没标题的草稿没意义，跳过
 
-            if (row.disposition === 'non_product_issue' && kind === 'issue') {
-                if (typeof log !== 'undefined' && log && log.warn) {
-                    log.warn(`[ReportIngest] ${uuid} 定性 non_product_issue 却带了 issue_draft，已忽略`);
-                }
-                continue;
-            }
-
             // anomalyId 必须是**异常 id**，不是 item id。itemId 只用来确认
             // 这条异常确实有对应的问题项；产物表按 anomaly_id 索引，
             // 传成 itemId 会让草稿挂到一条不相干的异常上，详情页永远查不到。
@@ -701,7 +705,7 @@ async function ingestReportedDrafts(connection, resultId, anomalies) {
                 resultId,
                 kind,
                 payload,
-                receiptId: `diagnosis:${uuid}:${kind}`,
+                receiptId: `diagnosis:${resultId}:${uuid}:${kind}`,
             });
             if (!r.ok) {
                 if (typeof log !== 'undefined' && log && log.warn) {
@@ -765,21 +769,25 @@ async function ensureItems(connection, resultId, log) {
  */
 async function ensurePendingReviews(connection, resultId, log) {
     const [rows] = await connection.query(
-        `SELECT id, result_id, source_uuid, verdict, disposition, disposition_confidence,
-                disposition_evidence, disposition_argument, diagnosis_note, type, description
-           FROM testclaw_anomalies
-          WHERE result_id = ? AND is_current = 1 AND disposition IS NOT NULL
-            AND disposition <> ''`,
+        `SELECT a.id, a.result_id, a.source_uuid, a.verdict, a.disposition,
+                a.disposition_confidence, a.disposition_evidence, a.disposition_argument,
+                a.diagnosis_note, a.type, a.description, i.id AS item_id
+           FROM testclaw_anomalies a
+           LEFT JOIN ops_anomaly_item i
+             ON i.anomaly_id = a.id AND i.result_id = a.result_id
+          WHERE a.result_id = ? AND a.is_current = 1 AND a.disposition IS NOT NULL
+            AND a.disposition <> ''`,
         [resultId]);
     if (!rows.length) return;
 
-    // 「无需处理」组由 ensureReviewRow 自己跳过（anomaly_review.js:60），
-    // 这里不重复判断——同一规则写在两处，日后改一处就会漂移。
+    // 是否建审核行统一由 ensureReviewForPendingWork 判断：verdict 是「无需处理」
+    // 但仍有草稿/待审行时必须回流，不能只凭经验判定把人挡在审核之外。
     const review = require('./anomaly_review');
     for (const a of rows) {
         try {
-            await review.ensureReviewRow(
-                { query: (...args) => connection.query(...args) }, resultId, a.id, a);
+            await review.ensureReviewForPendingWork(
+                { query: (...args) => connection.query(...args) },
+                { resultId, anomalyId: a.id, itemId: a.item_id, anomaly: a });
         } catch (e) {
             // 单条失败不能拖垮整份报告的入库；记下来即可
             log && log.warn(`生成待审记录失败 anomaly=${a.id}: ${e.message}`);

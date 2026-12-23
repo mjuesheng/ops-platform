@@ -359,11 +359,10 @@ router.get('/api/testclaw/results/:resultId/reviews', async (req, res) => {
  */
 async function backfillPendingReviews(resultId) {
     try {
-        // verdict 必须取：ensureReviewRow 靠它判断"无需处理"（已知问题/已知非问题），
+        // verdict 必须取：ensureReviewForPendingWork 靠它判断「无需处理」，
         // 不取的话那道闸门看不见 verdict，会把不该审的条目又补回来。
-        // 带上问题项状态与草稿：重新诊断出草稿的「无需处理」条目要走回流，
-        // 不能只按 ensureReviewRow 的默认闸门跳过（否则详情页永远停在
-        // 「待审记录正在生成」）。
+        // 带上问题项 id 与草稿：重新诊断出草稿的「无需处理」条目要走回流，
+        // 不能只按判断跳过（否则详情页永远停在「待审记录正在生成」）。
         const [rows] = await pool.query(
             `SELECT a.id, a.result_id, a.verdict, a.disposition, a.disposition_confidence,
                     a.disposition_evidence, a.diagnosis_note, a.type, a.description,
@@ -383,35 +382,21 @@ async function backfillPendingReviews(resultId) {
                      WHERE r.result_id = a.result_id AND r.anomaly_id = a.id)`,
             [resultId]);
         for (const a of rows) {
-            if (isNoneNeededDraftRow(a)) {
-                const r = await review.promoteNoneNeeded(pool, {
-                    itemId: a.item_id, anomalyId: a.id, resultId,
-                });
-                if (r.promoted) {
-                    log.info(`补齐待审记录（草稿回流）anomaly=${a.id}`
-                        + ` review=${r.review ? r.review.id : '-'}`);
-                }
-                continue;
+            // 不再只看 verdict：存在草稿/待审行就把「无需处理」回流到审核线。
+            const r = await review.ensureReviewForPendingWork(pool, {
+                resultId, anomalyId: a.id, itemId: a.item_id, anomaly: a,
+            });
+            if (r.promoted) {
+                log.info(`补齐待审记录（草稿回流）anomaly=${a.id}`
+                    + ` review=${r.review ? r.review.id : '-'}`);
+            } else if (r.created) {
+                log.info(`补齐待审记录 anomaly=${a.id} review=${r.review.id}`);
             }
-            const r = await review.ensureReviewRow(pool, resultId, a.id, a);
-            if (r.created) log.info(`补齐待审记录 anomaly=${a.id} review=${r.review.id}`);
         }
     } catch (e) {
         // 补不齐也不能让列表报错——列表本身还有内容可看
         log.warn(`补齐待审记录失败 result=${resultId}: ${e.message}`);
     }
-}
-
-/**
- * 「无需处理」但状态机已经算成 approve_pending、且确实有待提交草稿。
- *
- * 只看 approve_pending + 草稿，不能把 no_review 组里那批历史草稿也拉进审核
- * 队列——那些是已知问题/已知非问题，本来就不需要人裁。
- */
-function isNoneNeededDraftRow(a) {
-    return !!a && a.item_process_state === 'none_needed'
-        && a.item_stage === 'approve_pending'
-        && !!Number(a.has_proposed);
 }
 
 /**
@@ -814,7 +799,69 @@ router.post('/api/testclaw/artifacts/:id/submit', async (req, res) => {
         // 产物提交了，产生它的那条动作也要落到 issue_valid——阶段只认动作，
         // 只改产物的话页面会一直停在「通过待闭环」。
         const sync = await syncActionOfArtifact(req.params.id, 'submitted');
-        res.json({ success: true, ...r, action_sync: sync });
+        // 让「直接提交」和「AI 提交」落到同一个终态：
+        //   1) 记一条已完成的 submit_issue 动作（AI 路径最终也是这个状态，
+        //      阶段只认动作，不补这条会一直停在待审核）；
+        //   2) 把来源审核行落成 approved（review_id 常为空，按异常+结果找 pending 行）；
+        //   3) 重算阶段。
+        // 只落库，不投递决策，不会重新拉起 AI 会话。
+        let reviewSync = null;
+        let directActionId = null;
+        try {
+            const [arows] = await pool.query(
+                'SELECT anomaly_id, result_id FROM ops_anomaly_artifact WHERE id = ?', [req.params.id]);
+            const art = arows[0];
+            if (art && art.anomaly_id) {
+                const [irows] = await pool.query(
+                    'SELECT id FROM ops_anomaly_item WHERE result_id <=> ? AND anomaly_id = ? LIMIT 1',
+                    [art.result_id, art.anomaly_id]);
+                const itemId = irows[0] && irows[0].id;
+
+                if (itemId) {
+                    const [exist] = await pool.query(
+                        `SELECT id FROM ops_anomaly_action
+                          WHERE item_id = ? AND artifact_id = ?
+                            AND action IN ('submit_issue', 'submit_user_issue')
+                            AND state = 'issue_valid' LIMIT 1`,
+                        [itemId, req.params.id]);
+                    if (!exist.length) {
+                        const [ins] = await pool.query(
+                            `INSERT INTO ops_anomaly_action
+                             (item_id, action, dispatchable, state, note, created_by,
+                              artifact_id, finished_at, created_at)
+                             VALUES (?, 'submit_issue', 0, 'issue_valid', ?, ?, ?, NOW(), NOW())`,
+                            [itemId, '直接提交 issue', me && me.id, req.params.id]);
+                        directActionId = ins.insertId;
+                    }
+                }
+
+                const [rvrows] = await pool.query(
+                    `SELECT id FROM ops_anomaly_review
+                      WHERE anomaly_id = ? AND result_id <=> ? AND status = 'pending'
+                      ORDER BY id DESC LIMIT 1`,
+                    [art.anomaly_id, art.result_id]);
+                const reviewId = rvrows[0] && rvrows[0].id;
+                if (reviewId) {
+                    reviewSync = await review.decide(pool, reviewId, {
+                        status: 'approved',
+                        decidedBy: me && me.id,
+                        note: '直接提交 issue',
+                        stage: ia.STAGE.REVIEW_PENDING_DIAGNOSED,
+                    });
+                    if (!reviewSync.ok && reviewSync.code !== 'ALREADY_DECIDED') {
+                        log.warn(`[Artifact] issue 已提交但审核行 #${reviewId} 结算失败: ${reviewSync.message}`);
+                    }
+                }
+
+                if (itemId) await itemSvc.refreshStage(pool, itemId);
+            }
+        } catch (e) {
+            log.warn(`[Artifact] issue 已提交但审核/动作结算异常: ${e.message}`);
+        }
+        res.json({
+            success: true, ...r,
+            action_sync: sync, direct_action_id: directActionId, review_sync: reviewSync,
+        });
     } catch (e) {
         log.error(`提交产物失败: ${e.message}`);
         res.status(500).json({ success: false, code: 'SUBMIT_ERROR', message: e.message });
@@ -1286,4 +1333,4 @@ router.post('/api/testclaw/corrections/:id/requeue', async (req, res) => {
 // 会话解析链路投递。复制一份会出现"两个入口建了两个会话"的分裂。
 module.exports = { init, router, sendPromptToCheck, normalizeActionInput,
                    resolveCheckSession, resolveCheckSessionOn, findRunSessionOnDevice,
-                   isNoneNeededDraftRow, gitlabProjectPath };
+                   backfillPendingReviews, gitlabProjectPath };

@@ -137,6 +137,13 @@ function makeBackfillPool(seed = {}) {
             if (/^SELECT result_id FROM testclaw_results_new WHERE id = \?/.test(s)) {
                 return [[{ result_id: 'res-a' }]];
             }
+            if (/^SELECT 1 AS hit FROM ops_anomaly_artifact/.test(s)) {
+                const hasProposed = (seed.artifacts || []).some(x => x.result_id === params[0]
+                    && x.anomaly_id === params[1] && x.status === 'proposed');
+                const hasPending = reviews.some(r => r.result_id === params[0]
+                    && r.anomaly_id === params[1] && r.status === 'pending');
+                return [hasProposed || hasPending ? [{ hit: 1 }] : []];
+            }
             if (/^SELECT id FROM ops_anomaly_review WHERE result_id = \? AND anomaly_id = \? AND status = 'pending'/.test(s)) {
                 const hit = reviews.filter(r => r.result_id === params[0]
                     && r.anomaly_id === params[1] && r.status === 'pending');
@@ -180,7 +187,7 @@ describe('anomaly_review_api · 读列表自动补齐待审记录', () => {
         expect(r.body.reviews.map(x => x.anomaly_id).sort()).toEqual([231, 232]);
     });
 
-    test('「无需处理」的有趋向也不补——已知问题/已知非问题/待人工处理不需要裁决', async () => {
+    test('「无需处理」且没有任何待审项 → 才不补', async () => {
         const pool = makeBackfillPool({
             anomalies: [
                 { id: 231, result_id: 'res-a', verdict: 'known_bug', disposition: 'product_issue' },
@@ -193,6 +200,20 @@ describe('anomaly_review_api · 读列表自动补齐待审记录', () => {
         const r = await callHandler(route(), { resultId: 'res-a' });
         expect(r.status).toBe(200);
         expect(r.body.reviews.map(x => x.anomaly_id)).toEqual([233]);
+    });
+
+    test('「无需处理」但有 pending 审核行 → 认作待审核项，不再当作无需处理', async () => {
+        const pool = makeBackfillPool({
+            anomalies: [
+                { id: 232, result_id: 'res-a', verdict: 'known_non_bug', disposition: 'non_product_issue' },
+            ],
+            reviews: [{ id: 1, result_id: 'res-a', anomaly_id: 232, status: 'pending' }],
+        });
+        api.init(pool);
+        const r = await callHandler(route(), { resultId: 'res-a' });
+        expect(r.status).toBe(200);
+        // 已有审核行，查询阶段就被 NOT EXISTS 排除；这里只确认查询不会把它当无需处理而误判
+        expect(r.body.reviews.map(x => x.anomaly_id)).toEqual([232]);
     });
 
     test('没有趋向的不补——审也没得审', async () => {
@@ -439,25 +460,36 @@ describe('anomaly_review_api · 裁决带动作要进队列', () => {
     });
 });
 
-describe('backfill 回流判定 · isNoneNeededDraftRow', () => {
-    const row = (over = {}) => ({
-        item_process_state: 'none_needed', item_stage: 'approve_pending',
-        has_proposed: 1, ...over,
+describe('按有无待审核项决定是否回流', () => {
+    const review = require('../../Service/dfx_platform/anomaly_review');
+
+    test('无需处理但有草稿/待审行 → 必须回流，不受 verdict 限制', () => {
+        expect(review.shouldReviewDespiteNoneNeeded('known_non_bug', true)).toBe(true);
+        expect(review.shouldReviewDespiteNoneNeeded('known_bug', true)).toBe(true);
+        expect(review.shouldReviewDespiteNoneNeeded('manual_processing', true)).toBe(true);
     });
 
-    test('无需处理 + approve_pending + 有草稿 → 回流', () => {
-        expect(api.isNoneNeededDraftRow(row())).toBe(true);
+    test('无需处理且没有待审核项 → 才保持无需处理', () => {
+        expect(review.shouldReviewDespiteNoneNeeded('known_non_bug', false)).toBe(false);
     });
 
-    test('no_review 组的历史草稿不能回流（否则一天冒出几百条待裁决）', () => {
-        expect(api.isNoneNeededDraftRow(row({ item_stage: 'no_review' }))).toBe(false);
+    test('本身就要处理的 verdict 走正常建行，不靠回流', () => {
+        expect(review.shouldReviewDespiteNoneNeeded('pending', true)).toBe(false);
+        expect(review.shouldReviewDespiteNoneNeeded('suspected_bug', true)).toBe(false);
     });
 
-    test('没有草稿 / 不是无需处理 / 没问题项关联 → 不回流', () => {
-        expect(api.isNoneNeededDraftRow(row({ has_proposed: 0 }))).toBe(false);
-        expect(api.isNoneNeededDraftRow(row({ item_process_state: 'pending' }))).toBe(false);
-        expect(api.isNoneNeededDraftRow(row({ item_process_state: null }))).toBe(false);
-        expect(api.isNoneNeededDraftRow(null)).toBe(false);
+    test('hasPendingReviewWork 同时识别 proposed 草稿和 pending 审核行', async () => {
+        let seen = '';
+        const pool = {
+            async query(sql) { seen = sql; return [[{ hit: 1 }]]; },
+        };
+        expect(await review.hasPendingReviewWork(pool, { resultId: 'r', anomalyId: 1 })).toBe(true);
+        expect(seen).toMatch(/ops_anomaly_artifact/);
+        expect(seen).toMatch(/status = 'proposed'/);
+        expect(seen).toMatch(/status = 'pending'/);
+
+        const empty = { async query() { return [[]]; } };
+        expect(await review.hasPendingReviewWork(empty, { resultId: 'r', anomalyId: 1 })).toBe(false);
     });
 });
 

@@ -112,6 +112,51 @@ async function ensureReviewRow(pool, resultId, anomalyId, a, opts = {}) {
 }
 
 /**
+ * 这条异常是否还有待审核项：未处理的草稿，或 pending 审核行。
+ *
+ * `process_state` 不能只看 verdict。经验判定 `known_non_bug` 只是经验结论，
+ * 后续诊断如果推翻并产出草稿，条目仍必须进入审核；反过来，没有待审项时
+ * 才允许维持「无需处理」。
+ */
+async function hasPendingReviewWork(pool, { resultId, anomalyId }) {
+    const [rows] = await pool.query(
+        `SELECT 1 AS hit FROM ops_anomaly_artifact
+          WHERE result_id = ? AND anomaly_id = ? AND status = 'proposed'
+         UNION ALL
+         SELECT 1 AS hit FROM ops_anomaly_review
+          WHERE result_id = ? AND anomaly_id = ? AND status = 'pending'
+         LIMIT 1`,
+        [resultId, anomalyId, resultId, anomalyId]);
+    return rows.length > 0;
+}
+
+/**
+ * 按“有无待审核项”决定是否建审核行：
+ * - verdict 本身就要处理（pending/suspected_bug）：照常建；
+ * - verdict 是「无需处理」：只有存在草稿/待审行时才回流为 pending，
+ *   没有待审项才真正跳过。
+ */
+function shouldReviewDespiteNoneNeeded(verdict, pendingWork) {
+    return ia.processStateOf(verdict) === ia.PROCESS_STATE.NONE_NEEDED && !!pendingWork;
+}
+
+async function ensureReviewForPendingWork(pool, { resultId, anomalyId, itemId, anomaly }) {
+    if (ia.processStateOf(anomaly.verdict) === ia.PROCESS_STATE.NONE_NEEDED) {
+        const pending = await hasPendingReviewWork(pool, { resultId, anomalyId });
+        if (!shouldReviewDespiteNoneNeeded(anomaly.verdict, pending)) {
+            return { created: false, skipped: 'none_needed' };
+        }
+        const promoted = await promoteNoneNeeded(pool, { itemId, anomalyId, resultId });
+        if (promoted && promoted.skipped === 'not_none_needed') {
+            // 问题项已经是 pending（可能是重推把状态写过），补建缺失的审核行即可。
+            return ensureReviewRow(pool, resultId, anomalyId, anomaly, { allowNoneNeeded: true });
+        }
+        return promoted;
+    }
+    return ensureReviewRow(pool, resultId, anomalyId, anomaly);
+}
+
+/**
  * 把「无需处理」里已经产出草稿的条目拉回裁决线。
  *
  * none_needed 按设计不建审核行、详情页走「待人工处理」面板；但重新诊断
@@ -651,7 +696,9 @@ async function bindSession(pool, resultId, threadId) {
 
 module.exports = {
     STATUS, VALID_DISPOSITION,
-    ensureReviewRow, promoteNoneNeeded, buildPrompt, describeResultEnv, listByResult, decide, resubmit, reopenAnomaly,
+    ensureReviewRow, ensureReviewForPendingWork, hasPendingReviewWork,
+    shouldReviewDespiteNoneNeeded,
+    promoteNoneNeeded, buildPrompt, describeResultEnv, listByResult, decide, resubmit, reopenAnomaly,
     resolveSession, bindSession,
     buildDecisionPrompt, deliverDecision,
 };

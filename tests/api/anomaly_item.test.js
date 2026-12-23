@@ -652,6 +652,19 @@ describe('anomaly_item · 查询', () => {
         expect(m.get(11).id).toBe(2);
     });
 
+    test('listItems 排序放在内存里（大 JSON 带进 SQL filesort 会 1038 Out of sort memory）', async () => {
+        let seenSql = '';
+        const rows = [
+            { id: 3, result_id: 'r1', anomaly_id: 13, stage: 'closed' },
+            { id: 1, result_id: 'r1', anomaly_id: 11, stage: 'review_pending_undiagnosed' },
+            { id: 2, result_id: 'r1', anomaly_id: 12, stage: 'queued' },
+        ];
+        const db = { async query(sql) { seenSql = sql; return [rows]; } };
+        const out = await item.listItems(db, 'r1');
+        expect(seenSql).not.toMatch(/ORDER BY/i);
+        expect(out.map(r => r.anomaly_id)).toEqual([12, 11, 13]);
+    });
+
     test('itemView 带阶段人话和动作明细', async () => {
         const pool = makePool({
             items: [seedItem({ diagnose_state: 'settled' })],

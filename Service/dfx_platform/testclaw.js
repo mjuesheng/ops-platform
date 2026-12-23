@@ -655,7 +655,11 @@ router.get('/api/testclaw/results', async (req, res) => {
             params.push(...values);
         };
 
-        addInFilter(RESULT_STATUS_SQL, filterValues('test_status'));
+        const statusFilter = buildStatusFilter(filterValues('test_status'));
+        if (statusFilter) {
+            whereClause += ` AND ${statusFilter.clause}`;
+            params.push(...statusFilter.params);
+        }
         addInFilter('t.test_type', filterValues('test_type'));
         addInFilter('t.product_version', filterValues('version'));
         addInFilter('t.cluster_ip', filterValues('cluster_ip'));
@@ -839,7 +843,7 @@ router.get('/api/testclaw/results/filter-options', async (req, res) => {
                 + " OR COALESCE(t.init_prompt,'') LIKE 'probe%')";
         }
         const [rows] = await pool.query(
-            `SELECT DISTINCT ${RESULT_STATUS_SQL} AS status,
+            `SELECT DISTINCT ${RESULT_STATUS_SQL} AS status, t.confirm_status,
                     t.test_type, t.product_version, t.cluster_ip
                FROM ${productScope.rows('testclaw_results_new', 't')}
                ${visible}`);
@@ -851,6 +855,8 @@ router.get('/api/testclaw/results/filter-options', async (req, res) => {
         const clusterIp = [];
         for (const r of rows) {
             if (r.status) status.push(r.status);
+            // 状态列会把已确认记录显示成「已审核」，筛选项里也要有这个值。
+            if (r.confirm_status === 'confirmed') status.push('confirmed');
             if (r.test_type) testType.push(r.test_type);
             if (r.product_version) version.push(r.product_version);
             if (r.cluster_ip) clusterIp.push(r.cluster_ip);
@@ -965,6 +971,13 @@ router.get('/api/testclaw/results/:id', async (req, res) => {
         //
         // 带 page/limit 时走真分页：筛选/排序在 SQL 完成，只返回当前页。
         const resultId = rows[0].result_id;
+        // 详情页是「待审记录正在生成」的展示点：先把有草稿的无需处理项
+        // 回流成 pending（幂等），避免用户刷新也永远等不到审核行。
+        try {
+            await require('./anomaly_review_api').backfillPendingReviews(resultId);
+        } catch (e) {
+            log.warn(`详情页补齐待审记录失败 result=${resultId}: ${e.message}`);
+        }
         const paged = req.query.page != null || req.query.limit != null;
         let anomalyTotal = null;
         let anomalies;
@@ -1813,6 +1826,26 @@ const RESULT_STATUS_SQL = `CASE
   END`;
 
 /**
+ * 状态列筛选。列表把已审核（confirm_status='confirmed'）并进同一列展示，
+ * 筛选必须按同样的展示口径：选「已审核」匹配已确认记录；选巡检状态时排除
+ * 已确认记录，否则筛「失败」会混进一批显示「已审核」的行。
+ */
+function buildStatusFilter(statusValues) {
+    const wantsConfirmed = statusValues.includes('confirmed');
+    const plainStatuses = statusValues.filter(v => v !== 'confirmed');
+    const parts = [];
+    const params = [];
+    if (wantsConfirmed) parts.push("t.confirm_status = 'confirmed'");
+    if (plainStatuses.length) {
+        parts.push(`(${RESULT_STATUS_SQL} IN (${plainStatuses.map(() => '?').join(',')})`
+            + " AND (t.confirm_status IS NULL OR t.confirm_status <> 'confirmed'))");
+        params.push(...plainStatuses);
+    }
+    if (!parts.length) return null;
+    return { clause: `(${parts.join(' OR ')})`, params };
+}
+
+/**
  * 详情表格的异常筛选/排序（服务端分页）。
  *
  * 筛选/排序都在 SQL 里做，翻页才不会"只在当前页筛"。口径必须和页面显示一致：
@@ -2018,6 +2051,7 @@ module.exports = {
     parseFilterJson, buildAnomalyWhere, anomalyStatusLabel, anomalyOrderBy,
     // 列表页巡检时间范围筛选
     buildResultTimeRangeFilter,
-    // 列表页审核状态筛选（未处理/待跟进/待下发/AI处理中）
+    // 列表页状态列筛选（含已审核）/ 审核状态筛选（未处理/待跟进/待下发/AI处理中）
+    buildStatusFilter,
     REVIEW_FILTER_STAGES, normalizeReviewFilterStages, filterResultIdsByStage,
 };

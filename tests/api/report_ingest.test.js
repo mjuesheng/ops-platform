@@ -97,6 +97,19 @@ describe('report_ingest 纯逻辑', () => {
             expect(ri.businessReportHash(report, env, {}, 'kr_1'))
                 .not.toBe(ri.businessReportHash(report, env, {}, 'kr_2'));
         });
+        test('businessReportHash 把 issue/experience 草稿算进业务 hash', () => {
+            const item = { uuid: 'u1', description: 'd', verdict: 'fail', type: 'x' };
+            const env = { cluster_ip: '1.1.1.1', product_version: 'v', env_name: 'e' };
+            const base = ri.businessReportHash({ anomalies: [item] }, env, 'complete', 0);
+            const issue = ri.businessReportHash({
+                anomalies: [{ ...item, issue_draft: { title: 't' } }],
+            }, env, 'complete', 0);
+            const exp = ri.businessReportHash({
+                anomalies: [{ ...item, experience_draft: { title: 't' } }],
+            }, env, 'complete', 0);
+            expect(issue).not.toBe(base);
+            expect(exp).not.toBe(base);
+        });
     });
 
     describe('事务外校验（§6.5 步骤7）', () => {
@@ -218,12 +231,23 @@ describe('ingestReportedDrafts · 诊断草稿随报告入库', () => {
         expect(c.inserted).toHaveLength(0);
     });
 
-    test('non_product_issue 误带 issue_draft → 丢弃', async () => {
+    test('non_product_issue 带 issue_draft 作为备选保留，两个草稿都落库', async () => {
         const c = fakeConn('non_product_issue');
         await ri.ingestReportedDrafts(c, 9, [
             { uuid: U, verdict: 'pending', issue_draft: ISSUE, experience_draft: EXP },
         ]);
+        expect(c.inserted).toHaveLength(2);
+        // INSERT 参数第 8 个是 kind
+        expect(c.inserted.map(p => p[7]).sort()).toEqual(['experience', 'issue']);
+    });
+
+    test('undetermined 带的 issue_draft 也保留', async () => {
+        const c = fakeConn('undetermined');
+        await ri.ingestReportedDrafts(c, 9, [
+            { uuid: U, verdict: 'pending', issue_draft: ISSUE },
+        ]);
         expect(c.inserted).toHaveLength(1);
+        expect(c.inserted[0][7]).toBe('issue');
     });
 
     test('没有 title 的草稿跳过（空壳不渲染）', async () => {
@@ -612,5 +636,75 @@ describe('重跑覆盖：协议元数据必须先重置', () => {
             'legacy', 1, 'new');
         expect(v.ok).toBe(true);
         expect(v.idempotent).toBe(false);
+    });
+});
+
+describe('幂等重推补投草稿', () => {
+    test('同协议同修订同 hash 重推：不涨 machine_revision，但仍把报告里的 issue_draft 落库', async () => {
+        const uuid = '38b6642a-8473-5edb-abe9-4a05664f145b';
+        const anomaly = {
+            uuid,
+            source_item_key: `S|10.84.48.66|${uuid}`,
+            verdict: 'known_non_bug',
+            disposition: 'non_product_issue',
+            disposition_confidence: 'high',
+            disposition_evidence: [{ desc: '日志' }],
+            diagnosis_note: '非产品问题',
+            disposition_argument: { claim: 'systemd 检查失败', derivation: ['环境服务异常'] },
+            issue_draft: { title: '【SCP】10.84.48.66 失败', body_md: '正文' },
+        };
+        const raw_report = {
+            env_context: { cluster_ip: '10.84.48.66', env_name: 'SCP' },
+            stats: { total: 1 },
+            anomalies: [anomaly],
+        };
+        const envCtx = raw_report.env_context;
+        const stats = raw_report.stats;
+        const businessHash = ri.businessReportHash(raw_report, envCtx,
+            { status: envCtx.status, total: stats.total, check_completeness: 'unknown' }, null);
+        const row = {
+            result_id: 'agg-1-20261216050513-ujp2', raw_report: JSON.stringify(raw_report),
+            report_protocol_version: 'v2', source_report_revision: 4, machine_revision: 4,
+            report_hash: businessHash,
+        };
+        const sqls = [];
+        let insParams = null;
+        const conn = {
+            async beginTransaction() {},
+            async commit() { sqls.push('COMMIT'); },
+            async rollback() { sqls.push('ROLLBACK'); },
+            release() {},
+            async query(sql, params) {
+                sqls.push(sql);
+                if (/^SELECT \* FROM testclaw_results_new WHERE result_id = \? FOR UPDATE/.test(sql)) {
+                    return [[row]];
+                }
+                if (/FROM ops_anomaly_item WHERE result_id = \?/.test(sql)) {
+                    return [[{ id: 501, anomaly_id: 116955 }]];
+                }
+                if (/FROM testclaw_anomalies\s+WHERE result_id = \? AND is_current = 1/.test(sql)) {
+                    return [[{ id: 116955, source_uuid: uuid }]];
+                }
+                if (/^INSERT INTO ops_anomaly_artifact/.test(sql)) {
+                    insParams = params;
+                    return [{ insertId: 9001, affectedRows: 1 }];
+                }
+                return [[]];
+            },
+        };
+        const pool = { async getConnection() { return conn; } };
+        const res = await ri.ingestReport({ pool, log: { info() {}, warn() {}, error() {} } }, {
+            raw_report, envCtx, stats,
+            protocol_version: 'v2', report_revision: 4,
+            task_id: 'agg-1-20261216050513-ujp2',
+        });
+        expect(res.httpStatus).toBe(200);
+        expect(res.body.idempotent).toBe(true);
+        expect(res.body.machine_revision).toBe(4);
+        expect(sqls.some(s => /^INSERT INTO ops_anomaly_artifact/.test(s))).toBe(true);
+        // 诊断草稿 receipt_id 带 result_id，避免跨报告复用 uuid 撞唯一键
+        expect(insParams && insParams[6]).toBe(`diagnosis:agg-1-20261216050513-ujp2:${uuid}:issue`);
+        expect(sqls).toContain('COMMIT');
+        expect(sqls).not.toContain('ROLLBACK');
     });
 });

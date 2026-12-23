@@ -65,8 +65,16 @@ async function findItem(db, resultId, anomalyId) {
     return rows[0] || null;
 }
 
+const STAGE_ORDER = [
+    'reject_fixing', 'ai_processing', 'queued', 'approve_pending',
+    'review_pending_undiagnosed', 'review_pending_diagnosed', 'supplement', 'closed',
+];
+const STAGE_RANK = new Map(STAGE_ORDER.map((s, i) => [s, i]));
+
 /** 一次检查的全部 item，按阶段排序（待办的排前面更实用） */
 async function listItems(db, resultId) {
+    // 不在 SQL 里 ORDER BY：diagnose_summary_json 单条可达数百 KB，带进 filesort
+    // 会超过 sort_buffer_size 报 1038「Out of sort memory」，改为应用层排序。
     const [rows] = await db.query(
         // 只返回仍有效的异常的问题项：追加报告后旧异常 is_current=0，
         // 它们的问题项/动作不该再出现在详情和计数里。
@@ -74,11 +82,15 @@ async function listItems(db, resultId) {
                 i.diagnose_state, i.diagnose_summary_json, i.cluster_ip, a.verdict
            FROM ops_anomaly_item i
            JOIN testclaw_anomalies a ON a.id = i.anomaly_id AND a.is_current = 1
-          WHERE i.result_id = ?
-          ORDER BY FIELD(i.stage, 'reject_fixing','ai_processing','queued','approve_pending',
-                         'review_pending_undiagnosed','review_pending_diagnosed','supplement','closed'),
-                   i.anomaly_id`,
+          WHERE i.result_id = ?`,
         [resultId]);
+    rows.sort((x, y) => {
+        const rx = STAGE_RANK.has(x.stage) ? STAGE_RANK.get(x.stage) : STAGE_ORDER.length;
+        const ry = STAGE_RANK.has(y.stage) ? STAGE_RANK.get(y.stage) : STAGE_ORDER.length;
+        return rx - ry
+            || (Number(x.anomaly_id) - Number(y.anomaly_id))
+            || (Number(x.id) - Number(y.id));
+    });
     return rows;
 }
 

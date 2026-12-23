@@ -140,10 +140,11 @@ async function updateDraft(pool, artifactId, patch) {
         'SELECT id, anomaly_id, kind, status, payload_json FROM ops_anomaly_artifact WHERE id = ?',
         [artifactId]);
     if (!rows.length) return { ok: false, code: 'NOT_FOUND', message: '草稿不存在' };
-    if (rows[0].status !== 'proposed') {
+    // failed 是「提交失败、payload 已保留、可重试」的中间态，允许继续编辑
+    if (rows[0].status !== 'proposed' && rows[0].status !== 'failed') {
         return {
             ok: false, code: 'NOT_PROPOSED',
-            message: `只有待提交的草稿能改，当前状态 ${rows[0].status}`,
+            message: `只有待提交或提交失败的草稿能改，当前状态 ${rows[0].status}`,
         };
     }
     // 标签和仓库只属于 issue；经验草稿带着这两个字段说明调用方传错了
@@ -176,12 +177,14 @@ async function updateDraft(pool, artifactId, patch) {
 
 /** 一条异常的全部产物（详情页用）。 */
 async function listForAnomaly(pool, anomalyId) {
+    // 不在 SQL 里 ORDER BY：payload_json 单条可达数百 KB，带进 filesort 会超过
+    // sort_buffer_size 报 1038「Out of sort memory」，改为应用层按 id 倒序。
     const [rows] = await pool.query(
         `SELECT id, anomaly_id, kind, status, payload_json, external_url,
                 submitted_by, submitted_at, error_text, batch_id, create_time
            FROM ops_anomaly_artifact
-          WHERE anomaly_id = ?
-          ORDER BY id DESC`, [anomalyId]);
+          WHERE anomaly_id = ?`, [anomalyId]);
+    rows.sort((a, b) => Number(b.id) - Number(a.id));
     return rows.map(r => {
         const payload = parseJson(r.payload_json) || {};
         return {
@@ -192,6 +195,8 @@ async function listForAnomaly(pool, anomalyId) {
             payload,
             // 最终指派人（人工覆盖或仓库默认），前端直接展示
             assignee: assigneeForArtifact(r.kind, payload),
+            // 「问题-设置」里配置的仓库名称，前端直接展示，不再显示整条地址
+            repoName: repoNameForArtifact(r.kind, payload),
             externalUrl: r.external_url || null,
             submittedBy: r.submitted_by || null,
             submittedAt: r.submitted_at || null,
@@ -206,12 +211,13 @@ async function listForAnomaly(pool, anomalyId) {
 async function listForAnomalies(pool, anomalyIds) {
     const ids = (anomalyIds || []).filter(Boolean);
     if (!ids.length) return new Map();
+    // 同上：payload_json 很大，排序放应用层，避免 filesort 撑爆 sort buffer。
     const [rows] = await pool.query(
         `SELECT id, anomaly_id, kind, status, payload_json, external_url, error_text,
                 action_id, batch_id
            FROM ops_anomaly_artifact
-          WHERE anomaly_id IN (?)
-          ORDER BY id DESC`, [ids]);
+          WHERE anomaly_id IN (?)`, [ids]);
+    rows.sort((a, b) => Number(b.id) - Number(a.id));
     const map = new Map();
     for (const r of rows) {
         if (!map.has(r.anomaly_id)) map.set(r.anomaly_id, []);
@@ -221,6 +227,8 @@ async function listForAnomalies(pool, anomalyIds) {
             payload,
             // 最终指派人（人工覆盖或仓库默认），前端直接展示
             assignee: assigneeForArtifact(r.kind, payload),
+            // 「问题-设置」里配置的仓库名称，前端直接展示，不再显示整条地址
+            repoName: repoNameForArtifact(r.kind, payload),
             externalUrl: r.external_url || null, errorText: r.error_text || null,
             // 前端据此区分"诊断直接产出"和"执行机回执产出"
             actionId: r.action_id || null, batchId: r.batch_id || null,
@@ -358,6 +366,49 @@ function assigneeForArtifact(kind, payload) {
     } catch (e) {
         return null;
     }
+}
+
+/**
+ * 列表/详情 DTO 里的仓库显示名：优先用「问题-设置」里配置的仓库名称，
+ * 匹配不到时退回 group/name，避免把整条仓库地址直接展示给人。
+ */
+function repoNameForArtifact(kind, payload) {
+    if (kind !== 'issue') return null;
+    const repo = payload && payload.repo;
+    const raw = repo && typeof repo === 'object'
+        ? (repo.project || repo.name || '')
+        : (repo || '');
+    if (!raw) return null;
+    const norm = s => String(s || '').trim().replace(/\/+$/, '').toLowerCase();
+    const splitOf = s => String(s || '').split('/').filter(Boolean);
+    const shortOf = s => {
+        const parts = splitOf(s);
+        return parts.length >= 2 ? parts.slice(-2).join('/').toLowerCase() : '';
+    };
+    const displayShort = s => {
+        const parts = splitOf(s);
+        return parts.length >= 2 ? parts.slice(-2).join('/') : String(s || '');
+    };
+    try {
+        const cfg = require('../../config').loadGitlabConfig() || {};
+        const repos = cfg.issue_repos || [];
+        const target = norm(raw);
+        const targetShort = shortOf(raw);
+        const targetName = norm(repo && repo.name);
+        // 只给单个仓库名（如 dfx-issues）时按 URL 最后一段匹配
+        const targetLeaf = splitOf(raw).length === 1 ? target : '';
+        const hit = repos.find(r => {
+            const name = norm(r.name);
+            const project = norm(r.project);
+            const projectLeaf = targetLeaf ? (splitOf(project).pop() || '') : '';
+            return (name && (name === target || name === targetName))
+                || (project && project === target)
+                || (project && targetShort && shortOf(project) === targetShort)
+                || (project && targetLeaf && projectLeaf === targetLeaf);
+        });
+        if (hit) return hit.name || displayShort(hit.project) || raw;
+    } catch (e) { /* 配置读不到就退回短名 */ }
+    return displayShort(raw);
 }
 
 /**

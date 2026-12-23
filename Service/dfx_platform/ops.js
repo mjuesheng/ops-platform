@@ -840,7 +840,11 @@ router.get('/api/ops/environments', async (req, res) => {
     const hardwareAdapter = require('../export_service/hardware_adapter');
 
     // 用 hardware_adapter 批量补 user_info / product / group_info / arch（单节点也支持）
-    const envKeys = envRows.map(e => e.env_key).filter(Boolean);
+    // env_info 历史行 env_key 可能为空（早期只写了 env_type / cluster_ip），
+    // 批量键按与 hardware_adapter 相同的规则兜底，否则这些行查不到 product/manage_ip。
+    const envKeyOf = (e) => e.env_key
+      || (e.env_type === 'SINGLE' ? `single-${e.id}` : `cluster-${e.cluster_ip}`);
+    const envKeys = [...new Set(envRows.map(envKeyOf).filter(Boolean))];
     let maintainerMap = new Map();
     let productMap = new Map();
     let groupInfoMap = new Map();
@@ -870,8 +874,9 @@ router.get('/api/ops/environments', async (req, res) => {
 
     // 从 hardware_db 获取节点密码信息（SINGLE 环境用 manage_ip，CLUSTER 用 cluster_ip）
     const enrichedEnvs = await mapWithConcurrency(envRows, async (env) => {
+      const envKey = envKeyOf(env);
       const isSingle = env.env_type === 'SINGLE';
-      const manageIp = manageIpMap.get(env.env_key) || env.manage_ip;
+      const manageIp = manageIpMap.get(envKey) || env.manage_ip;
       const authKey = isSingle ? manageIp : env.cluster_ip;
       let authInfo = { password: null, nodeIp: null, productType: '', ssh_user: '', ssh_port: null };
       if (authKey) {
@@ -881,7 +886,7 @@ router.get('/api/ops/environments', async (req, res) => {
           log.warn(`[运维总览] 获取集群 ${authKey} 认证信息失败:`, e.message);
         }
       }
-      const product = (productMap.get(env.env_key) || '').toLowerCase();
+      const product = (productMap.get(envKey) || '').toLowerCase();
       const pv = env.product_version;
       const parsed = parseVersion(pv);
       // 环境运维页「AI运维 → 高级选项」要按环境管理里登记的值预填 SSH / 前台凭据，
@@ -899,12 +904,12 @@ router.get('/api/ops/environments', async (req, res) => {
         env_key: env.env_key,
         env_type: env.env_type || (isSingle ? 'SINGLE' : 'CLUSTER'),
         // 单节点环境补 display_name / manage_ip / env_name，前端下拉/表格显示真实 IP
-        display_name: displayNameMap.get(env.env_key) || env.display_name || '',
-        manage_ip: manageIpMap.get(env.env_key) || env.manage_ip || '',
-        user_info: maintainerMap.get(env.env_key) || '',
+        display_name: displayNameMap.get(envKey) || env.display_name || '',
+        manage_ip: manageIpMap.get(envKey) || env.manage_ip || '',
+        user_info: maintainerMap.get(envKey) || '',
         product: product || parsed.product || 'HCI',
-        group_info: groupInfoMap.get(env.env_key) || '',
-        arch: archMap.get(env.env_key) || '-',
+        group_info: groupInfoMap.get(envKey) || '',
+        arch: archMap.get(envKey) || '-',
         version: pv ? parsed.version : (env.version || '-')
       };
     }, 5);

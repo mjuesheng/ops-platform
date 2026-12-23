@@ -308,6 +308,9 @@ GET /api/gitlab/issues
 ```
 POST /api/issues/create
 ```
+项目 `project` 可以是 GitLab 项目地址。若地址以 `/issues` 或 `/-/issues` 结尾（误填 issue 列表页），
+提交返回 404 且去除该后缀后的父项目真实存在时，会自动按父项目重试一次并记录告警日志；仓库本身就叫
+`issues`（如 `.../sddc/issues`）时父路径不存在，不会误改。
 
 ### 4.1.1 获取环境 HCI/SCP 真实版本信息
 ```

@@ -42,10 +42,18 @@ POST /api/reports/json
 - 协议/源修订先于内容去重：低版本 **409 REPORT_REVISION_STALE**，
   同版本不同 hash → **409 REPORT_REVISION_CONFLICT**，同版本同 hash 幂等，
   高版本接受；legacy→v2 建基线；v2→legacy 降级 **409 PROTOCOL_DOWNGRADE**；
-- 同业务 `report_hash` 幂等：不增加 `machine_revision`、不重复派发；
+- 同业务 `report_hash` 幂等：不增加 `machine_revision`、不重复派发；但会按本次内容
+  补跑一遍草稿投影（草稿规则演进后原样重推可补投缺失草稿，未处理草稿刷新、已处理不覆盖）；
 - 只 upsert 机器字段 + 追加机器快照；**不**触碰人工字段/事件/批准；
 - 完整报告中消失的规范条目 `is_current=0`（保留反馈/草案/旧引用/全部证据）；
 - partial 报告只 upsert 已给条目，**不**执行缺项退当前。
+- 报告里每条异常的 `issue_draft` / `experience_draft` 原样落为问题项的 proposed 产物，
+  **不按 disposition 过滤**：`non_product_issue` 带的 issue 草稿作为备选保留，
+  `undetermined` 带的 issue 草稿照落（是否符合定性由技能侧校验）。
+- 重推报告时同一异常同一类草稿（同 `receipt_id=diagnosis:<result_id>:<uuid>:<kind>`）；
+  `result_id` 保证同一 uuid 出现在不同天/不同报告里时各落各的草稿：
+  旧产物还是 `proposed`（人未处理）→ 用新内容刷新；已 `submitted` / `published` /
+  `discarded` / `failed`（已处理已审批）→ 不覆盖旧内容。
 
 ---
 

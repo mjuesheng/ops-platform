@@ -849,6 +849,8 @@ function renderThSmartTable() {
         'stability': '稳定性', 'reliability': '可靠性',
         'completed': '巡检完成', 'running': '巡检中', 'failed': '失败',
         'pending': '查询中', 'timeout': '超时',
+        // 已审核来自 confirm_status，筛选项里也会出现这个值，必须有中文
+        'confirmed': '已审核',
         // unknown = 只有记录、从没执行过（无报告、无检查项），不是失败也不是进行中
         'unknown': '未执行', 'ready': '未执行', 'partial': '部分完成'
     };
@@ -920,6 +922,7 @@ function renderThSmartTable() {
                 'stability': '稳定性', 'reliability': '可靠性',
                 'completed': '巡检完成', 'running': '巡检中', 'failed': '失败',
                 'pending': '查询中', 'timeout': '超时',
+                'confirmed': '已审核',
         // unknown = 只有记录、从没执行过（无报告、无检查项），不是失败也不是进行中
         'unknown': '未执行', 'ready': '未执行', 'partial': '部分完成'
             };

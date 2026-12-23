@@ -7,7 +7,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ChevronDown, ChevronUp, Eye, EyeOff, Plus, Search, Trash2 } from 'lucide-vue-next';
-import { NButton, NInput } from 'naive-ui';
+import { NAlert, NButton, NInput } from 'naive-ui';
 import type { useAiConfig } from './useAiConfig';
 import { setupWaitingLogin, useCscExecutor } from './useCscExecutor';
 import { useWorkspaceAgents } from './useWorkspaceAgents';
@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
     <div class="stat-card settings-card">
       <div class="settings-executor-heading">
         <h3 class="settings-card-title">☁️ CSC 执行机基础配置</h3>
-        <span class="csc-heading-note">工作区初始化和能力同步都用它登录机器</span>
+        <span class="csc-heading-note">用于工作区初始化与能力同步</span>
       </div>
       <div class="executor-connection-fields">
         <div class="settings-field">
@@ -242,9 +242,14 @@ onBeforeUnmount(() => {
           ⬇ 安装 cs-bridge + codex
         </n-button>
       </div>
-      <p class="csc-ssh-tip">
-        SSH 连不上时：1. <code>sudo passwd root</code> 设置 root 密码；2. <code>/etc/ssh/sshd_config</code> 设 <code>PermitRootLogin yes</code> 后重启 sshd。
-      </p>
+      <n-alert
+        class="csc-ssh-tip"
+        type="info"
+        title="SSH 连接失败？"
+      >
+        1. 执行 <code>sudo passwd root</code> 设置或重置 root 密码；2. 在
+        <code>/etc/ssh/sshd_config</code> 中设置 <code>PermitRootLogin yes</code>，重启 sshd 后重试。
+      </n-alert>
 
       <div
         v-if="setup"
@@ -252,13 +257,18 @@ onBeforeUnmount(() => {
         class="csc-setup-panel"
       >
         <template v-if="setup.phase === 'confirm'">
-          <div class="csc-setup-info">
-            将在 <strong>{{ cloudIp }}</strong> 上安装 csc 与 codex、切换默认 agent，
-            装完后选择默认模型。
-          </div>
-          <div class="csc-setup-info csc-setup-sub">
-            过程中会重启 csc cloud，若需登录会在下方给出链接，点击完成后自动继续。
-          </div>
+          <n-alert
+            class="csc-setup-confirm"
+            type="info"
+            :show-icon="false"
+          >
+            <p class="csc-setup-info">
+              将在 <strong>{{ cloudIp }}</strong> 上安装 csc 与 codex、切换默认 agent，装完后选择默认模型。
+            </p>
+            <p class="csc-setup-info csc-setup-sub">
+              过程中会重启 csc cloud；若需登录会在下方给出链接，点击完成后自动继续。
+            </p>
+          </n-alert>
           <n-button
             id="csc-setup-go"
             size="small"
@@ -282,7 +292,13 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template v-else-if="setup.phase === 'failed'">
-          <div class="csc-setup-fail">{{ setup.failText }}</div>
+          <n-alert
+            class="csc-setup-fail"
+            type="error"
+            title="安装失败"
+          >
+            {{ setup.failText }}
+          </n-alert>
         </template>
         <template v-else>
           <div class="csc-setup-info">
@@ -297,79 +313,96 @@ onBeforeUnmount(() => {
             <span class="csc-step-title" :style="{ color: st.tone }">{{ st.title }}</span>
             <span class="csc-step-detail">{{ st.detail }}</span>
           </div>
-          <div
+          <n-alert
             v-if="setup.pollStop"
             class="csc-setup-fail"
+            type="error"
           >
             {{ setup.pollStop }}
-          </div>
-          <div
+          </n-alert>
+          <n-alert
             v-if="setup.showLoginBox"
             class="csc-login-box"
+            type="warning"
+            title="需要在浏览器完成登录"
           >
-            <div class="csc-login-title">需要在浏览器完成登录（点完会自动继续，本页无需其他操作）</div>
-            <template v-if="setup.session?.login_url">
-              <a
-                :href="setup.session?.login_url"
-                target="_blank"
-                rel="noopener"
-                class="csc-login-link"
-              >{{ setup.session?.login_url }}</a>
-            </template>
-            <template v-else>
-              <div class="csc-setup-info">没识别出登录链接，请从下面的执行机输出里找到链接并访问：</div>
-            </template>
-            <pre v-if="setup.loginLog" class="csc-login-log">{{ setup.loginLog }}</pre>
-          </div>
-          <div
+            <div class="csc-login-body">
+              <div class="csc-login-desc">
+                完成登录后会自动继续，本页无需其他操作。
+              </div>
+              <template v-if="setup.session?.login_url">
+                <a
+                  :href="setup.session?.login_url"
+                  target="_blank"
+                  rel="noopener"
+                  class="csc-login-link"
+                >{{ setup.session?.login_url }}</a>
+              </template>
+              <template v-else>
+                <div class="csc-login-desc">
+                  未识别到登录链接，请从下方执行机输出中找到链接并访问：
+                </div>
+              </template>
+              <pre
+                v-if="setup.loginLog"
+                class="csc-login-log"
+              >{{ setup.loginLog }}</pre>
+            </div>
+          </n-alert>
+          <n-alert
             v-if="setup.showModelBox"
             class="csc-model-box"
+            type="info"
+            title="安装已完成，请选择默认模型"
           >
-            <div class="csc-model-title">安装已完成，请选择默认模型</div>
-            <select
-              id="csc-setup-model"
-              class="csc-model-select"
-              :value="setup.model"
-              @change="onModelUpdate(($event.target as HTMLSelectElement).value)"
-            >
-              <option
-                v-for="m in setup.session?.models || []"
-                :key="m"
-                :value="m"
-              >{{ m }}{{ m === setup.session?.current_model ? '（当前）' : '' }}</option>
-            </select>
-            <n-button
-              id="csc-setup-model-apply"
-              size="small"
-              type="primary"
-              :disabled="csc.applyingModel.value"
-              @click="csc.applyModel"
-            >
-              使用该模型
-            </n-button>
-          </div>
-          <div
+            <div class="csc-model-row">
+              <select
+                id="csc-setup-model"
+                class="csc-model-select"
+                :value="setup.model"
+                @change="onModelUpdate(($event.target as HTMLSelectElement).value)"
+              >
+                <option
+                  v-for="m in setup.session?.models || []"
+                  :key="m"
+                  :value="m"
+                >{{ m }}{{ m === setup.session?.current_model ? '（当前）' : '' }}</option>
+              </select>
+              <n-button
+                id="csc-setup-model-apply"
+                size="small"
+                type="primary"
+                :disabled="csc.applyingModel.value"
+                @click="csc.applyModel"
+              >
+                使用该模型
+              </n-button>
+            </div>
+          </n-alert>
+          <n-alert
             v-if="setup.showManualBox"
             class="csc-manual-box"
+            type="error"
+            title="需要手动处理"
           >
-            <div class="csc-manual-title">需要手动处理</div>
-            <div class="csc-setup-info">
-              请登录执行机 {{ setup.session?.host }}，手动执行：
+            <div class="csc-manual-desc">
+              请登录执行机 {{ setup.session?.host }}，手动执行（点击命令可复制）：
             </div>
             <pre
               class="csc-manual-pre"
               @click="copyManualAction"
             >{{ setup.session?.manual_action }}</pre>
             <div class="csc-manual-note">
-              首次初始化会打开浏览器要求登录，完成后终端显示 Login successful。然后回到本页重新点击「⬇ 安装 csc + codex」——已完成的步骤会自动跳过。
+              首次初始化会打开浏览器要求登录，完成后终端显示 Login successful。然后回到本页重新点击「⬇ 安装 cs-bridge + codex」——已完成的步骤会自动跳过。
             </div>
-          </div>
-          <div
+          </n-alert>
+          <n-alert
             v-if="setup.showErrBox"
             class="csc-setup-fail"
+            type="error"
           >
             {{ setup.session?.error }}
-          </div>
+          </n-alert>
         </template>
       </div>
 
@@ -385,7 +418,12 @@ onBeforeUnmount(() => {
           检查中…（SSH、csc、codex 依次探测）
         </div>
         <template v-else-if="checkState.error">
-          <div class="csc-setup-fail">{{ checkState.error }}</div>
+          <n-alert
+            class="csc-setup-fail"
+            type="error"
+          >
+            {{ checkState.error }}
+          </n-alert>
         </template>
         <template v-else>
           <div class="csc-check-row">
@@ -421,12 +459,14 @@ onBeforeUnmount(() => {
               </template>
             </div>
           </div>
-          <div
+          <n-alert
             v-if="!checkState.hasPassword"
             class="csc-check-hint"
+            type="warning"
+            :show-icon="false"
           >
-            当前密码框为空，本次用的是"未填密码"检查——填上密码后再点一次才能得出真实结论。
-          </div>
+            当前密码框为空，本次检查按「未填密码」进行——填上 root 密码后再检查一次，结果才准确。
+          </n-alert>
         </template>
       </div>
     </div>
@@ -438,7 +478,7 @@ onBeforeUnmount(() => {
 
     <div class="stat-card settings-card csc-legacy-card">
       <div class="csc-legacy-head">
-        <h3 class="settings-card-title">老的 SSH 调用方式</h3>
+        <h3 class="settings-card-title">旧版 SSH 调用方式</h3>
         <n-button
           id="csc-legacy-toggle"
           size="small"
@@ -452,9 +492,13 @@ onBeforeUnmount(() => {
           {{ legacyOpen ? '收起 ▴' : '展开 ▾' }}
         </n-button>
       </div>
-      <p class="settings-card-intro">
-        平台 SSH 到执行机直接跑 csc 的旧路径，与工作区 agent 无关，保留作为兜底。含快捷操作按钮配置。
-      </p>
+      <n-alert
+        class="csc-legacy-intro"
+        type="info"
+        :show-icon="false"
+      >
+        平台直接 SSH 到执行机运行 csc 的旧路径，与工作区 Agent 无关，仅作为兼容兜底；快捷操作按钮也在本卡片配置。
+      </n-alert>
 
       <div
         v-show="legacyOpen"
@@ -496,20 +540,30 @@ onBeforeUnmount(() => {
           id="csc-server-tip"
           class="csc-server-tip"
         >{{ serverTip.text }}</pre>
-        <p class="csc-ssh-tip">
-          会在执行机上真正执行一条 <code>csc -p "hi"</code>：含 SSH 登录、插件目录、csc 安装与 API 可达性。
-        </p>
+        <n-alert
+          class="csc-ssh-tip"
+          type="info"
+          :show-icon="false"
+        >
+          测试连接会在执行机上实际运行一次 <code>csc -p "hi"</code>，同时检查 SSH 登录、插件目录、csc 安装与 API 可达性。
+        </n-alert>
 
         <div class="csc-quick-section">
           <div class="csc-quick-title">⚡ 快捷操作按钮</div>
-          <p class="csc-quick-desc">
-            配置 AI 助手页面的快捷操作按钮，点击按钮可直接发送预设提示词。
-          </p>
-          <ul class="csc-quick-help">
-            <li>勾选「全局」= 所有用户使用（配置保存在服务端）</li>
-            <li>不勾选 = 仅自己使用（保存在本机浏览器）</li>
-            <li>图标支持 emoji</li>
-          </ul>
+          <n-alert
+            class="csc-quick-help"
+            type="info"
+            :show-icon="false"
+          >
+            <p class="csc-quick-desc">
+              配置 AI 助手页面的快捷操作按钮，点击按钮即可发送预设提示词。
+            </p>
+            <ul class="csc-quick-help-list">
+              <li>勾选「全局」：所有用户可用，配置保存在服务端；已设为全局的按钮不可在此修改。</li>
+              <li>不勾选：仅自己使用，配置保存在本机浏览器。</li>
+              <li>图标支持 emoji，最多 4 个字符。</li>
+            </ul>
+          </n-alert>
           <div class="csc-quick-head">
             <span>按钮列表</span>
             <n-button
@@ -599,10 +653,7 @@ onBeforeUnmount(() => {
 }
 
 .csc-ssh-tip {
-  margin: 10px 0 0;
-  color: var(--t3);
-  font-size: var(--fs-11, 11px);
-  line-height: 1.6;
+  margin-top: 10px;
 }
 
 .csc-ssh-tip code {
@@ -621,6 +672,20 @@ onBeforeUnmount(() => {
   background: var(--surface-2);
 }
 
+.csc-setup-confirm {
+  margin-bottom: 10px;
+  font-size: var(--fs-12, 12px);
+  line-height: 1.6;
+}
+
+.csc-setup-confirm .csc-setup-info {
+  margin: 0;
+}
+
+.csc-setup-confirm .csc-setup-info + .csc-setup-info {
+  margin-top: 4px;
+}
+
 .csc-setup-info {
   margin-bottom: 8px;
   color: var(--t2);
@@ -636,9 +701,6 @@ onBeforeUnmount(() => {
 
 .csc-setup-fail {
   margin-top: 6px;
-  color: var(--r);
-  font-size: var(--fs-12, 12px);
-  line-height: 1.6;
 }
 
 .csc-setup-cancel {
@@ -672,17 +734,17 @@ onBeforeUnmount(() => {
 
 .csc-login-box {
   margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-8, 8px);
-  border: 1px solid var(--y);
-  background: var(--surface-2);
 }
 
-.csc-login-title {
-  color: var(--y);
+.csc-login-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.csc-login-desc {
   font-size: var(--fs-12, 12px);
-  font-weight: var(--fw-semibold, 600);
-  margin-bottom: 6px;
+  line-height: 1.6;
 }
 
 .csc-login-link {
@@ -692,7 +754,7 @@ onBeforeUnmount(() => {
 }
 
 .csc-login-log {
-  margin: 8px 0 0;
+  margin: 2px 0 0;
   padding: 8px;
   max-height: 200px;
   overflow: auto;
@@ -708,20 +770,13 @@ onBeforeUnmount(() => {
 
 .csc-model-box {
   margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-8, 8px);
-  border: 1px solid var(--c);
-  background: var(--surface-2);
+}
+
+.csc-model-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.csc-model-title {
-  color: var(--c);
-  font-size: var(--fs-12, 12px);
-  font-weight: var(--fw-semibold, 600);
 }
 
 .csc-model-select {
@@ -735,17 +790,11 @@ onBeforeUnmount(() => {
 
 .csc-manual-box {
   margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-8, 8px);
-  border: 1px solid var(--r);
-  background: var(--surface-2);
 }
 
-.csc-manual-title {
-  color: var(--r);
+.csc-manual-desc {
   font-size: var(--fs-12, 12px);
-  font-weight: var(--fw-semibold, 600);
-  margin-bottom: 6px;
+  line-height: 1.6;
 }
 
 .csc-manual-pre {
@@ -814,12 +863,14 @@ onBeforeUnmount(() => {
 
 .csc-check-hint {
   margin-top: 8px;
-  color: var(--y);
-  font-size: var(--fs-11, 11px);
 }
 
 .csc-legacy-card {
   margin-top: 20px;
+}
+
+.csc-legacy-intro {
+  margin: 0 0 14px;
 }
 
 .csc-legacy-head {
@@ -872,17 +923,20 @@ onBeforeUnmount(() => {
   margin-bottom: 8px;
 }
 
-.csc-quick-desc {
-  margin: 0 0 8px;
-  color: var(--t2);
-  font-size: var(--fs-12, 12px);
-}
-
 .csc-quick-help {
   margin: 0 0 12px;
+}
+
+.csc-quick-desc {
+  margin: 0;
+  font-size: var(--fs-12, 12px);
+  line-height: 1.6;
+}
+
+.csc-quick-help-list {
+  margin: 6px 0 0;
   padding-left: 18px;
-  color: var(--t3);
-  font-size: var(--fs-11, 11px);
+  font-size: var(--fs-12, 12px);
   line-height: 1.7;
 }
 

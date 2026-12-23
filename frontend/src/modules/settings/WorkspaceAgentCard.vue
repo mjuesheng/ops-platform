@@ -4,7 +4,7 @@
  * 对应原 settings.js 的 renderWorkspaceAgents 每张卡片与能力状态 / 调试面板 / 知识注入块。
  */
 import { computed } from 'vue';
-import { NButton, NInput } from 'naive-ui';
+import { NAlert, NButton, NInput } from 'naive-ui';
 import EnvRequirementEditor from './EnvRequirementEditor.vue';
 import WorkspaceKnowledgeTable from './WorkspaceKnowledgeTable.vue';
 import WorkspaceDebugPanel from './WorkspaceDebugPanel.vue';
@@ -334,15 +334,19 @@ const declCredHosts = computed<string[]>(() => credentialHostsFromRequirements(r
             v-else
             class="wa-skill-readonly"
           >你不是维护人，能力组不可改（请联系上面的维护人）。</div>
-          <div class="wa-skill-note">
-            当前只支持在
+          <n-alert
+            class="wa-skill-note"
+            type="info"
+            :show-icon="false"
+          >
+            当前只支持添加在
             <a
               :href="SHENMA_WORKFLOW_WEB_URL"
               target="_blank"
               rel="noopener noreferrer"
             >shenma 工作流 web</a>
-            上已添加的能力（填能力 slug）。
-          </div>
+            中已存在的能力，填写对应的 slug 即可。
+          </n-alert>
 
           <div class="wa-env-section">
             <div class="wa-env-head">
@@ -518,12 +522,14 @@ const declCredHosts = computed<string[]>(() => credentialHostsFromRequirements(r
         </div>
       </details>
 
-      <div
+      <n-alert
         v-else
         class="wa-no-runtime"
+        type="info"
+        :show-icon="false"
       >
-        还没有在你自己的机器上初始化过这个工作区，所以这里没有运行信息。点上面的按钮连一台机器，这些字段（IP、设备 ID、版本）才会出现。
-      </div>
+        还没有在你自己的机器上初始化过这个工作区，因此暂无运行信息。点击上方「在我的执行机上初始化」连接一台机器后，IP、设备 ID、版本等字段才会显示。
+      </n-alert>
 
       <template v-if="showDeployBlock && rt">
         <div class="wa-deploy">
@@ -666,12 +672,21 @@ const declCredHosts = computed<string[]>(() => credentialHostsFromRequirements(r
       >
         <summary>环境变量（已配 {{ envBound }}/{{ requiredVars.length }}）</summary>
         <div class="wa-env-fold-body">
-          <div class="wa-env-note">
-            为需要的变量各选一条你的凭据（可只配用得上的，留空的不会注入），平台按模板声明的注入方式落到这台机器
-            <template v-if="!agent.ready">
-              <br><span class="wa-env-not-ready">这台机器还没初始化成功——先在上面配好凭据并点「在我的执行机上初始化」，注入才会生效。</span>
-            </template>
-          </div>
+          <n-alert
+            class="wa-env-note"
+            type="info"
+            :show-icon="false"
+          >
+            为每个需要的变量选择一条你的凭据（可只配置用得到的，留空的不会注入）；平台按模板声明的注入方式写入这台机器。
+          </n-alert>
+          <n-alert
+            v-if="!agent.ready"
+            class="wa-env-not-ready"
+            type="warning"
+            :show-icon="false"
+          >
+            这台机器尚未初始化成功——请先在上方配好凭据并点击「在我的执行机上初始化」，注入才会生效。
+          </n-alert>
           <WorkspaceKnowledgeTable
             :state="state"
             :agent="agent"
@@ -930,9 +945,9 @@ const declCredHosts = computed<string[]>(() => credentialHostsFromRequirements(r
 }
 
 .wa-skill-note {
-  margin-bottom: 8px;
-  color: var(--t3);
-  font-size: var(--fs-11, 11px);
+  margin: 0 0 8px;
+  font-size: var(--fs-12, 12px);
+  line-height: 1.6;
 }
 
 .wa-skill-note a {
@@ -1239,8 +1254,8 @@ const declCredHosts = computed<string[]>(() => credentialHostsFromRequirements(r
 }
 
 .wa-no-runtime {
-  color: var(--t3);
   font-size: var(--fs-12, 12px);
+  line-height: 1.6;
 }
 
 .wa-env-fold {
@@ -1254,14 +1269,15 @@ const declCredHosts = computed<string[]>(() => credentialHostsFromRequirements(r
 }
 
 .wa-env-note {
-  margin-bottom: 8px;
-  color: var(--t3);
-  font-size: var(--fs-11, 11px);
+  margin: 0 0 8px;
+  font-size: var(--fs-12, 12px);
   line-height: 1.6;
 }
 
 .wa-env-not-ready {
-  color: var(--y);
+  margin: 0 0 8px;
+  font-size: var(--fs-12, 12px);
+  line-height: 1.6;
 }
 
 .wa-mach summary {

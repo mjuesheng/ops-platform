@@ -4,7 +4,7 @@
  * 对应原 settings.js 的 waDebugPanelHtml / waCheckDebugBranch / waInstallDebug / waRestoreDebug 等。
  */
 import { computed } from 'vue';
-import { NButton, NInput } from 'naive-ui';
+import { NAlert, NButton, NInput } from 'naive-ui';
 import type { WorkspaceAgentsState } from './useWorkspaceAgents';
 
 const props = defineProps<{
@@ -57,12 +57,16 @@ function setCandidateChecked(slug: string, checked: boolean): void {
         :checked="dbg.checked"
         @change="onToggle"
       >
-      调试模式：把能力切成指定分支（临时，验证完记得恢复）
-      <span
-        v-if="autoOn"
-        class="wa-debug-auto-hint"
-      >（自动更新已开启：可查看/恢复正式版，不能拉取调试分支）</span>
+      调试模式：临时把能力切换到指定分支，验证后请恢复正式版
     </label>
+    <n-alert
+      v-if="autoOn"
+      class="wa-debug-auto-hint"
+      type="warning"
+      :show-icon="false"
+    >
+      自动更新已开启：可查看或恢复正式版，但不能拉取调试分支。
+    </n-alert>
     <div
       v-show="dbg.open"
       class="wa-debug-body"
@@ -120,7 +124,7 @@ function setCandidateChecked(slug: string, checked: boolean): void {
       <div
         v-else
         class="wa-debug-list"
-      >填分支后点「检查分支」，列出各能力在该分支上的提交</div>
+      >填写分支名后点击「检查分支」，可查看各能力在该分支上的提交</div>
 
       <div class="wa-debug-actions">
         <n-button
@@ -156,9 +160,13 @@ function setCandidateChecked(slug: string, checked: boolean): void {
         class="wa-debug-state"
         :style="{ color: dbg.stateTone }"
       >{{ dbg.state }}</div>
-      <div class="wa-debug-explain">
-        从 hub 条目记录的仓库地址直接拉分支覆盖到执行机，会删掉 skillhub 的清单文件（页面上不再显示正式版版本号），并写 .debug-branch.json 标记。「恢复正式版」会删掉调试目录并从 skillhub 重装。
-      </div>
+      <n-alert
+        class="wa-debug-explain"
+        type="info"
+        :show-icon="false"
+      >
+        调试模式会从 hub 条目记录的仓库地址直接拉取分支代码覆盖到执行机，并删除 skillhub 的清单文件（页面不再显示正式版版本号），同时写入 .debug-branch.json 标记。「恢复正式版」会删除调试目录并从 skillhub 重新安装。
+      </n-alert>
     </div>
   </div>
 </template>
@@ -181,8 +189,7 @@ function setCandidateChecked(slug: string, checked: boolean): void {
 }
 
 .wa-debug-auto-hint {
-  color: var(--y);
-  font-size: var(--fs-11, 11px);
+  margin-top: 6px;
 }
 
 .wa-debug-body {
@@ -256,8 +263,6 @@ function setCandidateChecked(slug: string, checked: boolean): void {
 }
 
 .wa-debug-explain {
-  color: var(--t3);
-  font-size: var(--fs-11, 11px);
-  line-height: 1.6;
+  margin-top: 8px;
 }
 </style>

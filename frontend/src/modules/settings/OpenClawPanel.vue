@@ -5,7 +5,7 @@
  */
 import { computed } from 'vue';
 import { Eye, EyeOff, Search } from 'lucide-vue-next';
-import { NButton, NInput, NInputNumber, NSelect } from 'naive-ui';
+import { NAlert, NButton, NInput, NInputNumber, NSelect } from 'naive-ui';
 import type { useAiConfig } from './useAiConfig';
 
 type AiConfigState = ReturnType<typeof useAiConfig>;
@@ -72,38 +72,50 @@ function onStreamChange(event: Event): void {
   <div class="stat-card settings-card">
     <h3 class="settings-card-title">OpenClaw 服务配置</h3>
     <p class="settings-card-intro">
-      配置 OpenClaw AI 网关服务地址和认证信息，用于 AI 助手功能。
+      配置 OpenClaw AI 网关的服务地址与认证信息，供 AI 助手连接使用。
     </p>
 
-    <div
+    <n-alert
       v-if="!isConfigured"
       class="oc-warning"
+      type="warning"
+      title="OpenClaw 尚未配置"
     >
-      ⚠️ 请先配置 OpenClaw 服务地址和认证 Token，否则 AI 助手无法正常使用
-    </div>
+      请填写服务地址和认证 Token 并保存，否则 AI 助手无法正常使用。
+    </n-alert>
 
-    <div class="settings-config-help">
-      <h4 class="oc-help-title">配置说明：</h4>
+    <n-alert
+      class="oc-help"
+      type="info"
+      title="配置说明"
+    >
       <ul class="oc-help-list">
-        <li><strong>服务地址</strong>: OpenClaw Gateway 的完整地址。</li>
-        <li class="oc-help-sub">
-          <span>▸ 同一台机器（如云端VSCode）：</span>
-          <code class="oc-code">http://127.0.0.1:18789</code>
+        <li>
+          <strong>服务地址</strong>：填写 OpenClaw Gateway 的完整地址。同机部署使用
+          <code class="oc-code">http://127.0.0.1:18789</code>，跨机访问填对端可达地址，如
+          <code class="oc-code">http://198.51.100.50:18789</code>。
         </li>
-        <li class="oc-help-sub">
-          <span>▸ 其他机器访问（如运维平台）：</span>
-          <code class="oc-code">http://198.51.100.50:18789</code>
+        <li>
+          <strong>连接超时</strong>：若提示 onconnect timeout，通常是 Gateway 仅监听本机回环。编辑
+          <code class="oc-code">/config/.openclaw/openclaw.json</code>，将
+          <code class="oc-code">gateway.bind</code> 从 <code class="oc-code">"loopback"</code> 改为
+          <code class="oc-code">"lan"</code>，执行
+          <code class="oc-code">service openclaw-gateway restart</code> 后重试。
         </li>
-        <li class="oc-help-note">
-          ⚠️ 如果 onconnect timeout，说明 OpenClaw 绑定的是 loopback（本地回环），其他机器无法访问。操作步骤：<br>
-          &nbsp;1. 编辑 <code>/config/.openclaw/openclaw.json</code> 将 <code>gateway.bind</code> 从 <code>"loopback"</code> 改为 <code>"lan"</code> 并保存<br>
-          &nbsp;2. 重启服务：<code>service openclaw-gateway restart</code>
+        <li>
+          <strong>认证 Token</strong>：在 OpenClaw 机器上执行
+          <code class="oc-code">cat /config/.openclaw/openclaw.json | grep -A2 '"auth"'</code>，取其中的
+          <code class="oc-code">hook_token</code>。
         </li>
-        <li><strong>认证Token</strong>: 在 OpenClaw 机器上执行 <code class="oc-code">cat /config/.openclaw/openclaw.json | grep -A2 '"auth"'</code> 获取 hook_token</li>
-        <li><strong>默认Agent</strong>: 未选择特定 Agent 时使用的默认智能体（个人助手=personal，运维助手=reliability_helper）</li>
-        <li><strong>温度</strong>: 0-1之间，运维场景建议使用较低值 (0.7)</li>
+        <li>
+          <strong>默认 Agent</strong>：未指定 Agent 时使用的默认智能体（个人助手
+          <code class="oc-code">personal</code>，运维助手 <code class="oc-code">reliability_helper</code>）。
+        </li>
+        <li>
+          <strong>温度</strong>：取值范围 0–1，运维场景建议使用较低值，默认 0.7。
+        </li>
       </ul>
-    </div>
+    </n-alert>
 
     <div class="oc-form">
       <div class="settings-endpoints">
@@ -162,7 +174,7 @@ function onStreamChange(event: Event): void {
           />
         </div>
         <div class="settings-field">
-          <label for="ai-max-tokens">最大Token数</label>
+          <label for="ai-max-tokens">最大 Token 数</label>
           <n-input-number
             v-model:value="maxTokens"
             size="small"
@@ -223,42 +235,17 @@ function onStreamChange(event: Event): void {
 
 <style scoped>
 .oc-warning {
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border-radius: var(--radius-8, 8px);
-  border: 1px solid var(--y);
-  background: var(--surface-2);
-  color: var(--y);
-  font-size: var(--fs-12, 12px);
-  line-height: 1.6;
+  margin-bottom: 12px;
 }
 
-.oc-help-title {
-  margin: 0 0 12px;
-  color: var(--t);
-  font-size: var(--fs-14, 14px);
+.oc-help {
+  margin-bottom: 16px;
 }
 
 .oc-help-list {
-  margin: 0 0 16px;
+  margin: 0;
   padding-left: 20px;
-  color: var(--t2);
   line-height: 1.8;
-  font-size: var(--fs-13, 13px);
-}
-
-.oc-help-sub {
-  margin-left: 20px;
-  list-style: none;
-  color: var(--t);
-  font-size: var(--fs-12, 12px);
-}
-
-.oc-help-note {
-  margin-left: 20px;
-  list-style: none;
-  color: var(--t3);
-  font-size: var(--fs-12, 12px);
 }
 
 .oc-code {

@@ -4,7 +4,7 @@
  * 对应原 settings.js 的 knowledgeInjectBlock / loadKnowledgeInjectStatus。
  */
 import { computed } from 'vue';
-import { NButton, NSelect } from 'naive-ui';
+import { NAlert, NButton, NSelect } from 'naive-ui';
 import {
   credentialHostsFromRequirements,
   envTypeDangerous,
@@ -65,27 +65,34 @@ function injectKnowledge(): void {
       <div class="wa-knowledge-empty">模板没有要求环境变量，本机无需配置。</div>
     </template>
     <template v-else>
-      <div v-if="showGuide" class="wa-cred-guide">
+      <n-alert
+        v-if="showGuide"
+        class="wa-cred-guide"
+        type="warning"
+      >
         <div class="wa-cred-guide-title">
           还差 {{ needCred }} 个凭据：<code v-for="v in unbound" :key="v">{{ v }}</code>
         </div>
         <div class="wa-cred-guide-text">
-          <template v-if="allUnbound">
-            这里注入的是<b>经验库仓库</b>的访问凭据（GitLab token），执行机用它拉取运维经验。
-          </template>
-          <template v-else>这些变量没有凭据，注入时会被跳过，对应功能在执行机上就用不了。</template>
+          <p v-if="allUnbound">
+            这里注入的是<strong>经验库仓库</strong>的访问凭据（GitLab Token），执行机用它拉取运维经验。
+          </p>
+          <p v-else>
+            这些变量还没有凭据，注入时会被跳过，对应功能在执行机上无法使用。
+          </p>
           <div>添加步骤：</div>
           <ol class="wa-cred-guide-steps">
-            <li>点下面的按钮在新窗口打开「🔑 GitLab Token」标签页（本页可保持不动）</li>
+            <li>点击下方按钮，在新窗口打开「🔑 GitLab Token」标签页（本页保持不变）</li>
             <li>
-              填：<b>GitLab 地址</b>
+              填写 GitLab 地址
               <template v-if="credHosts.length">
                 （本模板用到：<code v-for="h in credHosts" :key="h">{{ h }}</code>）
               </template>
-              、<b>Token</b>（GitLab → 头像 → Preferences → Access Tokens，勾 <code>read_repository</code> 即可）、可选备注
+              、Token（GitLab 头像 → Preferences → Access Tokens，勾选
+              <code>read_repository</code> 即可）和可选备注
             </li>
-            <li>保存后回到本页，在下拉框里选中它，点「保存」</li>
-            <li v-if="agent.ready">点「重新注入」把它写进这台机器</li>
+            <li>保存后回到本页，在下拉框中选择该凭据并点「保存」</li>
+            <li v-if="agent.ready">点「重新注入」把它写入这台机器</li>
             <li v-else>点上方「在我的执行机上初始化」——初始化会自动注入已保存的凭据</li>
           </ol>
           <n-button
@@ -97,7 +104,7 @@ function injectKnowledge(): void {
             去添加凭据（新窗口）→
           </n-button>
         </div>
-      </div>
+      </n-alert>
 
       <div class="wa-knowledge-table">
         <div class="wa-knowledge-head">
@@ -202,12 +209,14 @@ function injectKnowledge(): void {
         >{{ verdict.text }}</span>
       </div>
 
-      <div
+      <n-alert
         v-if="daemonWarn"
         class="wa-knowledge-daemon-warn"
+        type="warning"
+        title="系统环境变量需要重启 daemon 才能生效"
       >
-        ⚠ 含「系统环境变量」：写进 /etc/profile.d 后 <b>codex 还拿不到</b>——它继承的是 daemon 的环境，daemon 不重读 profile.d。需重启 daemon 才生效，而 daemon 重启会<b>中断这台机器上所有会话</b>，平台不会自动执行。
-      </div>
+        含「系统环境变量」时，变量会写入 /etc/profile.d，但 <strong>codex 暂时读不到</strong>——它继承的是 daemon 的环境，而 daemon 不会重读 profile.d。需要重启 daemon 才生效，而 daemon 重启会<strong>中断这台机器上所有会话</strong>，平台不会自动执行。
+      </n-alert>
 
       <div
         class="wa-knowledge-note"
@@ -229,24 +238,19 @@ function injectKnowledge(): void {
   font-size: var(--fs-12, 12px);
 }
 
-.wa-cred-guide {
-  padding: 10px 12px;
-  border-radius: var(--radius-6, 6px);
-  background: var(--surface-2);
-  border: 1px solid var(--y);
-}
-
 .wa-cred-guide-title {
   font-size: var(--fs-12, 12px);
   font-weight: var(--fw-500, 500);
-  color: var(--y);
   margin-bottom: 6px;
 }
 
 .wa-cred-guide-text {
-  font-size: var(--fs-11, 11px);
-  color: var(--t2);
+  font-size: var(--fs-12, 12px);
   line-height: 1.7;
+}
+
+.wa-cred-guide-text p {
+  margin: 0 0 4px;
 }
 
 .wa-cred-guide-steps {
@@ -348,9 +352,8 @@ function injectKnowledge(): void {
 }
 
 .wa-knowledge-daemon-warn {
-  font-size: var(--fs-11, 11px);
-  color: var(--y);
-  line-height: 1.5;
+  font-size: var(--fs-12, 12px);
+  line-height: 1.6;
 }
 
 .wa-knowledge-note {

@@ -4,7 +4,7 @@
  * 对应原 settings.js 的 renderWorkspaceAgentSection。
  */
 import { computed, ref } from 'vue';
-import { NButton, NInput } from 'naive-ui';
+import { NAlert, NButton, NInput } from 'naive-ui';
 import EnvRequirementEditor from './EnvRequirementEditor.vue';
 import WorkspaceAgentCard from './WorkspaceAgentCard.vue';
 import WorkspaceAutoUpdateDialog from './WorkspaceAutoUpdateDialog.vue';
@@ -49,13 +49,19 @@ function onCreate(): void {
       v-show="sectionOpen"
       class="wa-section-body"
     >
-      <p class="wa-section-desc">
-        <strong>新建一个工作区 = 新建一个 agent。</strong>
-        工作区是公共配置——名字、工作路径、能力组大家共用同一份；执行机是个人的，谁在自己的机器上初始化，就只有他自己那份。预置工作区不可删除。
-      </p>
-      <p class="wa-section-desc">
-        每行下面「我的执行机」是你在自己机器上的状态；只有你在某台机器上初始化过，才能用它跑任务。
-      </p>
+      <n-alert
+        class="wa-section-desc"
+        type="info"
+        :show-icon="false"
+      >
+        <p>
+          <strong>新建一个工作区 = 新建一个 agent。</strong>
+          工作区是公共配置——名称、工作路径、能力组所有使用者共用一份；执行机属于个人，只有自己在上面初始化过才能使用。预置工作区不可删除。
+        </p>
+        <p>
+          每张卡片下方的「我的执行机」是你在自己机器上的状态；只有在该机器上初始化过，才能用它跑任务。
+        </p>
+      </n-alert>
 
       <div
         id="workspace-agents-list"
@@ -85,9 +91,13 @@ function onCreate(): void {
       <details class="wa-new">
         <summary>➕ 新建工作区模板</summary>
         <div class="wa-new-body">
-          <p class="wa-new-note">
-            建出来是公共模板，其他人也能看到并使用；但只有你能改、能删。
-          </p>
+          <n-alert
+            class="wa-new-note"
+            type="info"
+            :show-icon="false"
+          >
+            新建后是公共模板，所有使用者都能看到并使用；只有创建人可以修改和删除。
+          </n-alert>
           <div class="workspace-fields">
             <label class="wa-new-field">
               <span>工作区名（同时是 agent 名）</span>
@@ -121,9 +131,21 @@ function onCreate(): void {
           <div class="wa-new-env">
             <div class="wa-env-head">
               <span class="wa-new-env-title">需要哪些环境变量</span>
-              <span class="wa-new-env-hint">
-                声明变量名、注入方式和用途；具体用谁的哪条凭据，由每个使用者在自己的执行机上选。注入方式决定它落到执行机的哪里：环境变量=codex 配置（需重启 codex）、凭据文件=指定路径的文件（立即生效）、git 凭据=git 自动携带、系统环境变量=/etc/profile.d（需重启 daemon，会中断会话）。留空 = 这组能力不需要额外凭据。
-              </span>
+              <n-alert
+                class="wa-new-env-hint"
+                type="info"
+                :show-icon="false"
+              >
+                <div>
+                  按需声明能力组需要的变量名、注入方式与用途；每个使用者在自己的执行机上选择用哪条凭据。留空表示这组能力不需要额外凭据。
+                </div>
+                <ul class="wa-env-hint-list">
+                  <li><strong>环境变量</strong>：写入 codex 配置，需重启 codex 生效。</li>
+                  <li><strong>凭据文件</strong>：写入指定路径的文件，立即生效。</li>
+                  <li><strong>git 凭据</strong>：git 操作时自动携带。</li>
+                  <li><strong>系统环境变量</strong>：写入 /etc/profile.d，需重启 daemon 生效（会中断会话）。</li>
+                </ul>
+              </n-alert>
             </div>
             <EnvRequirementEditor v-model:rows="newEnvRows" />
           </div>
@@ -167,13 +189,15 @@ function onCreate(): void {
 
 .wa-section-desc {
   margin: 0 0 4px;
-  color: var(--t3);
-  font-size: var(--fs-12, 12px);
+}
+
+.wa-section-desc p {
+  margin: 0;
   line-height: 1.7;
 }
 
-.wa-section-desc strong {
-  color: var(--t2);
+.wa-section-desc p + p {
+  margin-top: 4px;
 }
 
 .workspace-agents-list {
@@ -210,8 +234,6 @@ function onCreate(): void {
 
 .wa-new-note {
   margin: 0 0 8px;
-  color: var(--t3);
-  font-size: var(--fs-11, 11px);
 }
 
 .wa-new-field {
@@ -243,9 +265,13 @@ function onCreate(): void {
 }
 
 .wa-new-env-hint {
-  color: var(--t3);
-  font-size: var(--fs-11, 11px);
-  line-height: 1.6;
+  margin: 0;
+}
+
+.wa-env-hint-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  line-height: 1.7;
 }
 
 .wa-new-actions {

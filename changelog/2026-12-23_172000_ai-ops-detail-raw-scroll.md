@@ -22,7 +22,8 @@
 ## 验证命令与结果
 - 本地：`npx jest --no-coverage tests/api/testclaw_detail_raw_scroll.test.js` → 2 passed
 - 远端：`node --check` 不适用（CSS）；`npx jest --no-coverage tests/api/testclaw_detail_raw_scroll.test.js` → 2 passed；`bash scripts/check_webui_anchors.sh` 全部通过；`systemctl restart ops-platform-v2-test.service` active；`/test/app.html` 200 且引用 `css/pages.css?v=6d14fa07ac`
-- 提交：见远端 git log
+- 远端（`/root/workspace/ops-platform-v2`）：`npx jest --no-coverage tests/api/testclaw_detail_raw_scroll.test.js` → 2 passed；`bash scripts/check_webui_anchors.sh` 全部通过；`systemctl restart ops-platform-v2-test.service` active；`/test/app.html` 200 且引用 `css/pages.css?v=6d14fa07ac`；`/test/css/pages.css?v=6d14fa07ac` 200
+  - 提交：`52f9cb7 fix(ai-ops): 详情弹窗原始输出不再嵌套滚动`
 
 ## 回滚步骤
 - 用 `/root/backups/ai-ops-detail-raw-scroll-20261223_172000/files/` 内原文件覆盖回 `/root/workspace/ops-platform-v2/` 对应路径，删除 `tests/api/testclaw_detail_raw_scroll.test.js`，`systemctl restart ops-platform-v2-test.service`。

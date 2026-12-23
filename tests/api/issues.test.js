@@ -292,6 +292,29 @@ describe('问题管理 · 路由', () => {
     }
   });
 
+  test('GET /api/gitlab/issues 读取仓库 issue 并按带协议地址查凭据表，取不到再退回主机名', async () => {
+    config.loadGitlabConfig = () => ({ gitlab: { base_url: 'http://mq.code.sangfor.org' }, issue_repos: [] });
+    externalService.gitlab.makeRequest.mockResolvedValue({ statusCode: 200, data: [
+      { iid: 7, title: '存储告警', state: 'opened', author: { username: 'zhang', name: '张三' }, created_at: '2026-12-01T00:00:00Z', web_url: 'http://mq.code.sangfor.org/15346/VN-issues/-/issues/7', labels: ['bug'] },
+    ] });
+    credentialStore.find.mockImplementation(async (host) => (host === 'http://mq.code.sangfor.org' ? { secret: 'http-tok' } : null));
+
+    const first = await request(makeApp('hci')).get('/api/gitlab/issues').query({ project: 'http://mq.code.sangfor.org/15346/VN-issues' });
+    expect(first.status).toBe(200);
+    expect(first.body.data).toEqual([{
+      iid: 7, title: '存储告警', state: 'opened', author: 'zhang', author_name: '张三',
+      created_at: '2026-12-01T00:00:00Z', web_url: 'http://mq.code.sangfor.org/15346/VN-issues/-/issues/7', labels: ['bug'],
+    }]);
+    expect(externalService.gitlab.makeRequest.mock.calls[0][1].headers['Private-Token']).toBe('http-tok');
+
+    credentialStore.find.mockClear();
+    credentialStore.find.mockImplementation(async (host) => (host === 'git.example.com' ? { secret: 'host-tok' } : null));
+    const second = await request(makeApp('hci')).get('/api/gitlab/issues').query({ project: 'https://git.example.com/group/dfx' });
+    expect(second.status).toBe(200);
+    expect(credentialStore.find.mock.calls.map(call => call[0])).toEqual(['https://git.example.com', 'git.example.com']);
+    expect(externalService.gitlab.makeRequest.mock.calls[1][1].headers['Private-Token']).toBe('host-tok');
+  });
+
   test('GET/POST /api/issues/sync-config 读写同步配置', async () => {
     platformDb.getGitlabIssuesSyncConfig.mockResolvedValue({ intervalMinutes: 60 });
     platformDb.updateGitlabIssuesSyncConfig.mockResolvedValue();

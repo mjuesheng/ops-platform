@@ -63,3 +63,9 @@
 
 ## 回滚步骤
 - 以 `/root/backups/issues-module-migration-20261223_201500/files/` 内原文件覆盖回 `/root/workspace/ops-platform-v2/` 对应路径，删除本次新增文件（`git checkout -- <files>` / 删除未跟踪新增文件），回退迁移数据，`systemctl restart ops-platform-v2-test.service`。
+
+## 补充（2026-12-23 21:10）
+- 范围补充：`Service/dfx_platform/issues.js`（GET /api/gitlab/issues 查凭据表时先按 `协议//主机` 再按主机名，兼容 `http://mq.code.sangfor.org` 这类带协议保存的凭据）；`tests/api/issues.test.js`（新增该场景回归用例）；`tests/e2e/dashboard-page-layout.spec.js`（mock 产品名与断言改为 HCI&SCP / 托管云 / 集群节点与时间轴文案）；`tests/e2e/platform-product-shell.spec.js`（单独运行通过，并行重负载下偶发 30s 超时的既有 flaky 记录）。
+- 备份：`/root/backups/issues-module-fix-20261223_210500/`（files/issues.js、issues.test.js、dashboard-page-layout.spec.js、changelog + MANIFEST.sha256）。
+- 验证补充：`npx jest tests/api/issues.test.js --no-coverage --forceExit` → 15 passed；单独运行 `tests/e2e/dashboard-page-layout.spec.js` → 2 passed、`tests/e2e/platform-product-shell.spec.js:26` → 1 passed (26.4s)；本地全量 e2e 65 passed / 38 failed（既有基线失败见 `_work/e2e-logs/full-e2e-20261220.log`：ai/report/ops/settings-schedule/smart-table 等；`knowledge-library-layout` 因 12-22 他人提交 4b1ce75（AI 助手迁移）后 `window.formatMessageContent` 仅在 AI 页面加载后才存在而失败，非本次改动；`dashboard-page-layout` 因本次产品名称改为 HCI&SCP 失败，本次补充中已更新断言并单独跑通 2 passed；`platform-product-shell` 在并行重负载下偶发 30s 超时，单独运行通过）。
+- 独立验收发现并已修复：GET /api/gitlab/issues 凭据域名归一不一致（带协议凭据行匹配不到）。其余验收发现（/api/gitlab/issues 任意 project 出站未白名单、同步接口无管理员校验、sync-config intervalMinutes 不被调度使用）均继承生产旧逻辑，未在本任务改动。

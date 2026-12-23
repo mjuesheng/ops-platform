@@ -815,13 +815,17 @@ function register(router) {
 
       // 请求头没带 token 时，先按当前登录人去凭据表取（个人 > 共享），再退到 yaml
       if (!token) {
-        const host = (() => { try { return new URL(baseUrl).hostname; } catch (_) { return null; } })();
-        if (host) {
+        let targetUrl = null;
+        try { targetUrl = new URL(baseUrl); } catch (_) { targetUrl = null; }
+        const candidates = targetUrl
+          ? [`${targetUrl.protocol}//${targetUrl.host}`, targetUrl.hostname].filter(Boolean)
+          : [];
+        for (const host of candidates) {
           try {
             const cred = await credentialStore.find(host, {
               provider: 'gitlab', ownerId: actorIdOf(req),
             });
-            if (cred && cred.secret) token = cred.secret;
+            if (cred && cred.secret) { token = cred.secret; break; }
           } catch (e) {
             log.warn(`[Issues] 查凭据表失败 host=${host}: ${e.message}`);
           }

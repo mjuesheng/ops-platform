@@ -47,7 +47,7 @@ test.beforeAll(async () => {
     const ui = path.resolve(__dirname, '../../Web_UI');
     app.get('/api/auth/userinfo', (_req, res) => res.json({ success: true, data: { name: 'qa' } }));
     app.get('/api/platform-products', (_req, res) => res.json({ items: [
-        { code: 'hci', name: 'HCI' }, { code: 'scp', name: 'SCP' }, { code: 'acg', name: 'ACG' },
+        { code: 'hci', name: 'HCI&SCP' }, { code: 'hosted_cloud', name: '托管云' }, { code: 'acg', name: 'ACG' },
     ] }));
     app.get('/api/dashboard/monitor-summary', (_req, res) => res.json(MONITOR));
     app.get('/api/dashboard/health-summary', (_req, res) => res.json(HEALTH));
@@ -151,7 +151,7 @@ test('运维看板按全景观测样式重做，使用真实数据并适配浅/�
             expect(metrics.rootScrollWidth).toBeLessThanOrEqual(metrics.rootClientWidth + 1);
 
             // 全景观测：当前产品左节点 + 4 个真实数据节点
-            expect(metrics.pnodeNames).toEqual(['HCI 集群', '监控采集', '日志采集', '测试套', '异常告警']);
+            expect(metrics.pnodeNames).toEqual(['HCI&SCP 集群', '监控采集', '日志采集', '测试套', '异常告警']);
             expect(metrics.pnodeNums).toEqual(['19', '1', '210', '2']);
             expect(metrics.pnodeSubs[0]).toContain('56 台');
             expect(metrics.pnodeSubs[0]).toContain('6 台离线');
@@ -173,7 +173,7 @@ test('运维看板按全景观测样式重做，使用真实数据并适配浅/�
             ]);
             expect(metrics.timelineSteps.map((s) => s.title)).toEqual(['统一纳管', '自动巡检', '智能归因', '监控采集', '全量回归']);
             expect(metrics.timelineSteps.map((s) => s.index)).toEqual(['01', '02', '03', '04', '05']);
-            expect(metrics.timelineSteps[0].detail).toBe('56 台环境 · HCI');
+            expect(metrics.timelineSteps[0].detail).toBe('56 台环境 · HCI&SCP');
             expect(metrics.timelineSteps[1].detail).toBe('3011 条记录 · 2194 已完成');
             expect(metrics.timelineSteps[2].detail).toBe('2 条异常 · 2843 待确认');
             expect(metrics.timelineSteps[3].detail).toBe('已启用 19/56 · 失败 1');

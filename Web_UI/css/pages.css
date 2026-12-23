@@ -5772,7 +5772,7 @@ details.wa-new[open]>summary{margin-bottom:12px}
 
 .tc-node pre{margin:0;padding:8px 10px;border-top:1px solid var(--bd);font-size:12px;
   line-height:1.45;color:var(--t2);white-space:pre-wrap;word-break:break-all;
-  max-height:300px;overflow:auto}
+  overflow:visible}
 
 .tc-node-ok{font-size:12px;color:var(--t2);padding:3px 8px}
 
@@ -5788,7 +5788,7 @@ details.wa-new[open]>summary{margin-bottom:12px}
 .tc-check-cmd[open]>summary::before{transform:rotate(90deg)}
 
 .tc-check-cmd pre{margin:4px 0 0;padding:8px;background:var(--surface-3);border:1px solid var(--bd);
-  border-radius:6px;font-size:12px;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+  border-radius:6px;font-size:12px;overflow:visible;white-space:pre-wrap;word-break:break-all}
 
 .tc-raw-fold{margin-top:10px;font-size:12px}
 

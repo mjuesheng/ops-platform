@@ -22,7 +22,8 @@ import {
   type ScheduleTaskForm,
   type SyncRule,
 } from './settingsModel';
-import { errorText, notify } from './settingsFeedback';
+import { errorText } from './settingsFeedback';
+import { useSettingsFeedback } from './useSettingsFeedback';
 
 export interface SyncRuleRow {
   key: number;
@@ -49,6 +50,7 @@ export function defaultRuleRows(): SyncRuleRow[] {
 }
 
 export function useScheduleSettings() {
+  const fb = useSettingsFeedback();
   const forms = ref<ScheduleTaskForm[]>([]);
   const rules = ref<SyncRuleRow[]>([]);
   const loaded = ref(false);
@@ -107,7 +109,7 @@ export function useScheduleSettings() {
       applyConfig(data);
       loaded.value = true;
     } catch (error) {
-      notify(`加载定时配置失败: ${errorText(error)}`, 'error');
+      fb.notify(`加载定时配置失败: ${errorText(error)}`, 'error');
     } finally {
       loading.value = false;
     }
@@ -132,12 +134,12 @@ export function useScheduleSettings() {
     try {
       const result = await saveScheduleConfig(config as ScheduleConfig);
       if (result.success) {
-        notify('定时任务配置已保存', 'success');
+        fb.notify('定时任务配置已保存', 'success');
       } else {
-        notify(`保存失败: ${result.error || '未知错误'}`, 'error');
+        fb.notify(`保存失败: ${result.error || '未知错误'}`, 'error');
       }
     } catch (error) {
-      notify(`请求失败: ${errorText(error)}`, 'error');
+      fb.notify(`请求失败: ${errorText(error)}`, 'error');
     } finally {
       saving.value = false;
     }

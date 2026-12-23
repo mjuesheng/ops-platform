@@ -21,6 +21,7 @@ import {
   credentialOptionKey,
   credentialScopeView,
   credentialServiceView,
+  cscCheckMark,
   cscCheckTag,
   cscModelOptionText,
   cscSetupStatusText,
@@ -613,6 +614,16 @@ describe('CSC 安装会话与检查文案', () => {
     expect(cscCheckTag('/usr/local/bin/codex')).toBe('软链');
     expect(cscCheckTag('/root/.costrict/bin/codex')).toBe('平台升级写入');
     expect(cscCheckTag('/opt/codex')).toBe('其他落点');
+  });
+
+  it('cscCheckMark：通过为绿色对号，失败为红色叉，codex 多份不一致为黄色警示', () => {
+    expect(cscCheckMark('ssh', { ok: true })).toEqual({ mark: '✓', color: 'var(--g)' });
+    expect(cscCheckMark('bridge', { ok: true })).toEqual({ mark: '✓', color: 'var(--g)' });
+    expect(cscCheckMark('codex', { ok: true, consistent: true })).toEqual({ mark: '✓', color: 'var(--g)' });
+    expect(cscCheckMark('codex', { ok: true, consistent: false })).toEqual({ mark: '⚠', color: 'var(--y)' });
+    expect(cscCheckMark('ssh', { ok: true, consistent: false })).toEqual({ mark: '✓', color: 'var(--g)' });
+    expect(cscCheckMark('ssh', { ok: false })).toEqual({ mark: '✗', color: 'var(--r)' });
+    expect(cscCheckMark('codex', undefined)).toEqual({ mark: '✗', color: 'var(--r)' });
   });
 
   it('friendlyCscError 把常见错误翻成人话', () => {

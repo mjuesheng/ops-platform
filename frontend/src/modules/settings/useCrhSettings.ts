@@ -5,9 +5,11 @@
  */
 import { ref } from 'vue';
 import { getSystemSettings, saveSystemSettings, validateCrhToken } from '../../api/settings';
-import { errorText, notify } from './settingsFeedback';
+import { errorText } from './settingsFeedback';
+import { useSettingsFeedback } from './useSettingsFeedback';
 
 export function useCrhSettings() {
+  const fb = useSettingsFeedback();
   const ipdToken = ref('');
   const auth = ref('');
   const showIpd = ref(false);
@@ -41,7 +43,7 @@ export function useCrhSettings() {
     window.saveCrhAuth?.(a);
     ipdToken.value = ipd;
     auth.value = a;
-    notify(ipd || a ? 'CRH 令牌已保存' : 'CRH 令牌已清除', 'success');
+    fb.notify(ipd || a ? 'CRH 令牌已保存' : 'CRH 令牌已清除', 'success');
   }
 
   function clear(): void {
@@ -49,7 +51,7 @@ export function useCrhSettings() {
     window.clearCrhAuth?.();
     ipdToken.value = '';
     auth.value = '';
-    notify('CRH 令牌已清除', 'success');
+    fb.notify('CRH 令牌已清除', 'success');
   }
 
   async function toggleSyncFailure(): Promise<void> {
@@ -60,9 +62,9 @@ export function useCrhSettings() {
       const resultData = await saveSystemSettings({ sync_failure_to_crh: next ? 'true' : 'false' });
       if (resultData.success !== true) throw new Error(resultData.error || '保存失败');
       syncFailureToCrh.value = next;
-      notify(`失败原因分类同步已${next ? '开启' : '关闭'}`, 'success');
+      fb.notify(`失败原因分类同步已${next ? '开启' : '关闭'}`, 'success');
     } catch (error) {
-      notify(`保存失败: ${errorText(error)}`, 'error');
+      fb.notify(`保存失败: ${errorText(error)}`, 'error');
     } finally {
       savingToggle.value = false;
     }
@@ -72,7 +74,7 @@ export function useCrhSettings() {
     const ipd = ipdToken.value.trim();
     const a = auth.value.trim();
     if (!ipd || !a) {
-      notify('请同时填写 CRH 令牌和 IPD 令牌', 'error');
+      fb.notify('请同时填写 CRH 令牌和 IPD 令牌', 'error');
       return;
     }
     result.value = { visible: true, text: '验证中...', kind: 'info' };

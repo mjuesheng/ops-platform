@@ -844,6 +844,14 @@ export function cscCheckTag(path: string): string {
   return '其他落点'
 }
 
+export function cscCheckMark(key: string, item: CscCheckItem | undefined): { mark: string; color: string } {
+  const c = item || {}
+  const warn = key === 'codex' && !!c.ok && c.consistent === false
+  if (!c.ok) return { mark: '✗', color: 'var(--r)' }
+  if (warn) return { mark: '⚠', color: 'var(--y)' }
+  return { mark: '✓', color: 'var(--g)' }
+}
+
 export function friendlyCscError(errMsg: string): string {
   if (errMsg.includes('authentication')) return 'SSH 认证失败，请检查密码'
   if (errMsg.includes('ENOTFOUND') || errMsg.includes('ECONNREFUSED')) return '无法连接目标 IP，请检查云端 IP 地址'

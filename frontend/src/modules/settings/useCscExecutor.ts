@@ -22,7 +22,8 @@ import type {
   CscSetupSession,
   SettingsAiConfig,
 } from '../../api/settings';
-import { askConfirm, errorText, notify } from './settingsFeedback';
+import { errorText } from './settingsFeedback';
+import { useSettingsFeedback } from './useSettingsFeedback';
 import { cscSetupWaitingLogin, friendlyCscError, hasWaitingStep } from './settingsModel';
 
 const CSC_SETUP_POLL_MS = 2000;
@@ -53,6 +54,7 @@ export function useCscExecutor(
   aiConfigData: Ref<SettingsAiConfig | null>,
   reloadAgents: () => Promise<void>,
 ) {
+  const fb = useSettingsFeedback();
   const cloudIp = ref('');
   const cloudPassword = ref('');
   const showPassword = ref(false);
@@ -109,7 +111,7 @@ export function useCscExecutor(
     const password = cloudPassword.value.trim();
     const dir = pluginDir.value.trim();
     if (!ip) {
-      notify('请填写执行机 IP', 'warning');
+      fb.notify('请填写执行机 IP', 'warning');
       return;
     }
     const body: CscConfigBody = { cloud_ip: ip, cloud_password: password, plugin_dir: dir };
@@ -118,14 +120,14 @@ export function useCscExecutor(
       const result = await saveCscConfig(body);
       if (result.success) {
         if (password) window.saveCSCConfig?.(ip, password, dir || '');
-        notify('执行机配置已保存', 'success');
+        fb.notify('执行机配置已保存', 'success');
         // 保存会顺带重新绑定预置工作区，刷新卡片状态
         await reloadAgents();
       } else {
-        notify(`保存失败：${result.error || '未知错误'}`, 'error');
+        fb.notify(`保存失败：${result.error || '未知错误'}`, 'error');
       }
     } catch (error) {
-      notify(`请求失败：${errorText(error)}`, 'error');
+      fb.notify(`请求失败：${errorText(error)}`, 'error');
     } finally {
       saving.value = false;
     }
@@ -136,7 +138,7 @@ export function useCscExecutor(
     const ip = cloudIp.value.trim();
     const password = cloudPassword.value.trim();
     if (!ip) {
-      notify('请先填写执行机 IP', 'warning');
+      fb.notify('请先填写执行机 IP', 'warning');
       return;
     }
     checkState.value = { visible: true, checking: true, error: '', data: null, hasPassword: Boolean(password) };
@@ -163,21 +165,21 @@ export function useCscExecutor(
     }
   }
 
-  function install(): boolean {
+  async function install(): Promise<boolean> {
     const ip = cloudIp.value.trim();
     const password = cloudPassword.value.trim();
     if (!ip) {
-      notify('请先填写执行机 IP', 'warning');
+      fb.notify('请先填写执行机 IP', 'warning');
       return false;
     }
     if (!password) {
-      notify('请先填写 root 密码（本机已保存密码时可留空）', 'warning');
+      fb.notify('请先填写 root 密码（本机已保存密码时可留空）', 'warning');
       return false;
     }
     const tip = `将在 ${ip} 上安装 cs-bridge 与 codex、切换默认 agent。\n\n`
       + '装完后会让你从该机器支持的模型里选一个作为默认模型。\n'
       + '过程中会重启 csc cloud，若需登录会在面板里给出链接。是否继续？';
-    if (!askConfirm(tip)) return false;
+    if (!(await fb.confirm(tip, { title: '安装 cs-bridge + codex', positiveText: '开始安装' }))) return false;
     stopTimer();
     setup.value = {
       visible: true,
@@ -278,7 +280,7 @@ export function useCscExecutor(
         stopTimer();
       }
       if (session.done) {
-        notify(
+        fb.notify(
           session.error ? `安装未完成：${session.error}` : '安装完成',
           session.error ? 'error' : 'success',
         );
@@ -303,7 +305,7 @@ export function useCscExecutor(
     const model = state.model.trim();
     if (!session) return;
     if (!model) {
-      notify('请选择模型', 'warning');
+      fb.notify('请选择模型', 'warning');
       return;
     }
     applyingModel.value = true;
@@ -313,7 +315,7 @@ export function useCscExecutor(
         cloud_password: setupPwd,
       });
       if (!result.ok || !result.session) {
-        notify(`设置模型失败：${result.error || 'HTTP 500'}`, 'error');
+        fb.notify(`设置模型失败：${result.error || 'HTTP 500'}`, 'error');
         return;
       }
       const next = result.session;
@@ -324,9 +326,9 @@ export function useCscExecutor(
         model: next.current_model || model,
       };
       const step = (next.steps || []).find((x) => x.id === 'model_switch');
-      notify(step && step.state === 'ok' ? (step.detail || '模型已设置') : '模型已设置', 'success');
+      fb.notify(step && step.state === 'ok' ? (step.detail || '模型已设置') : '模型已设置', 'success');
     } catch (error) {
-      notify(`设置模型失败：${errorText(error)}`, 'error');
+      fb.notify(`设置模型失败：${errorText(error)}`, 'error');
     } finally {
       applyingModel.value = false;
     }
@@ -338,11 +340,11 @@ export function useCscExecutor(
     const password = cloudPassword.value.trim();
     const path = pluginDir.value.trim();
     if (!ip || !password) {
-      notify('请先在「CSC 执行机基础配置」里填写 IP 和后台密码', 'warning');
+      fb.notify('请先在「CSC 执行机基础配置」里填写 IP 和后台密码', 'warning');
       return;
     }
     if (!path) {
-      notify('请先填写 reliability_helper 存放路径', 'warning');
+      fb.notify('请先填写 reliability_helper 存放路径', 'warning');
       return;
     }
     connection.value = { text: '测试中...', tone: 'var(--y)' };

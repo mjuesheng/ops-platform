@@ -68,7 +68,8 @@ import {
   type KnowledgeCellView,
   type KnowledgeInjectStatus,
 } from './settingsModel';
-import { alertUser, askConfirm, errorText, notify } from './settingsFeedback';
+import { errorText } from './settingsFeedback';
+import { useSettingsFeedback } from './useSettingsFeedback';
 
 export interface DebugCandidateView {
   slug: string;
@@ -182,6 +183,7 @@ const EMPTY_SKILL_STATUS: SkillStatusView = {
 };
 
 export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
+  const fb = useSettingsFeedback();
   const agents = shallowRef<WorkspaceAgent[]>([]);
   const loadFailed = ref(false);
   const credentials = shallowRef<CredentialRow[] | null>(null);
@@ -527,7 +529,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     try {
       await saveScopeTags(id, next);
     } catch (error) {
-      notify(`场景选择未保存：${errorText(error)}`, 'warning');
+      fb.notify(`场景选择未保存：${errorText(error)}`, 'warning');
     }
     const dbg = debugOf(id);
     if (dbg.open && dbg.branch) await checkDebugBranchQuietly(id);
@@ -552,15 +554,16 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
   }
 
   async function editSkillTags(id: number, slug: string, currentTags: string[]): Promise<void> {
-    const raw = window.prompt(`给 ${slug} 设置使用场景（逗号分隔；留空=清除）`, currentTags.join(','));
+    const raw = await fb.prompt(`给 ${slug} 设置使用场景（逗号分隔；留空=清除）`, currentTags.join(','), { title: '设置使用场景' });
     if (raw === null) return;
     const tags = splitTagsText(raw);
     if (tags.length) {
       const known = await knownProductCodes();
       const unknown = unknownProductTags(tags, known);
       if (unknown.length) {
-        const ok = askConfirm(
+        const ok = await fb.confirm(
           `这些不是平台产品：${unknown.join('、')}\n平台产品只有：${known.join('、')}\n\n继续保存吗？（如果不是产品名而是自定义场景标签，可以照常保存）`,
+          { title: '使用场景未识别', positiveText: '继续保存' },
         );
         if (!ok) return;
       }
@@ -570,15 +573,16 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       if (d.success === false) throw new Error(d.message || d.error || '保存失败');
       await load();
     } catch (error) {
-      alertUser(`保存标签失败：${errorText(error)}`);
+      await fb.alert(`保存标签失败：${errorText(error)}`, { kind: 'error' });
     }
   }
 
   async function toggleItemType(id: number, slug: string, currentType: string | undefined): Promise<void> {
     const nextType = currentType === 'plugin' ? 'skill' : 'plugin';
     const label = nextType === 'plugin' ? '插件' : '技能';
-    const ok = askConfirm(
+    const ok = await fb.confirm(
       `把 ${slug} 标记为${label}？\n\n技能装到 skills/ 下，插件由 skillhub 按插件方式安装；标记错了会导致安装失败。`,
+      { title: '切换条目类型', positiveText: '确定' },
     );
     if (!ok) return;
     try {
@@ -586,7 +590,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       if (d.success === false) throw new Error(d.message || d.error || '保存失败');
       await load();
     } catch (error) {
-      alertUser(`切换类型失败：${errorText(error)}`);
+      await fb.alert(`切换类型失败：${errorText(error)}`, { kind: 'error' });
     }
   }
 
@@ -785,7 +789,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     if (autoDialog.enableLocked) return;
     const interval = Number(autoDialog.interval);
     if (!Number.isInteger(interval) || interval <= 0) {
-      notify('间隔必须是整数小时', 'error');
+      fb.notify('间隔必须是整数小时', 'error');
       return;
     }
     autoDialog.saving = true;
@@ -793,18 +797,18 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       const d = await saveAutoUpdate(autoDialog.agentId, { enabled: autoDialog.enabled, interval_hours: interval });
       if (d.success === false) throw new Error(d.message || d.error || '保存失败');
       autoDialog.open = false;
-      notify(autoDialog.enabled ? `已开启自动更新（每 ${interval} 小时）` : '已关闭自动更新', 'success');
-      if (d.warning) notify(d.warning, 'warning');
+      fb.notify(autoDialog.enabled ? `已开启自动更新（每 ${interval} 小时）` : '已关闭自动更新', 'success');
+      if (d.warning) fb.notify(d.warning, 'warning');
       await load();
     } catch (error) {
-      notify(errorText(error, '保存失败'), 'error');
+      fb.notify(errorText(error, '保存失败'), 'error');
     } finally {
       autoDialog.saving = false;
     }
   }
 
   function debugNeedsAutoOff(id: number): void {
-    notify('自动更新已开启，不能拉取调试分支；关掉自动更新后再拉取', 'warning');
+    fb.notify('自动更新已开启，不能拉取调试分支；关掉自动更新后再拉取', 'warning');
     void openAutoUpdate(id);
   }
 
@@ -822,8 +826,9 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       dbg.stepTone = 'var(--y)';
       return;
     }
-    const ok = askConfirm(
+    const ok = await fb.confirm(
       `把 ${slugs.length} 个能力切换成分支 ${branch}？\n\n${slugs.map((s) => `  · ${s}`).join('\n')}\n\n验证完记得点「恢复正式版」，否则会一直跑分支代码。`,
+      { title: '拉取调试分支', positiveText: '开始拉取' },
     );
     if (!ok) return;
     dbg.busy = true;
@@ -859,8 +864,9 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     const dbg = debugOf(id);
     const slugs = dbg.candidates.filter((c) => c.checked).map((c) => c.slug);
     const scope = slugs.length ? `勾选的 ${slugs.length} 个能力` : '本工作区能力组里处于调试中的能力';
-    const ok = askConfirm(
+    const ok = await fb.confirm(
       `恢复${scope}的正式版？\n\n会删掉调试目录（连同 .debug-branch.json），再从 skillhub 重新安装。${slugs.length ? '' : '\n\n（只处理处于调试状态的能力，其他不会被动）'}`,
+      { title: '恢复正式版', positiveText: '恢复正式版', danger: true },
     );
     if (!ok) return;
     dbg.busy = true;
@@ -931,21 +937,21 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     try {
       const d = await addWorkspaceSkill(id, { slug, type: itemType });
       if (!d.success) {
-        notify(d.error || '添加失败', 'error');
-        if (d.errors?.length) notify(d.errors.join('；'), 'error');
+        fb.notify(d.error || '添加失败', 'error');
+        if (d.errors?.length) fb.notify(d.errors.join('；'), 'error');
         return;
       }
       const kind = d.item_type === 'plugin' ? '插件' : '技能';
       if (d.verified === false) {
-        notify(`已添加 ${kind} ${slug}（未校验：${d.reason || '无法连接 hub'}）`, 'warning');
+        fb.notify(`已添加 ${kind} ${slug}（未校验：${d.reason || '无法连接 hub'}）`, 'warning');
       } else {
-        notify(`已添加${kind} ${slug}${d.version ? ` (v${d.version})` : ''}`, 'success');
+        fb.notify(`已添加${kind} ${slug}${d.version ? ` (v${d.version})` : ''}`, 'success');
       }
       skillInput[id] = '';
       skillHint[id] = { text: '', tone: 'var(--t3)', itemType: '' };
       await load();
     } catch (error) {
-      notify(`添加失败: ${errorText(error)}`, 'error');
+      fb.notify(`添加失败: ${errorText(error)}`, 'error');
     }
   }
 
@@ -953,12 +959,12 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     try {
       const d = await removeWorkspaceSkill(id, slug);
       if (!d.success) {
-        notify(d.error || '移除失败', 'error');
+        fb.notify(d.error || '移除失败', 'error');
         return;
       }
       await load();
     } catch (error) {
-      notify(`移除失败: ${errorText(error)}`, 'error');
+      fb.notify(`移除失败: ${errorText(error)}`, 'error');
     }
   }
 
@@ -983,11 +989,12 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
           return `  · ${nm}${where}${bad}`;
         })
         .join('\n');
-      ok = askConfirm(
+      ok = await fb.confirm(
         `【警告】这个工作区正被 ${users.length} 人使用：\n\n${who}\n\n删除后：\n  1. 上述所有人的运行时绑定会一并删除，他们将无法再用这个工作区跑任务；\n  2. 他们需要重新初始化才能恢复；\n  3. 机器上的工作空间目录与文件不会被删除。\n\n确定要删除吗？`,
+        { title: '删除工作区', positiveText: '删除', danger: true },
       );
     } else {
-      ok = askConfirm('这个工作区目前没有使用者。删除后平台不再管理它（不会删除机器上的工作空间与文件）。继续？');
+      ok = await fb.confirm('这个工作区目前没有使用者。删除后平台不再管理它（不会删除机器上的工作空间与文件）。继续？', { title: '删除工作区', positiveText: '删除', danger: true });
     }
     if (!ok) return;
     try {
@@ -995,7 +1002,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       if (d.success === false) throw new Error(d.error || '失败');
       await load();
     } catch (error) {
-      alertUser(`删除失败：${errorText(error)}`);
+      await fb.alert(`删除失败：${errorText(error)}`, { kind: 'error' });
     }
   }
 
@@ -1004,17 +1011,17 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     const workPath = newForm.workPath.trim();
     const skills = newForm.skills.split(',').map((s) => s.trim()).filter(Boolean);
     if (!name) {
-      notify('请填写工作区名', 'error');
+      fb.notify('请填写工作区名', 'error');
       return;
     }
     if (!workPath) {
-      notify('请填写工作路径', 'error');
+      fb.notify('请填写工作路径', 'error');
       return;
     }
     const rows = normalizeEnvRows(newEnvRows.value);
     const bad = invalidEnvVar(rows);
     if (bad) {
-      notify(`环境变量名不合法: "${bad.env_var}"（只能是字母数字下划线，不能以数字开头）`, 'error');
+      fb.notify(`环境变量名不合法: "${bad.env_var}"（只能是字母数字下划线，不能以数字开头）`, 'error');
       return;
     }
     creating.value = true;
@@ -1028,10 +1035,10 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       newForm.workPath = '';
       newForm.skills = '';
       newEnvRows.value = [];
-      notify(`已创建工作区：${name}`, 'success');
+      fb.notify(`已创建工作区：${name}`, 'success');
       await load();
     } catch (error) {
-      notify(`创建失败：${errorText(error)}`, 'error');
+      fb.notify(`创建失败：${errorText(error)}`, 'error');
     } finally {
       creating.value = false;
       createStatus.value = '';
@@ -1043,11 +1050,11 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     const cloudIp = creds.cloudIp.trim();
     const cloudPassword = creds.cloudPassword.trim();
     if (!cloudIp) {
-      alertUser('请先在「CSC 执行机基础配置」里填写云端 VSCode 环境 IP');
+      await fb.alert('请先在「CSC 执行机基础配置」里填写云端 VSCode 环境 IP', { kind: 'warning' });
       return;
     }
     if (!cloudPassword) {
-      alertUser('请填写云端后台密码');
+      await fb.alert('请填写云端后台密码', { kind: 'warning' });
       return;
     }
     const key = `init-${id}`;
@@ -1061,29 +1068,30 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
         throw err;
       }
       if (d.capability_error) {
-        alertUser(
+        await fb.alert(
           `工作区已绑定，但能力部署失败，工作区暂时还不能正常使用：\n\n${d.capability_error}\n\n排除原因后点「↻ 更新能力到执行机」重试，不需要重新初始化。`,
+          { kind: 'warning' },
         );
       }
       const k = d.knowledge_inject || {};
       const cap = d.capabilities || null;
       const capNote = cap && cap.ok ? `，能力已部署${(cap.installed || []).length ? `（新装 ${(cap.installed || []).length} 个）` : ''}` : '';
       if (k.code === 'NO_REQUIREMENT' || k.code === 'NO_MAPPING') {
-        notify(`工作区已初始化${capNote}（模板没要求环境变量，无需注入）`, 'success');
+        fb.notify(`工作区已初始化${capNote}（模板没要求环境变量，无需注入）`, 'success');
       } else if (k.code === 'NO_BINDING') {
-        notify(`工作区已初始化${capNote}；模板要求的变量还没选凭据，选好后点「重新注入」`, 'warning');
+        fb.notify(`工作区已初始化${capNote}；模板要求的变量还没选凭据，选好后点「重新注入」`, 'warning');
       } else if (k.injected) {
-        notify(`工作区已初始化${capNote}，环境变量已注入${k.restarted ? '（codex 已重启）' : ''}`, 'success');
+        fb.notify(`工作区已初始化${capNote}，环境变量已注入${k.restarted ? '（codex 已重启）' : ''}`, 'success');
       } else {
-        notify(`工作区已初始化${capNote}，但环境变量未注入：${k.message || k.code || '未知原因'}`, 'error');
+        fb.notify(`工作区已初始化${capNote}，但环境变量未注入：${k.message || k.code || '未知原因'}`, 'error');
       }
       await load();
     } catch (error) {
       const err = error as Error & { code?: string };
       if (err && err.code === 'DEVICE_OFFLINE') {
-        alertUser(`${err.message}\n\n绑定信息已保存，不需要重新填 IP 和密码；执行机恢复连接后再点一次「初始化」即可。`);
+        await fb.alert(`${err.message}\n\n绑定信息已保存，不需要重新填 IP 和密码；执行机恢复连接后再点一次「初始化」即可。`, { kind: 'error' });
       } else {
-        alertUser(`初始化失败：${errorText(error)}`);
+        await fb.alert(`初始化失败：${errorText(error)}`, { kind: 'error' });
       }
       await load();
     } finally {
@@ -1104,15 +1112,15 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       } else {
         baselineOverride[id] = { agent: d.agent || '', requiredAgent: d.required_agent || 'codex', saved: false };
       }
-      if (isCodex) notify(`默认 agent 是 ${d.agent}，正常`, 'success');
+      if (isCodex) fb.notify(`默认 agent 是 ${d.agent}，正常`, 'success');
       else {
-        notify(
+        fb.notify(
           `默认 agent 是 ${d.agent || '未知'}，不是 ${d.required_agent}——所有会话会跑在 ${d.agent || '该 agent'} 上，能力和注入的变量都不生效。点「初始化/刷新」会纠正并写入记录。`,
           'error',
         );
       }
     } catch (error) {
-      alertUser(`检查失败：${errorText(error)}`);
+      await fb.alert(`检查失败：${errorText(error)}`, { kind: 'error' });
     } finally {
       setBusy(key, false);
     }
@@ -1126,18 +1134,19 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       const d = await refreshWorkspaceTools(id);
       if (d.success === false) throw new Error(d.message || d.error || '刷新失败');
       const t = d.tools || {};
-      notify(`已刷新：codex ${t.codex?.version || '未知'}，cs-cloud ${t.cs_cloud?.version || '未知'}`, 'success');
+      fb.notify(`已刷新：codex ${t.codex?.version || '未知'}，cs-cloud ${t.cs_cloud?.version || '未知'}`, 'success');
       await load();
     } catch (error) {
-      notify(`刷新执行机信息失败：${errorText(error)}`, 'error');
+      fb.notify(`刷新执行机信息失败：${errorText(error)}`, 'error');
     } finally {
       setBusy(key, false);
     }
   }
 
   async function restartAgent(id: number): Promise<void> {
-    const ok = askConfirm(
+    const ok = await fb.confirm(
       '重启 codex 会中断这台执行机上正在跑的会话（通常几秒）。\ndaemon 不受影响，其它机器也不受影响。\n\n继续？',
+      { title: '重启 codex', positiveText: '重启', danger: true },
     );
     if (!ok) return;
     const key = `restart-${id}`;
@@ -1146,18 +1155,19 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     try {
       const d = await restartAgentOnHost(id);
       if (d.ok === false) throw new Error(d.message || d.error || d.code || '重启失败');
-      notify(d.message || 'codex 已重启', 'success');
+      fb.notify(d.message || 'codex 已重启', 'success');
       await load();
     } catch (error) {
-      alertUser(`重启失败：${errorText(error)}`);
+      await fb.alert(`重启失败：${errorText(error)}`, { kind: 'error' });
     } finally {
       setBusy(key, false);
     }
   }
 
   async function repairAgent(id: number): Promise<void> {
-    const ok = askConfirm(
+    const ok = await fb.confirm(
       '修复会依次执行：\n  1. 升级 cs-cloud\n  2. 把默认 agent 纠正为 codex\n  3. 重启 codex\n  4. 重启 daemon\n\n第 4 步会让这台执行机上**所有**正在跑的会话中断。\n这是异常修复手段，执行机正常时不需要点。\n\n继续？',
+      { title: '修复执行机', positiveText: '开始修复', danger: true },
     );
     if (!ok) return;
     const key = `repair-${id}`;
@@ -1170,13 +1180,13 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
         .join('\n');
       if (d.ok === false) {
         const head = d.failedStep ? `修复在「${repairStepLabel(d.failedStep)}」停下` : '修复失败';
-        alertUser(`${head}\n\n${lines || d.message || d.code || ''}`);
+        await fb.alert(`${head}\n\n${lines || d.message || d.code || ''}`, { kind: 'error' });
         return;
       }
-      alertUser(`修复完成\n\n${lines}`);
+      await fb.alert(`修复完成\n\n${lines}`, { kind: 'info' });
       await load();
     } catch (error) {
-      alertUser(`修复失败：${errorText(error)}`);
+      await fb.alert(`修复失败：${errorText(error)}`, { kind: 'error' });
     } finally {
       setBusy(key, false);
     }
@@ -1266,7 +1276,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     const rows = normalizeEnvRows(editRows[id] || []);
     const bad = invalidEnvVar(rows);
     if (bad) {
-      notify(`环境变量名不合法: "${bad.env_var}"（只能是字母数字下划线，不能以数字开头）`, 'error');
+      fb.notify(`环境变量名不合法: "${bad.env_var}"（只能是字母数字下划线，不能以数字开头）`, 'error');
       return;
     }
     const key = `save-req-${id}`;
@@ -1275,10 +1285,10 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     try {
       const d = await updateWorkspaceAgent(id, { required_env_vars: rows });
       if (d.success === false) throw new Error(d.error || '保存失败');
-      notify('变量需求已保存。使用者需各自为这些变量选凭据', 'success');
+      fb.notify('变量需求已保存。使用者需各自为这些变量选凭据', 'success');
       await load();
     } catch (error) {
-      notify(`保存失败: ${errorText(error)}`, 'error');
+      fb.notify(`保存失败: ${errorText(error)}`, 'error');
     } finally {
       setBusy(key, false);
     }
@@ -1296,7 +1306,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     }
     const built = buildEnvBindings(required, selected);
     if (!built.bindings.length) {
-      notify('还没有为任何变量选择凭据', 'error');
+      fb.notify('还没有为任何变量选择凭据', 'error');
       return;
     }
     const key = `save-bind-${id}`;
@@ -1306,18 +1316,18 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       const d = await saveEnvBindings(id, { bindings: built.bindings });
       if (d.success === false) throw new Error(d.message || d.detail?.message || d.error || '保存失败');
       const skipped = built.total && built.incomplete.length ? `（${built.incomplete.length}/${built.total} 个变量留空，可随时补）` : '';
-      notify(`已保存 ${built.bindings.length} 项凭据选择${skipped}，点「重新注入」后生效`, 'success');
+      fb.notify(`已保存 ${built.bindings.length} 项凭据选择${skipped}，点「重新注入」后生效`, 'success');
       await load();
       await loadKnowledge(id);
     } catch (error) {
-      notify(`保存失败: ${errorText(error)}`, 'error');
+      fb.notify(`保存失败: ${errorText(error)}`, 'error');
     } finally {
       setBusy(key, false);
     }
   }
 
   async function injectKnowledge(id: number): Promise<void> {
-    const ok = askConfirm('重新注入会重启执行机上的 codex，正在进行的会话会被中断。继续？');
+    const ok = await fb.confirm('重新注入会重启执行机上的 codex，正在进行的会话会被中断。继续？', { title: '重新注入环境变量', positiveText: '继续', danger: true });
     if (!ok) return;
     const key = `inject-${id}`;
     if (isBusy(key)) return;
@@ -1325,11 +1335,11 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     try {
       const d = await injectKnowledgeToken(id);
       const k = d.knowledge_inject || {};
-      if (k.injected) notify(k.restarted ? '已注入并重启 codex，新会话即可用' : k.restart_message || '已注入', 'success');
-      else notify(k.message || '注入失败', 'error');
+      if (k.injected) fb.notify(k.restarted ? '已注入并重启 codex，新会话即可用' : k.restart_message || '已注入', 'success');
+      else fb.notify(k.message || '注入失败', 'error');
       await loadKnowledge(id);
     } catch (error) {
-      notify(`注入失败: ${errorText(error)}`, 'error');
+      fb.notify(`注入失败: ${errorText(error)}`, 'error');
     } finally {
       setBusy(key, false);
     }

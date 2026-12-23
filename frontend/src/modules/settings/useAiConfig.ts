@@ -10,7 +10,8 @@
 import { computed, ref, shallowRef } from 'vue';
 import { getSettingsAiConfig, saveSettingsAiConfig, testAiChat } from '../../api/settings';
 import type { AiQuickActionItem, SettingsAiConfig } from '../../api/settings';
-import { errorText, notify, askConfirm } from './settingsFeedback';
+import { errorText } from './settingsFeedback';
+import { useSettingsFeedback } from './useSettingsFeedback';
 
 export interface QuickActionRow {
   key: string;
@@ -49,6 +50,7 @@ function mergeQuickActions(global: AiQuickActionItem[], local: AiQuickActionItem
 }
 
 export function useAiConfig() {
+  const fb = useSettingsFeedback();
   const aiConfigData = shallowRef<SettingsAiConfig | null>(null);
   const subTab = ref<AiSubTab>('csc');
   const loading = ref(false);
@@ -122,7 +124,7 @@ export function useAiConfig() {
     const token = formHookToken || saved.hookToken || '';
     if (!url || !token) {
       connectionStatus.value = { text: '⚠️ 请先配置服务地址和 Token', tone: 'var(--y)' };
-      notify('请先填写并保存配置', 'warning');
+      fb.notify('请先填写并保存配置', 'warning');
       return;
     }
     connectionStatus.value = { text: '测试中...', tone: 'var(--y)' };
@@ -135,7 +137,7 @@ export function useAiConfig() {
       });
       if (result.error) throw new Error(result.error);
       connectionStatus.value = { text: '', tone: 'var(--t2)' };
-      notify('OpenClaw 服务连接成功', 'success');
+      fb.notify('OpenClaw 服务连接成功', 'success');
     } catch (error) {
       connectionStatus.value = { text: `❌ 连接失败: ${errorText(error)}`, tone: 'var(--r)' };
     }
@@ -146,17 +148,17 @@ export function useAiConfig() {
     const url = baseUrl.value.trim();
     const token = hookToken.value.trim();
     if (!url) {
-      notify('请输入 OpenClaw 服务地址', 'error');
+      fb.notify('请输入 OpenClaw 服务地址', 'error');
       return;
     }
     if (!token) {
-      notify('请输入认证 Token', 'error');
+      fb.notify('请输入认证 Token', 'error');
       return;
     }
     try {
       new URL(url);
     } catch {
-      notify('服务地址格式不正确', 'error');
+      fb.notify('服务地址格式不正确', 'error');
       return;
     }
 
@@ -207,12 +209,12 @@ export function useAiConfig() {
           prev.settings = settings;
           aiConfigData.value = piClone(prev);
         }
-        notify('AI配置已保存', 'success');
+        fb.notify('AI配置已保存', 'success');
       } else {
-        notify(`保存失败: ${result.error || '未知错误'}`, 'error');
+        fb.notify(`保存失败: ${result.error || '未知错误'}`, 'error');
       }
     } catch (error) {
-      notify(`请求失败: ${errorText(error)}`, 'error');
+      fb.notify(`请求失败: ${errorText(error)}`, 'error');
     } finally {
       saving.value = false;
       applyForm();
@@ -229,18 +231,24 @@ export function useAiConfig() {
     });
   }
 
-  function onGlobalChange(row: QuickActionRow, next: boolean): void {
-    if (next && !askConfirm('确认设为全局快捷操作？\n全局操作将保存到配置文件，所有用户均可使用。')) {
+  async function onGlobalChange(row: QuickActionRow, next: boolean): Promise<void> {
+    if (
+      next
+      && !(await fb.confirm('确认设为全局快捷操作？\n全局操作将保存到配置文件，所有用户均可使用。', {
+        title: '设为全局快捷操作',
+        positiveText: '设为全局',
+      }))
+    ) {
       return;
     }
     row.isGlobal = next;
   }
 
-  function removeQuickAction(row: QuickActionRow): void {
+  async function removeQuickAction(row: QuickActionRow): Promise<void> {
     const msg = row.isGlobal
       ? '此快捷操作为全局配置，删除后所有用户将无法使用。确认删除？\n（需点击"保存配置"才会生效）'
       : '确认删除此快捷操作？\n（需点击"保存配置"才会生效）';
-    if (!askConfirm(msg)) return;
+    if (!(await fb.confirm(msg, { title: '删除快捷操作', positiveText: '删除', danger: true }))) return;
     const index = quickActions.value.findIndex((r) => r.key === row.key);
     if (index >= 0) quickActions.value.splice(index, 1);
   }

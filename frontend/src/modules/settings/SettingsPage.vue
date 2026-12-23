@@ -170,3 +170,43 @@ defineExpose({ activate, switchTab });
   display: block;
 }
 </style>
+
+<style>
+/* naive-ui 暗色主题默认把输入控件边框设为透明（1px solid #0000），
+   与 --surface-solid 同底色时输入框不可见；设置页与弹窗内统一恢复可见边框。 */
+#page-settings :is(.n-input, .n-input-number, .n-base-selection),
+.settings-dialog :is(.n-input, .n-input-number, .n-base-selection),
+.settings-confirm-body :is(.n-input, .n-input-number, .n-base-selection) {
+  --n-border: 1px solid var(--input-border) !important;
+  --n-border-hover: 1px solid var(--input-border-hover) !important;
+  --n-border-focus: 1px solid var(--primary) !important;
+  --n-border-active: 1px solid var(--primary) !important;
+  --n-border-disabled: 1px solid var(--input-border) !important;
+}
+
+:root:not([data-theme='light']) #page-settings :is(.n-input, .n-input-number, .n-base-selection),
+:root:not([data-theme='light']) .settings-dialog :is(.n-input, .n-input-number, .n-base-selection),
+:root:not([data-theme='light']) .settings-confirm-body :is(.n-input, .n-input-number, .n-base-selection) {
+  --n-color: var(--surface-2) !important;
+  --n-color-hover: var(--surface-2) !important;
+  --n-color-focus: var(--surface-2) !important;
+}
+
+/* 确认/输入弹窗由 useDialog 渲染到 body，需全局样式 */
+.settings-confirm-body {
+  font-size: var(--fs-13, 13px);
+  line-height: 1.6;
+  color: var(--t2);
+  white-space: pre-wrap;
+}
+
+.settings-confirm-body .settings-confirm-lead {
+  line-height: 1.6;
+  color: var(--t1);
+  white-space: pre-wrap;
+}
+
+.settings-confirm-body .n-input {
+  margin-top: 6px;
+}
+</style>

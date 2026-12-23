@@ -11,7 +11,7 @@ import { NButton, NInput } from 'naive-ui';
 import type { useAiConfig } from './useAiConfig';
 import { setupWaitingLogin, useCscExecutor } from './useCscExecutor';
 import { useWorkspaceAgents } from './useWorkspaceAgents';
-import { cscCheckTag, cscSetupStatusText, cscStepIcon, cscStepTone } from './settingsModel';
+import { cscCheckMark, cscCheckTag, cscSetupStatusText, cscStepIcon, cscStepTone } from './settingsModel';
 import WorkspaceAgentsSection from './WorkspaceAgentsSection.vue';
 
 type AiConfigState = ReturnType<typeof useAiConfig>;
@@ -62,8 +62,7 @@ const checkCells = computed(() => {
   return CHECK_KEYS.map((key) => {
     const c = data.checks?.[key] || {};
     const warn = key === 'codex' && !!c.ok && c.consistent === false;
-    const color = c.ok ? (warn ? 'var(--y)' : 'var(--g)') : 'var(--r)';
-    const mark = c.ok ? (warn ? '⚠' : '✓') : '✗';
+    const { mark, color } = cscCheckMark(key, c);
     let sub = '';
     if (c.ok) {
       if (key === 'ssh' && c.elapsed_ms != null) sub = `${c.elapsed_ms} ms`;
@@ -396,7 +395,13 @@ onBeforeUnmount(() => {
               class="csc-check-cell"
               :style="{ borderLeftColor: cell.color }"
             >
-              <div class="csc-check-title">{{ cell.icon }} {{ cell.label }} {{ cell.mark }}</div>
+              <div class="csc-check-title">
+                <span>{{ cell.icon }} {{ cell.label }}</span>
+                <span
+                  class="csc-check-mark"
+                  :style="{ color: cell.color }"
+                >{{ cell.mark }}</span>
+              </div>
               <div class="csc-check-sub">{{ cell.sub }}</div>
               <div
                 v-if="cell.sub2"
@@ -783,6 +788,10 @@ onBeforeUnmount(() => {
   font-size: var(--fs-12, 12px);
   font-weight: var(--fw-semibold, 600);
   margin-bottom: 4px;
+}
+
+.csc-check-mark {
+  margin-left: 4px;
 }
 
 .csc-check-sub {

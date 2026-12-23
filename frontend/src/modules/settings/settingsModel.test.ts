@@ -293,7 +293,7 @@ describe('定时任务与同步规则', () => {
   });
 
   it('工作区/同步规则默认值与路径文案', () => {
-    expect(TASK_KEYS).toEqual(['collect', 'inspect', 'pipeline_sync', 'resource_leak', 'env_probe']);
+    expect(TASK_KEYS).toEqual(['collect', 'inspect', 'pipeline_sync', 'resource_leak', 'env_probe', 'issue_sync']);
     expect(emptySyncRule()).toEqual({ product: 'HCI', version: '', paths: [] });
     expect(rulePathsText({ product: 'HCI', version: '6.12.0', paths: [] })).toBe('(无目录)');
     expect(rulePathsText({ product: 'HCI', version: '6.12.0', paths: ['官方/20-性能', '官方/21-稳定性'] }))

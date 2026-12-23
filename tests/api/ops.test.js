@@ -74,6 +74,7 @@ jest.mock('../../config', () => ({
   loadMonitorConfig: () => ({ node_bin_path: '/usr/local/nodejs/bin/node', resource_leak: { enabled: true, cron: '0 2 * * *', days: 7 } }),
   loadResourceLeakConfig: () => ({ resource_leak: { enabled: true, cron: '0 2 * * *', days: 7 } }),
   loadProbeConfig: () => ({ env_probe: { enabled: true, cron: '0 * * * *', description: '每小时探活 ACG 环境' } }),
+  loadIssueSyncConfig: () => ({ issue_sync: { enabled: true, cron: '0 5 * * *', description: '每天同步 GitLab 问题到平台' } }),
   loadUpgradePkgConfig: () => ({ upgrade_pkg: { mount_path: '/var/dfx-ops-console/upgrade_pkg' } }),
   saveScheduleConfig: () => true,
   getScheduleConfig: () => ({ collect: { enabled: true, cron: '0 2 * * *' }, inspect: { enabled: true, cron: '0 3 * * *' }, pipeline_sync: { enabled: true, cron: '0 4 * * *' }, resource_leak: { enabled: true, cron: '0 2 * * *', days: 7 } }),
@@ -457,6 +458,7 @@ describe('ops 模块 - 巡检与采集接口', () => {
       expect(res.body).toHaveProperty('data');
       expect(res.body.data).toHaveProperty('resource_leak');
       expect(res.body.data).toHaveProperty('env_probe');
+      expect(res.body.data).toHaveProperty('issue_sync');
     });
   });
 
@@ -481,6 +483,17 @@ describe('ops 模块 - 巡检与采集接口', () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.resource_leak.days).toBe(14);
+    });
+  });
+
+  describe('POST /api/schedule/config — issue_sync', () => {
+    it('should save issue_sync config', async () => {
+      const res = await request(app)
+        .post('/api/schedule/config')
+        .send({ issue_sync: { enabled: true, cron: '0 6 * * *', description: '问题同步' } });
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.issue_sync.cron).toBe('0 6 * * *');
     });
   });
 

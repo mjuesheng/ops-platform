@@ -1650,7 +1650,9 @@ async function loadPoolData(): Promise<void> {
   poolError.value = '';
   try {
     const product = window.PlatformProduct?.current();
-    const products = product ? [product.toLowerCase()] : ['hci', 'scp'];
+    // HCI&SCP 合并后资源池仍按硬件产品区分 HCI（CLUSTER）与 SCP 两类目
+    const current = String(product || 'hci').toLowerCase();
+    const products = current === 'hci' ? ['hci', 'scp'] : [current];
     const results = await Promise.all(
       products.map(async (name, index) => {
         try {

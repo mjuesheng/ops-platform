@@ -92,14 +92,14 @@ test('sync checks role, updates only matched changed local version and reports m
 test('sync corrects product ownership and migrates history tables, reporting reclassified items',async()=>{
     inventory = [{ envKey: 'cluster-a', version: '7.0.2', sourceProduct: 'HCI' }];
     resetRows([
-        { id: 11, env_key: 'cluster-a', cluster_ip: '192.0.2.10', platform_product_code: 'scp', product_version: '7.0.2' },
+        { id: 11, env_key: 'cluster-a', cluster_ip: '192.0.2.10', platform_product_code: 'acg', product_version: '7.0.2' },
     ]);
     const res = await request(app).post('/api/hardware/clusters/sync-all')
         .set('x-platform-product', 'hci').set('x-fixture-role', 'operator').expect(200);
     assert.deepEqual(res.body, {
         success: true, total: 1, synced: 1, updated: 0,
         product_updated: 1, history_updated: 10, // 5 张历史表 × affectedRows 2
-        reclassified: [{ env_key: 'cluster-a', from: 'scp', to: 'hci', history_updated: 10 }],
+        reclassified: [{ env_key: 'cluster-a', from: 'acg', to: 'hci', history_updated: 10 }],
         missing: [], failed: 0,
     });
     // 版本未变，只改产品归属（不写 product_version）
@@ -109,14 +109,23 @@ test('sync corrects product ownership and migrates history tables, reporting rec
     assert.equal(connUpdates.length, MIGRATION_TABLES.length);
     for (const [index, table] of MIGRATION_TABLES.entries()) {
         assert.match(connUpdates[index].sql, new RegExp(`UPDATE ${table} SET platform_product_code = \\? WHERE \\w+ = \\? AND platform_product_code = \\?`));
-        assert.deepEqual(connUpdates[index].params, ['hci', '192.0.2.10', 'scp']);
+        assert.deepEqual(connUpdates[index].params, ['hci', '192.0.2.10', 'acg']);
     }
+    // HCI 与 SCP 已合并：旧的 scp 行与 HCI 属于同一产品，不再触发归属校正
+    resetRows([
+        { id: 12, env_key: 'cluster-a', cluster_ip: '192.0.2.11', platform_product_code: 'scp', product_version: '7.0.2' },
+    ]);
+    const merged = await request(app).post('/api/hardware/clusters/sync-all')
+        .set('x-platform-product', 'hci').set('x-fixture-role', 'operator').expect(200);
+    assert.deepEqual(merged.body.reclassified, []);
+    assert.equal(merged.body.product_updated, 0);
+    assert.equal(envUpdates.length, 0);
 });
 
 test('sync counts failed rows when a product/history update throws and rolls back',async()=>{
     inventory = [{ envKey: 'cluster-a', version: '7.0.2', sourceProduct: 'HCI' }];
     resetRows([
-        { id: 21, env_key: 'cluster-a', cluster_ip: '192.0.2.21', platform_product_code: 'scp', product_version: '7.0.1' },
+        { id: 21, env_key: 'cluster-a', cluster_ip: '192.0.2.21', platform_product_code: 'acg', product_version: '7.0.1' },
     ]);
     failMigrationUpdate = true;
     const res = await request(app).post('/api/hardware/clusters/sync-all')

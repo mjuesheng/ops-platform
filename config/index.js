@@ -15,6 +15,7 @@ const LOG_CONFIG_FILE = path.join(__dirname, 'log.yaml');
 const COLLECT_CONFIG_FILE = path.join(__dirname, 'collect.yaml');
 const INSPECT_CONFIG_FILE = path.join(__dirname, 'inspect.yaml');
 const GITLAB_CONFIG_FILE = path.join(__dirname, 'gitlab.yaml');
+const ISSUE_SYNC_CONFIG_FILE = path.join(__dirname, 'issue_sync.yaml');
 const CRH_CONFIG_FILE = path.join(__dirname, 'crh.yaml');
 const REPORT_CONFIG_FILE = path.join(__dirname, 'report.yaml');
 const WEEKLY_REPORT_CONFIG_FILE = path.join(__dirname, 'weekly_report.yaml');
@@ -45,6 +46,9 @@ let logConfigCache = null;
 let collectConfigCache = null;
 let inspectConfigCache = null;
 let gitlabConfigCache = null;
+let issueSyncConfigCache = null;
+// 问题管理设置（DB 值）覆盖 YAML 默认：members / repos / responsibility
+let issueSettingsOverrides = { members: undefined, repos: undefined, responsibility: undefined };
 let crhConfigCache = null;
 let reportConfigCache = null;
 let monitorConfigCache = null;
@@ -568,6 +572,41 @@ function clearInspectConfigCache() {
     inspectConfigCache = null;
 }
 
+// ==================== 问题同步定时任务 ====================
+
+/**
+ * 加载问题同步定时任务配置
+ * 与问题管理页右上角「同步」按钮同一动作：把 GitLab 仓库 issue 拉进平台。
+ */
+function loadIssueSyncConfig() {
+    if (issueSyncConfigCache) {
+        return issueSyncConfigCache;
+    }
+    issueSyncConfigCache = loadYamlConfig(ISSUE_SYNC_CONFIG_FILE, {
+        issue_sync: {
+            enabled: true,
+            cron: '0 5 * * *',
+            description: '每天同步 GitLab 问题到平台（问题管理-同步）'
+        }
+    });
+    return issueSyncConfigCache;
+}
+
+function saveIssueSyncConfig(config) {
+    try {
+        saveYamlConfig(ISSUE_SYNC_CONFIG_FILE, config);
+        issueSyncConfigCache = config;
+        return true;
+    } catch (error) {
+        console.error('[Config] 保存问题同步配置失败:', error.message);
+        return false;
+    }
+}
+
+function clearIssueSyncConfigCache() {
+    issueSyncConfigCache = null;
+}
+
 // ==================== 监控配置 ====================
 
 /**
@@ -709,11 +748,14 @@ function getScheduleConfig() {
     const pipelineConfig = loadPipelineConfig();
     const resourceLeakConfig = loadResourceLeakConfig();
 
+    const issueSyncConfig = loadIssueSyncConfig();
+
     return {
         ...(collectConfig.schedule || {}),
         ...(inspectConfig || {}),
         ...(pipelineConfig || {}),
         ...(resourceLeakConfig || {}),
+        ...(issueSyncConfig || {}),
         ...(loadProbeConfig() || {})
     };
 }
@@ -789,6 +831,17 @@ function saveScheduleConfig(scheduleConfig) {
             probeConfigCache = probeConfig;
         }
 
+        // 保存问题同步定时配置到 issue_sync.yaml
+        if (scheduleConfig.issue_sync) {
+            saveIssueSyncConfig({
+                issue_sync: {
+                    enabled: scheduleConfig.issue_sync?.enabled ?? true,
+                    cron: scheduleConfig.issue_sync?.cron || '0 5 * * *',
+                    description: scheduleConfig.issue_sync?.description || ''
+                }
+            });
+        }
+
         return true;
     } catch (error) {
         console.error('[Config] 保存定时任务配置失败:', error.message);
@@ -812,8 +865,34 @@ function loadGitlabConfig() {
     if (gitlabConfigCache) {
         return gitlabConfigCache;
     }
-    gitlabConfigCache = loadYamlConfig(GITLAB_CONFIG_FILE, getDefaultGitlabConfig());
+    const base = loadYamlConfig(GITLAB_CONFIG_FILE, getDefaultGitlabConfig());
+    gitlabConfigCache = applyIssueReposOverride(base);
     return gitlabConfigCache;
+}
+
+/**
+ * 用 DB 覆盖值替换 YAML 的 issue_repos，同时保留 YAML 里同仓库的
+ * token/未知字段（按 original_project 或 project 对齐）。
+ */
+function applyIssueReposOverride(cfg) {
+    const override = issueSettingsOverrides.repos;
+    if (!Array.isArray(override)) return cfg;
+    const keyOf = r => String((r && (r.original_project || r.project)) || '')
+        .trim().replace(/\/+$/, '').toLowerCase();
+    const yamlByKey = new Map();
+    for (const r of (Array.isArray(cfg.issue_repos) ? cfg.issue_repos : [])) {
+        const key = keyOf(r);
+        if (key) yamlByKey.set(key, r);
+    }
+    const merged = override.map(r => {
+        const base = { ...(yamlByKey.get(keyOf(r)) || {}) };
+        // 标签已经挪到责任田，YAML 里遗留的 tags/default_assignee 不再向外暴露
+        delete base.tags;
+        delete base.default_assignee;
+        return { ...base, ...r };
+    // original_project 只用于上面的 token 对齐，不向外暴露
+    }).map(({ original_project, ...rest }) => rest);
+    return { ...cfg, issue_repos: merged };
 }
 
 /**
@@ -825,8 +904,20 @@ function loadTeamConfig() {
     if (teamConfigCache) {
         return teamConfigCache;
     }
-    teamConfigCache = loadYamlConfig(TEAM_CONFIG_FILE, { team: [], content_template: '' });
+    const base = loadYamlConfig(TEAM_CONFIG_FILE, { team: [], content_template: '' });
+    teamConfigCache = applyTeamOverrides(base);
     return teamConfigCache;
+}
+
+/**
+ * 只覆盖页面可编辑的两段（人员、责任田）；settings_admins/content_template
+ * 仍以 YAML 为准。
+ */
+function applyTeamOverrides(cfg) {
+    const out = { ...cfg };
+    if (Array.isArray(issueSettingsOverrides.members)) out.team = issueSettingsOverrides.members;
+    if (Array.isArray(issueSettingsOverrides.responsibility)) out.responsibility = issueSettingsOverrides.responsibility;
+    return out;
 }
 
 function clearTeamConfigCache() {
@@ -863,6 +954,28 @@ function clearTeamMembersConfigCache() {
 
 function clearGitlabConfigCache() {
     gitlabConfigCache = null;
+}
+
+/**
+ * 注入问题设置（DB 值）并清掉派生缓存。
+ * env 模块 init 时调用一次；页面保存成功后由 issues 模块再调用。
+ */
+function applyIssueSettingsOverrides(input) {
+    if (!input || typeof input !== 'object') return;
+    if (Array.isArray(input.members)) issueSettingsOverrides.members = input.members;
+    if (Array.isArray(input.repos)) issueSettingsOverrides.repos = input.repos;
+    if (Array.isArray(input.responsibility)) issueSettingsOverrides.responsibility = input.responsibility;
+    clearGitlabConfigCache();
+    clearTeamConfigCache();
+    clearTeamMembersConfigCache();
+}
+
+/** 测试用：清掉覆盖值，回到 YAML 默认。 */
+function clearIssueSettingsOverrides() {
+    issueSettingsOverrides = { members: undefined, repos: undefined, responsibility: undefined };
+    clearGitlabConfigCache();
+    clearTeamConfigCache();
+    clearTeamMembersConfigCache();
 }
 
 /**
@@ -2105,6 +2218,10 @@ module.exports = {
     // 定时任务配置（统一保存到各自配置文件）
     saveScheduleConfig,
     getScheduleConfig,
+    // 问题同步定时任务
+    loadIssueSyncConfig,
+    saveIssueSyncConfig,
+    clearIssueSyncConfigCache,
     // TestClaw 默认配置
     loadTestclawConfig,
     clearTestclawConfigCache,
@@ -2123,6 +2240,8 @@ module.exports = {
     saveTeamMembers,
     saveTeamResponsibility,
     saveGitlabIssueRepos,
+    applyIssueSettingsOverrides,
+    clearIssueSettingsOverrides,
     // 段落级 YAML 写回（导出供测试用临时文件验证）
     replaceTopLevelSection,
     buildTeamSection,

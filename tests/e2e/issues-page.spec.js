@@ -1,0 +1,152 @@
+'use strict';
+const { test, expect } = require('@playwright/test');
+const express = require('express');
+const path = require('node:path');
+const products = require('../../Service/api_server/modules/platform-products');
+
+const ui = path.resolve(__dirname, '../../Web_UI');
+let server;
+let base;
+let teamIssueRequests = 0;
+const issues = [
+  {
+    id: 1, iid: 101, title: '集群升级后节点状态异常', state: 'opened',
+    author: 'zhangsan', author_name: '张三',
+    created_at: '2026-12-22T03:00:00.000Z', web_url: 'https://gitlab.example.com/hci/issues/101',
+    labels: ['集群升级'], repo_name: 'HCI-issue', repo_project: 'HCI/hci-issue',
+  },
+  {
+    id: 2, iid: 102, title: '主控服务重启失败', state: 'opened',
+    author: 'zhangsan', author_name: '张三',
+    created_at: '2026-12-16T03:00:00.000Z', web_url: 'https://gitlab.example.com/hci/issues/102',
+    labels: ['主控'], repo_name: 'HCI-issue', repo_project: 'HCI/hci-issue',
+  },
+  {
+    id: 3, iid: 103, title: 'SCP 扩容流程卡住', state: 'opened',
+    author: 'lisi', author_name: '李四',
+    created_at: '2026-12-15T06:00:00.000Z', web_url: 'https://gitlab.example.com/scp/issues/103',
+    labels: ['扩容'], repo_name: 'SCP-issue', repo_project: 'SCP/scp-issue',
+  },
+  {
+    id: 4, iid: 104, title: '升级包校验失败', state: 'closed',
+    author: 'wangwu', author_name: '王五',
+    created_at: '2026-12-08T06:00:00.000Z', web_url: 'https://gitlab.example.com/hci/issues/104',
+    labels: ['升级'], repo_name: 'HCI-issue', repo_project: 'HCI/hci-issue',
+  },
+];
+const settings = {
+  success: true,
+  canEdit: true,
+  members: [
+    { code: '19112', name: '张三', gitlab_username: 'zhangsan' },
+    { code: '19113', name: '李四', gitlab_username: 'lisi' },
+    { code: '19114', name: '王五', gitlab_username: 'wangwu' },
+  ],
+  repos: [
+    { name: 'HCI-issue', project: 'HCI/hci-issue', description: 'HCI&SCP 问题仓' },
+    { name: 'SCP-issue', project: 'SCP/scp-issue', description: 'SCP 问题仓' },
+  ],
+  responsibility: [
+    { l1: 'VT团队', l2: '平台团队', owner: '张三19112', repo: 'HCI/hci-issue', tags: ['集群升级'] },
+  ],
+};
+const syncConfig = {
+  interval_minutes: 60,
+  last_sync_at: '2026-12-23T06:00:00.000Z',
+  last_sync_status: 'success',
+  last_sync_count: 4,
+  last_sync_msg: '同步 2 个仓库，共 4 条 issue',
+};
+
+test.beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api', products.scope);
+  app.get('/api/platform-products', (_req, res) => res.json({ items: products.catalog() }));
+  app.get('/api/auth/userinfo', (_req, res) => res.json({ success: true, data: { name: 'qa' } }));
+  app.get('/api/team/issues', (_req, res) => {
+    teamIssueRequests += 1;
+    res.json({ data: issues, source: 'db', count: issues.length });
+  });
+  app.get('/api/team/settings', (_req, res) => res.json(settings));
+  app.get('/api/issues/sync-config', (_req, res) => res.json({ data: syncConfig }));
+  app.get('/api/gitlab/config', (_req, res) => res.json({
+    base_url: 'https://gitlab.example.com',
+    project: 'HCI/hci-issue',
+    assignee: '',
+    labels: '集群升级',
+    issue_repos: settings.repos,
+  }));
+  app.post('/api/team/issues/sync', (_req, res) => res.json({
+    success: true, total: 4, teamCount: 4, upsertCount: 4, repos: 2, data: issues,
+  }));
+  app.get('/api/envs', (_req, res) => res.json({ success: true, data: [] }));
+  app.use('/api', (_req, res) => res.json({ success: true, data: [], items: [] }));
+  app.use(express.static(ui));
+  app.get('/', (_req, res) => res.sendFile(path.join(ui, 'app.html')));
+  server = await new Promise((resolve) => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  base = 'http://127.0.0.1:' + server.address().port;
+});
+test.afterAll(async () => { if (server) await new Promise((resolve) => server.close(resolve)); });
+
+test('问题管理页（HCI&SCP）：趋势优先的概览、页签与弹窗可用', async ({ page }) => {
+  await page.goto(base + '/app.html?platform_product=hci#/issues');
+  await expect(page.locator('#page-issues')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '问题管理', exact: true })).toBeVisible();
+  await expect(page.locator('.issues-trend-card')).toBeVisible();
+  await expect(page.locator('.issues-trend-card')).toContainText('人员周提交趋势');
+  // 人员周提交趋势在概览中第一块（位于统计卡片之前）
+  const order = await page.evaluate(() => {
+    const blocks = [...document.querySelectorAll('#page-issues .issues-overview-block')];
+    return blocks.map((b) => (b.querySelector('.issues-trend-card') ? 'trend' : 'other'));
+  });
+  expect(order[0]).toBe('trend');
+  // 顶部工具按钮
+  await expect(page.getByRole('button', { name: '刷新', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '问题管理设置', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '同步 GitLab', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '提交 Issue', exact: true })).toBeVisible();
+  // 问题管理设置弹窗
+  await page.getByRole('button', { name: '问题管理设置', exact: true }).click();
+  const settingsDialog = page.locator('#issue-settings-modal');
+  await expect(settingsDialog).toBeVisible();
+  await expect(settingsDialog).toContainText('人员（3）');
+  await settingsDialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(settingsDialog).toBeHidden();
+  // 同步 GitLab 弹窗展示同步结果
+  await page.getByRole('button', { name: '同步 GitLab', exact: true }).click();
+  const syncDialog = page.locator('#issue-sync-modal');
+  await expect(syncDialog).toBeVisible();
+  await expect(syncDialog).toContainText('最近同步结果');
+  await syncDialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(syncDialog).toBeHidden();
+  // 团队列表 / 仓库视图页签（naive-ui NTabs 渲染为 .n-tabs-tab 文本）
+  const tabs = page.locator('#page-issues .n-tabs-tab');
+  await tabs.filter({ hasText: '团队列表' }).click();
+  await expect(page.locator('.issues-team-view')).toBeVisible();
+  await tabs.filter({ hasText: '仓库视图' }).click();
+  await expect(page.locator('.issues-repo-view')).toBeVisible();
+  // 切回概览
+  await tabs.filter({ hasText: '概览' }).click();
+  await expect(page.locator('.issues-trend-card')).toBeVisible();
+  // 浅色主题截图留证
+  await page.getByRole('button', { name: '切换浅色主题' }).click();
+  await page.screenshot({ path: 'test-results/issues-page-light.png', fullPage: true });
+  // 暗色主题
+  await page.getByRole('button', { name: '切换深色主题' }).click();
+  await page.screenshot({ path: 'test-results/issues-page-dark.png', fullPage: true });
+});
+
+test('问题管理页：非 HCI&SCP 产品不展示入口且不请求数据', async ({ page }) => {
+  await page.goto(base + '/app.html?platform_product=hosted_cloud#/issues');
+  await expect(page.locator('#page-issues')).toBeVisible();
+  await expect(page.getByText('当前产品不支持问题管理')).toBeVisible();
+  await expect(page.locator('.issues-trend-card')).toHaveCount(0);
+  const before = teamIssueRequests;
+  await page.waitForTimeout(300);
+  expect(teamIssueRequests).toBe(before);
+  // 侧栏不展示问题管理入口（仅 HCI&SCP 可见）
+  await expect(page.locator('.console-sidebar').getByRole('link', { name: '问题管理', exact: true })).toHaveCount(0);
+});

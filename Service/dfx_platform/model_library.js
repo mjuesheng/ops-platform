@@ -163,8 +163,9 @@ function loadRaw() {
 }
 
 function matchesProduct(spec, product) {
-    return !product || (Array.isArray(spec.products) && spec.products.some(value =>
-        canonicalProduct(value) === product));
+    if (!product) return true;
+    const scope = canonicalProduct(product) || product;
+    return Array.isArray(spec.products) && spec.products.some(value => canonicalProduct(value) === scope);
 }
 
 function buildCatalog(product) {

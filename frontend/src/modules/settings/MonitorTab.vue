@@ -5,9 +5,7 @@
  */
 import { NButton } from 'naive-ui';
 import { useMonitorSettings, type MonitorFieldKey } from './useMonitorSettings';
-import { SYNC_PRODUCTS } from './settingsModel';
-
-const PRODUCT_LABELS: Record<string, string> = { acg: 'ACG', hci: 'HCI', scp: 'SCP' };
+import { SYNC_PRODUCTS, PRODUCT_LABELS } from './settingsModel';
 
 const {
   fields,

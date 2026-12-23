@@ -17,6 +17,8 @@ import {
   formatMonitorSourceText,
   formatMonitorSyncInfo,
   isHttpUrl,
+  normalizeProductCode,
+  SYNC_PRODUCTS,
 } from './settingsModel';
 import { errorText, isForbidden } from './settingsFeedback';
 
@@ -87,8 +89,9 @@ export function useMonitorSettings() {
     syncInterval.value = Number(data.sync_interval_minutes) || 30;
     const chosen = String(data.sync_products || '')
       .split(',')
-      .map((item) => item.trim());
-    syncProducts.value = chosen.filter(Boolean);
+      .map((item) => normalizeProductCode(item))
+      .filter(Boolean);
+    syncProducts.value = SYNC_PRODUCTS.filter((item) => chosen.includes(item));
     syncInfo.value = formatMonitorSyncInfo(data.last_sync);
   }
 

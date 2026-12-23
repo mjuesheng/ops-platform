@@ -5,23 +5,16 @@
 
 const https = require('https');
 const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const yaml = require('js-yaml');
 const logger = require('../utils/logger');
 const log = logger.createLogger('gitlab');
 
-// GitLab 配置文件路径
-const GITLAB_CONFIG_FILE = path.join(__dirname, '../../config/gitlab.yaml');
-
 /**
  * 加载GitLab配置
+ * 走 config.loadGitlabConfig()：叠加「问题-设置」写入 DB 的 issue_repos 覆盖值
  */
 function loadGitlabConfig() {
   try {
-    if (fs.existsSync(GITLAB_CONFIG_FILE)) {
-      return yaml.load(fs.readFileSync(GITLAB_CONFIG_FILE, 'utf8'));
-    }
+    return require('../../config').loadGitlabConfig();
   } catch (e) {
     log.error('[GitLab] 加载配置失败:', e.message);
   }

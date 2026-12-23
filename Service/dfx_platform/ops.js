@@ -2750,6 +2750,7 @@ router.get('/api/schedule/config', async (req, res) => {
     const pipelineConfig = config.loadPipelineConfig();
     const resourceLeakConfig = config.loadResourceLeakConfig();
     const probeConfig = config.loadProbeConfig();
+    const issueSyncConfig = config.loadIssueSyncConfig();
     const scheduleConfig = config.getScheduleConfig();
 
     const responseData = {
@@ -2757,7 +2758,8 @@ router.get('/api/schedule/config', async (req, res) => {
       ...(inspectConfig || {}),
       ...(pipelineConfig || {}),
       ...(resourceLeakConfig || {}),
-      ...(probeConfig || {})
+      ...(probeConfig || {}),
+      ...(issueSyncConfig || {})
     };
     res.json({ data: responseData });
   } catch (error) {
@@ -2768,7 +2770,7 @@ router.get('/api/schedule/config', async (req, res) => {
 // 保存定时任务配置
 router.post('/api/schedule/config', async (req, res) => {
   try {
-    const { collect, inspect, pipeline_sync, resource_leak, env_probe } = req.body;
+    const { collect, inspect, pipeline_sync, resource_leak, env_probe, issue_sync } = req.body;
 
     const scheduleConfig = {
       collect: {
@@ -2792,6 +2794,11 @@ router.post('/api/schedule/config', async (req, res) => {
         cron: resource_leak?.cron || '0 2 * * *',
         days: resource_leak?.days || 7,
         description: resource_leak?.description || ''
+      },
+      issue_sync: {
+        enabled: issue_sync?.enabled ?? true,
+        cron: issue_sync?.cron || '0 5 * * *',
+        description: issue_sync?.description || ''
       }
     };
 
@@ -2811,7 +2818,7 @@ router.post('/api/schedule/config', async (req, res) => {
       config.clearInspectConfigCache();
       config.clearMonitorConfigCache();
 
-      log.info(`[定时任务] 配置已更新: 采集=${scheduleConfig.collect.cron}, 巡检=${scheduleConfig.inspect.cron}, 流水线同步=${scheduleConfig.pipeline_sync.cron}, 泄露检测=${scheduleConfig.resource_leak.cron} days=${scheduleConfig.resource_leak.days}`);
+      log.info(`[定时任务] 配置已更新: 采集=${scheduleConfig.collect.cron}, 巡检=${scheduleConfig.inspect.cron}, 流水线同步=${scheduleConfig.pipeline_sync.cron}, 泄露检测=${scheduleConfig.resource_leak.cron} days=${scheduleConfig.resource_leak.days}, 问题同步=${scheduleConfig.issue_sync.cron}`);
 
       res.json({
         success: true,
@@ -3592,8 +3599,9 @@ async function checkScheduledTasks() {
   const resourceLeakConfig = config.loadResourceLeakConfig();
   const mysqlMonitorConfig = config.loadMysqlMonitorConfig();
   const probeConfig = config.loadProbeConfig();
+  const issueSyncConfig = config.loadIssueSyncConfig();
 
-  // 合并采集、巡检、流水线同步、资源泄露检测、mysql 进程监控和环境探活的定时配置
+  // 合并采集、巡检、流水线同步、资源泄露检测、mysql 进程监控、环境探活和问题同步的定时配置
   const scheduleConfig = {
     ...(collectConfig.schedule || {}),
     ...(inspectConfig || {}),
@@ -3601,6 +3609,7 @@ async function checkScheduledTasks() {
     ...(resourceLeakConfig || {}),
     ...(mysqlMonitorConfig?.schedule ? { mysql_monitor: mysqlMonitorConfig.schedule } : {}),
     ...(probeConfig || {}),
+    ...(issueSyncConfig || {}),
   };
 
   for (const [taskName, taskConfig] of Object.entries(scheduleConfig)) {
@@ -3660,8 +3669,29 @@ function executeTaskByName(taskName) {
     case 'env_probe':
       runAcgEnvProbeTask();
       break;
+    case 'issue_sync':
+      runIssueSyncTask();
+      break;
     default:
       log.warn(`[定时任务] 未知任务: ${taskName}`);
+  }
+}
+
+/**
+ * 执行问题同步定时任务
+ * 走和问题管理页「同步」按钮同一个接口，避免两套同步逻辑。
+ */
+async function runIssueSyncTask() {
+  try {
+    log.info('[问题同步] ========== 定时同步开始 ==========');
+    const r = await callInternalApi('POST', '/api/team/issues/sync');
+    if (r && r.success) {
+      log.info(`[问题同步] 定时同步完成: ${JSON.stringify(r.data || {})}`);
+    } else {
+      log.error(`[问题同步] 定时同步失败: ${(r && r.error) || '未知错误'}`);
+    }
+  } catch (e) {
+    log.error('[问题同步] 定时同步异常: ' + e.message);
   }
 }
 

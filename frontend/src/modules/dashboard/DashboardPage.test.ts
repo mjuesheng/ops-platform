@@ -154,7 +154,7 @@ describe('DashboardPage · 加载与指标', () => {
     // 全景观测：真实数据驱动的链路节点与编排步骤
     const panorama = w.find('#dashboard-panorama');
     expect(panorama.exists()).toBe(true);
-    expect(panorama.text()).toContain('HCI 集群');
+    expect(panorama.text()).toContain('HCI&SCP 集群');
     expect(panorama.text()).toContain('27 台');
     expect(panorama.text()).toContain('运维编排');
     expect(panorama.text()).toContain('纳管 27 台 · 问题 4');

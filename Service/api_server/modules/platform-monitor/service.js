@@ -2,6 +2,7 @@
 const net = require('node:net');
 const { MonitorError } = require('./client');
 const { portsOf } = require('./env-nodes');
+const { hardwareProductOf } = require('../hardware-product');
 const { historyWindow } = require('./metrics');
 
 const supportedComponents = ['node', 'process', 'k8s'];
@@ -115,7 +116,11 @@ function createService({ store, connections, environments, enable, disable, save
         let consoleUrl = '';
         try { ({ consoleUrl } = await connection()); } catch { consoleUrl = ''; }
         // 刷新清单时检查已接入环境的监控：只对已绑定且有采集节点的环境查询一次采集目标状态。
-        const ports = portsOf(product);
+        // HCI&SCP 合并后同一产品下 HCI/SCP 端口不同，按环境逐个解析硬件产品。
+        const envPorts = new Map();
+        for (const env of local) {
+            envPorts.set(env.id, portsOf(await hardwareProductOf(env.cluster_ip, product)));
+        }
         let check = {
             available: false,
             error: `${source.error || 'Prometheus 数据源不可用'}，无法检查监控状态`,
@@ -135,7 +140,7 @@ function createService({ store, connections, environments, enable, disable, save
             }
         }
         const items = local.map(env => {
-            const { health, health_detail } = healthOf(env, check, ports);
+            const { health, health_detail } = healthOf(env, check, envPorts.get(env.id) || portsOf(product));
             return {
                 id: env.id,
                 env_key: env.env_key,
@@ -169,7 +174,7 @@ function createService({ store, connections, environments, enable, disable, save
         const env = await owned(product, id);
         if (!(env.nodes || []).length) throw new MonitorError(404, '当前环境尚未接入监控采集');
         const { metrics, consoleUrl } = await connection();
-        const ports = portsOf(product);
+        const ports = portsOf(await hardwareProductOf(env.cluster_ip, product));
         const board = await metrics.board({
             nodes: env.nodes,
             nodePort: ports.node,

@@ -31,15 +31,15 @@ test('原控制台导航、产品切换和深链接保持一致', async ({page,c
         await page.getByRole('option',{name:label,exact:true}).click();
     }
     await expect(page.locator('#app[data-v-app]')).toHaveCount(1);
-    await expect(page.locator('.console-sidebar .nav-link')).toHaveCount(13);
-    await expect(picker).toHaveText('HCI');
+    await expect(page.locator('.console-sidebar .nav-link')).toHaveCount(14);
+    await expect(picker).toHaveText('HCI&SCP');
     await expect(page.getByRole('button',{name:'环境归属',exact:true})).toHaveCount(0);
-    // 默认（未指定参数）即 HCI；切到其它产品再切回 HCI 会把产品范围写入地址，选择当前产品不触发跳转
-    await select('HCI');
+    // 默认（未指定参数）即 HCI&SCP；切到其它产品再切回会把产品范围写入地址，选择当前产品不触发跳转
+    await select('HCI&SCP');
     await expect(page).not.toHaveURL(/platform_product=/);
-    await select('SCP');
-    await expect(page).toHaveURL(/platform_product=scp#\/?dashboard$/);
-    await select('HCI');
+    await select('托管云');
+    await expect(page).toHaveURL(/platform_product=hosted_cloud#\/?dashboard$/);
+    await select('HCI&SCP');
     await expect(page).toHaveURL(/platform_product=hci#\/?dashboard$/);
     await page.locator('.nav-link[data-tip="DFX计划"]').click();
     await expect(page.locator('#page-test-plan')).toBeVisible();
@@ -47,13 +47,13 @@ test('原控制台导航、产品切换和深链接保持一致', async ({page,c
     expect(await productFetch()).toBe('hci');
     const second=await context.newPage();
     await second.goto(page.url());
-    await select('SCP');
-    await expect(page).toHaveURL(/platform_product=scp#\/?test-plan/);
-    await page.waitForFunction(() => window.PlatformProduct?.current() === 'scp');
-    expect(await productFetch()).toBe('scp');
-    await expect(second.getByRole('button',{name:'产品库'})).toHaveText('HCI');
+    await select('托管云');
+    await expect(page).toHaveURL(/platform_product=hosted_cloud#\/?test-plan/);
+    await page.waitForFunction(() => window.PlatformProduct?.current() === 'hosted_cloud');
+    expect(await productFetch()).toBe('hosted_cloud');
+    await expect(second.getByRole('button',{name:'产品库'})).toHaveText('HCI&SCP');
     const file=await page.evaluate(()=>PlatformProduct.url('/api/test-plan/grid'));
-    expect(new URL(file).searchParams.get('platform_product')).toBe('scp');
+    expect(new URL(file).searchParams.get('platform_product')).toBe('hosted_cloud');
     await page.evaluate(()=>location.hash='inspection-detail?id=1');
     await select('ACG');
     await expect(page).toHaveURL(/platform_product=acg#\/?ops$/);
@@ -125,7 +125,7 @@ test('侧栏分类可独立收起，详情、窄屏和前进后退保持导航�
     const sections = [
         ['观测与分析',['运维看板','监控中心']],
         ['环境与资源',['环境管理']],
-        ['运维与交付',['环境运维','流水线','环境升级']],
+        ['运维与交付',['环境运维','流水线','环境升级','问题管理']],
         ['知识与工具',['模型库','知识库','专项检查']],
         ['团队与协作',['DFX计划','人员管理']],
         ['系统管理',['AI助手','设置']],
@@ -162,7 +162,7 @@ test('侧栏分类可独立收起，详情、窄屏和前进后退保持导航�
     await expect(knowledgeToggle).toHaveAttribute('aria-expanded','true');
     await expect(page.locator('.breadcrumb').getByText('知识库',{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'折叠侧边栏'}).click();
-    await expect(nav.getByRole('link')).toHaveCount(13);
+    await expect(nav.getByRole('link')).toHaveCount(14);
     await nav.getByRole('link',{name:'知识库'}).click();
     await expect(page.locator('#page-experience-library')).toBeVisible();
     await nav.getByRole('link',{name:'专项检查'}).click();
@@ -189,7 +189,7 @@ test('侧栏分类可独立收起，详情、窄屏和前进后退保持导航�
     await nav.getByRole('link',{name:'设置',exact:true}).click();
     await expect(page.locator('#page-settings')).toBeVisible();
     await expect(menu).toHaveAttribute('aria-expanded','false');
-    await expect(page.getByRole('button',{name:'产品库'})).toHaveText('HCI');
+    await expect(page.getByRole('button',{name:'产品库'})).toHaveText('HCI&SCP');
     await menu.click();
     await page.keyboard.press('Escape');
     await expect(menu).toBeFocused();
@@ -239,7 +239,7 @@ test('内网加载、已移除的入口与保留的 AI 巡检和采集',async({p
     await collectModal.getByRole('button',{name:'采集日志'}).click();
     expect((await collectRequest).postDataJSON()).toEqual({env_ip:'192.0.2.12',start_date:'2026-11-23 09:00',end_date:'2026-11-24 09:00'});
     await collectModal.getByRole('button',{name:'关闭'}).click();
-    for(const route of ['test-cases','issues','issue-create','report']){
+    for(const route of ['test-cases','issue-create','report']){
         await page.evaluate(r=>location.hash='/'+r,route);
         await expect(page).toHaveURL(/#\/dashboard$/);
         await expect(page.locator('#page-'+route)).toHaveCount(0);

@@ -5,6 +5,7 @@
 
 const productScope = require('../../dfx_platform/inspection_product_scope');
 const { nodesOf, portsOf } = require('./platform-monitor/env-nodes');
+const { hardwareProductOf } = require('./hardware-product');
 const regression = require('regression');
 const logger = require('../../utils/logger');
 const log = logger.createLogger('resource-leak');
@@ -428,9 +429,10 @@ async function envMonitorInfo(clusterIp) {
             'SELECT monitor_nodes, node_ips, platform_product_code FROM env_info WHERE cluster_ip = ? LIMIT 1', [clusterIp]);
         const row = rows[0];
         if (!row) return null;
+        const product = await hardwareProductOf(clusterIp, row.platform_product_code);
         return {
             nodes: nodesOf(row.monitor_nodes, row.node_ips, ''),
-            processPort: portsOf(row.platform_product_code).process,
+            processPort: portsOf(product).process,
         };
     } catch (e) {
         log.warn(`[资源泄露] 读取环境 ${clusterIp} 监控配置失败: ${e.message}`);
@@ -459,9 +461,11 @@ async function resolveProcessPortForNode(nodeIp) {
     if (!opsDbPool) return 9256;
     try {
         const [rows] = await opsDbPool.query(
-            `SELECT monitor_nodes, node_ips, collect_ips, platform_product_code FROM ${productScope.rows('env_info')}`);
+            `SELECT cluster_ip, monitor_nodes, node_ips, collect_ips, platform_product_code FROM ${productScope.rows('env_info')}`);
         const matched = rows.find(r => nodesOf(r.monitor_nodes, r.node_ips, r.collect_ips).includes(nodeIp));
-        return matched ? portsOf(matched.platform_product_code).process : 9256;
+        if (!matched) return 9256;
+        const product = await hardwareProductOf(matched.cluster_ip, matched.platform_product_code);
+        return portsOf(product).process;
     } catch (e) {
         log.warn(`[资源泄露] 按节点解析进程采集端口失败 ${nodeIp}: ${e.message}`);
         return 9256;

@@ -10,7 +10,8 @@ const datasource = require('./platform-monitor/datasource');
 const { nodesOf } = require('./platform-monitor/env-nodes');
 const { planEnable } = require('./platform-monitor/component-plan');
 const { nodeAddresses, permittedExpression } = require('./product_monitor_nodes');
-const { canonicalProduct } = require('./product-codes');
+const { canonicalProduct, nameFor, aliasesFor } = require('./product-codes');
+const { hardwareProductOf } = require('./hardware-product');
 
 async function productNodeSet() {
     const rows = await query(`SELECT monitor_nodes FROM ${productScope.rows('env_info')}`);
@@ -157,9 +158,10 @@ async function getEnvVersionMap(ips) {
 /**
  * 按环境产品编码取 exporter 端口（HCI 9100/9256、SCP 9254/9255、ACG 9100/9257）。
  * env_info 未记录产品编码时沿用历史 monitor_port 推导：9254→9255，其余→9256。
+ * 平台产品 HCI&SCP 合并后，SCP 环境的平台编码也是 hci，调用方需用 hardwareProductOf 传入硬件产品。
  */
-function exporterPortsOfEnv(env, fallbackMonitorPort) {
-    const raw = String(env?.platform_product_code || env?.product_code || '').trim().toLowerCase();
+function exporterPortsOfEnv(env, fallbackMonitorPort, productOverride) {
+    const raw = String(productOverride || env?.platform_product_code || env?.product_code || '').trim().toLowerCase();
     if (raw) return config.getExporterPorts(raw);
     const node = fallbackMonitorPort || env?.monitor_port || 9100;
     return { node, process: node === 9254 ? 9255 : 9256 };
@@ -171,11 +173,16 @@ function extractGroups(envs, versionMap) {
         let rawVersion = versionMap.get(env.cluster_ip) || 'unknown';
         let version = rawVersion.split('\n')[0].split(' ')[0].trim();
         const envProduct = canonicalProduct(env.platform_product_code || env.product_code);
-        let product = envProduct ? envProduct.toUpperCase() : 'HCI';
+        let product = envProduct ? nameFor(envProduct) : 'HCI&SCP';
         let ver = version;
 
         if (envProduct) {
-            const matched = version.match(new RegExp(`^${product}[-_]?(.*)$`, 'i'));
+            // 版本串可能带产品前缀（历史编码或显示名），统一剥掉
+            const tokens = [nameFor(envProduct), envProduct, ...aliasesFor(envProduct)]
+                .filter(Boolean)
+                .sort((a, b) => b.length - a.length)
+                .map(v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+            const matched = tokens.length ? version.match(new RegExp(`^(?:${tokens.join('|')})[-_\\s]?(.*)$`, 'i')) : null;
             if (matched) ver = matched[1] || version;
             else {
                 const numeric = version.match(/^[\d.]+/);
@@ -183,8 +190,8 @@ function extractGroups(envs, versionMap) {
             }
         } else {
             const match = version.match(/^(HCI|SCP)[-_]?(.*)$/i);
-            if (match) { product = match[1].toUpperCase(); ver = match[2] || version; }
-            else if (version.match(/^[\d.]+/)) { product = 'HCI'; ver = version.match(/^[\d.]+/)[0]; }
+            if (match) { product = nameFor(canonicalProduct(match[1]) || 'hci'); ver = match[2] || version; }
+            else if (version.match(/^[\d.]+/)) { product = nameFor('hci'); ver = version.match(/^[\d.]+/)[0]; }
         }
         if (!ver || ver.length < 2) ver = version.substring(0, 10);
 
@@ -230,7 +237,8 @@ async function queryProcessStats(clusterIp, nodeIps, configuredProcesses) {
 
     // 根据产品类型获取 process_exporter 端口（HCI 9256、SCP 9255、ACG 9257）
     const envRows = await query(`SELECT monitor_port, platform_product_code FROM ${productScope.rows('env_info')} WHERE cluster_ip = ?`, [clusterIp]);
-    const processPort = exporterPortsOfEnv(envRows[0]).process;
+    const processProduct = await hardwareProductOf(clusterIp, envRows[0]?.platform_product_code);
+    const processPort = exporterPortsOfEnv(envRows[0], undefined, processProduct).process;
 
     try {
         // 查询所有节点的进程组，记录每个进程在哪些节点运行
@@ -361,7 +369,8 @@ async function queryDataAnomalies(clusterIp, nodeIps) {
     const PROMETHEUS_URL = datasource.url();
     const events = [];
     const envRows = await query(`SELECT monitor_port, platform_product_code FROM ${productScope.rows('env_info')} WHERE cluster_ip = ?`, [clusterIp]);
-    const ports = exporterPortsOfEnv(envRows[0]);
+    const anomalyProduct = await hardwareProductOf(clusterIp, envRows[0]?.platform_product_code);
+    const ports = exporterPortsOfEnv(envRows[0], undefined, anomalyProduct);
 
     try {
         // 查询进程启动时间变化（检测进程重启）
@@ -1425,8 +1434,9 @@ router.get('/api/monitor/status/:clusterIp', async (req, res) => {
             log.warn(`[监控] 解析 monitor_nodes 失败: ${e.message}`);
         }
 
-        // 按环境产品编码推导 exporter 端口（HCI 9100/9256、SCP 9254/9255、ACG 9100/9257）
-        const envPorts = exporterPortsOfEnv(env);
+        // 按硬件产品类型推导 exporter 端口（HCI 9100/9256、SCP 9254/9255、ACG 9100/9257）
+        const envProduct = await hardwareProductOf(clusterIp, env.platform_product_code);
+        const envPorts = exporterPortsOfEnv(env, undefined, envProduct);
         const nodePort = env.monitor_port || envPorts.node;
         const processPort = envPorts.process;
 
@@ -3569,7 +3579,7 @@ async function probeExporterPort(ip, port, timeoutMs = 4000) {
 async function enableEnvMonitoring({ env, components = [], onStep = async () => {} }) {
     const clusterIp = String(env.cluster_ip || '').trim();
     if (!clusterIp) throw new Error('缺少环境 IP');
-    const product = canonicalProduct(env.product_code || env.platform_product_code) || 'hci';
+    const product = await hardwareProductOf(clusterIp, env.product_code || env.platform_product_code);
     const ports = config.getExporterPorts(product);
     let template = product === 'acg' ? null : loadLatestProcessTemplate(product);
     const acgRow = product === 'acg' ? (await query(

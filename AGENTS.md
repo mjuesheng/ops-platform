@@ -80,14 +80,16 @@
 
 ### 3.3 产品口径
 
-- 顶部产品选择器作用于当前标签页 URL（刷新/收藏/分享保留）；**不提供"全部产品"**，未指定时默认 HCI；切换具体产品重新加载业务数据，详情页切换返回对应列表；URL 中 `platform_product` 只接受 `hci`/`scp`/`acg`，其它值（含历史 `all`）自动回落 HCI 并改写地址栏。
-- 历史编码保留原值：
+- 顶部产品选择器作用于当前标签页 URL（刷新/收藏/分享保留）；**不提供"全部产品"**，未指定时默认 HCI&SCP；切换具体产品重新加载业务数据，详情页切换返回对应列表；URL 中 `platform_product` 只接受 `hci`/`hosted_cloud`/`acg`，其它值（含历史 `all` 与合并前的 `scp`）自动回落 `hci` 并改写地址栏。
+- 当前产品分类（2026-12-23 起 HCI 与 SCP 合并为 HCI&SCP，新增托管云；内部编码沿用 `hci`）：
 
 | 顶部产品 | 历史产品编码 |
 |---|---|
-| HCI | HCI、HCI_SEC |
-| SCP | SCP、SKE、SKE_BUSINESS |
+| HCI&SCP | HCI、HCI_SEC、SCP、SKE、SKE_BUSINESS |
+| 托管云 | HOSTED_CLOUD |
 | ACG | ACG |
+
+- 产品归一仍以 `Service/api_server/modules/product-codes.js` 的 `canonicalProduct`/`aliasesFor` 为准（`scp`/`ske`/`ske_business`/`hci_sec` 归一为 `hci`）；历史库数据迁移见 `database/migrations/20261223_181200_merge_hci_scp_product.sql`。问题管理仅支持 HCI&SCP：侧栏入口仅 `hci` 显示，接口对非 `hci` 的产品请求返回 400 `问题管理仅支持 HCI&SCP 产品`。
 
 - 产品选择用于查询、统计、详情、附件与业务操作的目标校验。`platform_product_code` 为空的历史记录不会出现在任何产品列表里，只能由管理员在"环境归属"（`GET/PUT /api/platform-products/assignments`）指定归属后恢复可见；升级历史有独立兼容规则（见升级中心说明）。产品选择是数据筛选功能，平台访问权限仍由原登录与业务权限控制。
 - 巡检与部分资源历史在写入时保存产品快照，计划依照所属计划或原始版本分类。

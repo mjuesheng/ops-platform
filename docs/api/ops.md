@@ -397,12 +397,48 @@ GET /api/collect/env-info
 GET /api/schedule/config
 ```
 
+**响应**（按任务名平铺；各任务字段见 4.2）：
+```json
+{
+  "data": {
+    "collect": { "enabled": true, "cron": "0 2 * * *", "description": "" },
+    "inspect": { "enabled": true, "cron": "0 3 * * *", "description": "" },
+    "pipeline_sync": { "enabled": true, "cron": "0 4 * * *", "description": "", "sync_rules": [] },
+    "resource_leak": { "enabled": true, "cron": "0 2 * * *", "days": 7, "description": "" },
+    "env_probe": { "enabled": true, "cron": "0 */1 * * *", "description": "" },
+    "issue_sync": { "enabled": true, "cron": "0 5 * * *", "description": "每天同步 GitLab 问题到平台（问题管理-同步）" }
+  }
+}
+```
+
 ---
 
 ### 4.2 保存调度配置
 ```
 POST /api/schedule/config
 ```
+
+**请求体**（`issue_sync` 缺省保存为默认配置；`env_probe` 仅在显式提交时保存）：
+```json
+{
+  "collect": { "enabled": true, "cron": "0 2 * * *", "description": "" },
+  "inspect": { "enabled": true, "cron": "0 3 * * *", "description": "" },
+  "pipeline_sync": { "enabled": true, "cron": "0 4 * * *", "description": "", "sync_rules": [] },
+  "resource_leak": { "enabled": true, "cron": "0 2 * * *", "days": 7, "description": "" },
+  "env_probe": { "enabled": true, "cron": "0 */1 * * *", "description": "" },
+  "issue_sync": { "enabled": true, "cron": "0 5 * * *", "description": "" }
+}
+```
+
+**响应**：
+```json
+{ "success": true, "message": "定时任务配置已保存，将在下次检查周期生效", "data": {} }
+```
+
+**错误**：
+- `500 { "error": "保存配置失败" }` / `{ "error": "..." }`
+
+`issue_sync` 任务执行 `POST /api/team/issues/sync`（见 `issues.md` §1.2），配置保存在 `config/issue_sync.yaml`。
 
 ---
 

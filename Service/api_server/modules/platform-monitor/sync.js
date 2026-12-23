@@ -1,20 +1,24 @@
 'use strict';
 const { MonitorError } = require('./client');
 const { nodesOf, portsOf } = require('./env-nodes');
+const { productCodes, canonicalProduct } = require('../product-codes');
+const { hardwareProductOf } = require('../hardware-product');
 
-const SYNCABLE_PRODUCTS = ['hci', 'scp', 'acg'];
+// 平台产品编码（HCI&SCP 合并后为 hci / hosted_cloud / acg）；历史 scp 等别名归一为 hci。
+const SYNCABLE_PRODUCTS = productCodes;
 
-/** 产品清单：接受数组或逗号串，只保留受支持的编码。 */
+/** 产品清单：接受数组或逗号串，别名归一到目录编码。 */
 function normalizeProducts(value) {
     const list = Array.isArray(value) ? value : String(value || '').split(',');
-    return [...new Set(list.map(item => String(item).trim().toLowerCase()).filter(Boolean))];
+    return [...new Set(list.map(item => canonicalProduct(item)).filter(Boolean))];
 }
 
 function assertProducts(value) {
-    const products = normalizeProducts(value);
-    const unknown = products.filter(code => !SYNCABLE_PRODUCTS.includes(code));
+    const raw = (Array.isArray(value) ? value : String(value || '').split(','))
+        .map(item => String(item).trim()).filter(Boolean);
+    const unknown = raw.filter(item => !canonicalProduct(item));
     if (unknown.length) throw new MonitorError(400, `不支持同步的产品：${unknown.join('、')}`);
-    return products;
+    return normalizeProducts(value);
 }
 
 /**
@@ -48,7 +52,7 @@ function createSync({ pool, settings, writeTargets, now = () => new Date() }) {
                 const localIps = nodesOf(env.monitor_nodes, env.node_ips, env.collect_ips);
                 if (!localIps.length && env.cluster_ip) localIps.push(env.cluster_ip);
                 if (!localIps.length) continue;
-                const ports = portsOf(env.platform_product_code);
+                const ports = portsOf(await hardwareProductOf(env.cluster_ip, env.platform_product_code));
                 for (const ip of localIps) {
                     await writeTargets.writeNodeTarget(ip, env.env_key, ports.node);
                     // 进程目标已存在时保留其 process_names，避免覆盖采集侧的选择。

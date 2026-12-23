@@ -11,11 +11,12 @@ export const TASK_NAME_MAP: Record<string, string> = {
   pipeline_sync: '流水线同步',
   resource_leak: '资源泄露检测',
   env_probe: '环境探活（ACG）',
+  issue_sync: '问题同步',
 }
 
 export const WEEK_DAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
-export const TASK_KEYS = ['collect', 'inspect', 'pipeline_sync', 'resource_leak', 'env_probe']
+export const TASK_KEYS = ['collect', 'inspect', 'pipeline_sync', 'resource_leak', 'env_probe', 'issue_sync']
 
 export const SHENMA_WORKFLOW_WEB_URL = 'https://shenma.sangfor.com.cn/workflow-web'
 
@@ -59,7 +60,15 @@ export const MONITOR_SOURCE_LABELS: Record<string, string> = {
   unset: '未配置',
 }
 
-export const SYNC_PRODUCTS = ['acg', 'hci', 'scp']
+export const SYNC_PRODUCTS = ['acg', 'hci', 'hosted_cloud']
+
+export const PRODUCT_LABELS: Record<string, string> = { acg: 'ACG', hci: 'HCI&SCP', hosted_cloud: '托管云' }
+
+/** 历史产品编码归一（HCI 与 SCP 合并前的 scp/hci_sec/ske 等）。 */
+export function normalizeProductCode(code: string): string {
+  const value = code.trim().toLowerCase()
+  return ['hci', 'hci_sec', 'scp', 'ske', 'ske_business'].includes(value) ? 'hci' : value
+}
 
 export interface MonitorSyncSummary {
   at?: string | null

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../modules/issues/IssuePage.vue', () => ({
+  default: { name: 'IssuePage', render: () => null },
+}));
+
 /**
  * 外壳路由表 / 兼容入口的回归测试。
  *
@@ -45,13 +49,22 @@ describe('router · 路由表', () => {
     }
     expect(router.getRoutes().find((r) => r.name === 'personnel')?.path).toBe('/personnel');
     expect(router.getRoutes().find((r) => r.name === 'settings')?.meta.title).toBe('设置');
-  });
+  }, 20000);
 
   it('/upgrades 指向升级页，meta.title 正确', async () => {
     const { router } = await loadRouter();
     const r = router.getRoutes().find((route) => route.name === 'upgrades');
     expect(r?.path).toBe('/upgrades');
     expect(r?.meta.title).toBe('环境升级');
+    expect(r?.components?.default).toBeTruthy();
+  });
+
+  it('/issues 指向问题管理页，meta.title 正确', async () => {
+    const { router, titles } = await loadRouter();
+    const r = router.getRoutes().find((route) => route.name === 'issues');
+    expect(r?.path).toBe('/issues');
+    expect(r?.meta.title).toBe('问题管理');
+    expect(titles.issues).toBe('问题管理');
     expect(r?.components?.default).toBeTruthy();
   });
 

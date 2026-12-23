@@ -4,7 +4,7 @@
  */
 
 const productScope = require('./inspection_product_scope');
-const { canonicalProduct } = require('../api_server/modules/product-codes');
+const { canonicalProduct, nameFor } = require('../api_server/modules/product-codes');
 const { nodesOf } = require('../api_server/modules/platform-monitor/env-nodes');
 const express = require('express');
 const router = express.Router();
@@ -38,6 +38,7 @@ function init(dbPool, hwDbPool, extService) {
   hardwarePool = hwDbPool;
   externalService = extService;
   credentialStore.init(dbPool);
+  require('./issues').init(dbPool, extService, router);
   return router;
 }
 
@@ -605,7 +606,7 @@ router.post('/api/environments/import', async (req, res) => {
           continue;
         }
         if (req.productCode && product !== req.productCode) {
-          filterItem(`非当前产品（当前 ${req.productCode.toUpperCase()}）`);
+          filterItem(`非当前产品（当前 ${nameFor(req.productCode)}）`);
           continue;
         }
         if (!source) {

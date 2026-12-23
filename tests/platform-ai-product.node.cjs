@@ -93,8 +93,9 @@ test('published card summary and model list/detail scope to actual product metad
     const { _selectedRelease } = require('../Service/dfx_platform/product_library');
     const data = {cards:[{product_id:'HCI'},{product_id:'hci_sec'},{product_id:'ske_business'},{}],card_count:4,excluded_card_count:6};
     assert.equal(_selectedRelease(data,null),data);
-    assert.deepEqual(_selectedRelease(data,'hci'),{cards:[{product_id:'HCI'},{product_id:'hci_sec'}],card_count:2,excluded_card_count:null});
-    assert.equal(_selectedRelease(data,'scp').cards[0].product_id,'ske_business');
+    // HCI&SCP 合并：HCI、HCI_SEC、SKE_BUSINESS 都归 HCI&SCP
+    assert.deepEqual(_selectedRelease(data,'hci'),{cards:[{product_id:'HCI'},{product_id:'hci_sec'},{product_id:'ske_business'}],card_count:3,excluded_card_count:null});
+    assert.deepEqual(_selectedRelease(data,'scp'),_selectedRelease(data,'hci'));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(),'catalog-product-'));
     const modelLib = require.resolve('../Service/dfx_platform/model_library');
     const previous = process.env.MODEL_LIBRARY_DIR;
@@ -105,10 +106,12 @@ test('published card summary and model list/detail scope to actual product metad
         delete require.cache[modelLib];
         const lib = require(modelLib);
         assert.equal(lib.buildCatalog().summary.specs,3);
-        assert.equal(lib.buildCatalog('scp').summary.specs,1);
+        assert.equal(lib.buildCatalog('scp').summary.specs,2);
+        assert.equal(lib.buildCatalog('hosted_cloud').summary.specs,0);
         assert.equal(lib.buildCatalog('acg').summary.models,0);
         assert.equal(lib.getSpec('ops/both','scp').name,'both');
-        assert.throws(() => lib.getSpec('ops/hci','scp'),error => error.status === 404);
+        assert.equal(lib.getSpec('ops/hci','scp').name,'hci');
+        assert.throws(() => lib.getSpec('ops/hci','acg'),error => error.status === 404);
     } finally {
         if (previous === undefined) delete process.env.MODEL_LIBRARY_DIR;
         else process.env.MODEL_LIBRARY_DIR = previous;

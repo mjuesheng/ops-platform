@@ -19,8 +19,8 @@
     // 历史链接里的 all、拼错的值、其它任意字符串一律回落到默认产品，并把地址栏改正：
     // 否则这个非法值会被塞进 x-platform-product 头，服务端对每条 /api 请求返回 400，
     // 页面表现为"全站接口报错 + 白页"。
-    // 注：产品选择器按需求不提供"全部产品"，未指定时默认 HCI。
-    const KNOWN_PRODUCTS = ['hci', 'scp', 'acg'];
+    // 注：产品选择器按需求不提供"全部产品"，未指定时默认 HCI&SCP（编码 hci）。
+    const KNOWN_PRODUCTS = ['hci', 'hosted_cloud', 'acg'];
     const code = selected && KNOWN_PRODUCTS.indexOf(selected) >= 0 ? selected : 'hci';
     if (selected && selected !== code) {
         const fixed = new URL(location.href);

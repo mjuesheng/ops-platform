@@ -135,7 +135,8 @@ function collectMountedFiles() {
       const text = fs.readFileSync(host, 'utf8');
       for (const m of text.matchAll(/require\(\s*['"]((?:\.\.?\/)[^'"]+)['"]\s*\)/g)) {
         const context = text.slice(Math.max(0, m.index - 200), m.index + 80);
-        if (!/app\.use\s*\(/.test(context)) continue;
+        // 直接挂载 app.use(require('./x'))，或 require('./x').init(..., router) 把路由注册进宿主 router
+        if (!/app\.use\s*\(/.test(context) && !/\binit\s*\(\s*[^)]*\brouter\b/.test(context)) continue;
         const file = resolveSpec(host, m[1]);
         if (file && !mounted.has(file)) {
           mounted.add(file);

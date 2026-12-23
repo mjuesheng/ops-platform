@@ -10,6 +10,7 @@
 | 运维 | [ops.md](./ops.md) | 巡检、环境、统计、任务调度 |
 | 测试场景 | [test-scenes.md](./test-scenes.md) | 场景管理、流水线关联 |
 | DFX计划 | [test-plan.md](./test-plan.md) | 整体表格（grid）读写与规范化校验 |
+| 问题管理 | [issues.md](./issues.md) | 团队 GitLab issue 聚合与同步、人员/仓库/责任田设置、同步配置、实时 issue 查询 |
 | 采集 | [collect.md](./collect.md) | 日志采集配置和触发 |
 | 经验库 | [experience.md](./experience.md) | 问题诊断脚本管理 |
 | 监控 | [monitor.md](./monitor.md) | Prometheus 监控、进程管理 |

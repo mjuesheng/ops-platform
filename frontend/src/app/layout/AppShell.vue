@@ -2,7 +2,7 @@
  * 应用外壳：侧栏/顶栏/路由出口与全局弹窗；加载产品目录、当前用户和系统信息（/api/system-info，用于调试环境标题）。
  */
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   NConfigProvider,
@@ -33,6 +33,7 @@ import {
   Menu,
   Package,
   Upload,
+  CircleAlert,
 } from 'lucide-vue-next';
 import { MotionConfig } from 'motion-v';
 import { useConsole } from '../../stores/console';
@@ -53,6 +54,17 @@ function updateViewport() {
 const mobile = ref(false),
   debug = ref(false);
 const userMenu = () => window.toggleUserMenu();
+type NavLink = {
+  page: string;
+  label: string;
+  icon: Component;
+  /** 仅在该产品下显示（缺省表示所有产品都显示） */
+  productOnly?: string;
+};
+const productCode = String(window.PlatformProduct?.current() || 'hci').toLowerCase();
+function visibleLinks(links: NavLink[]): NavLink[] {
+  return links.filter((link) => !link.productOnly || link.productOnly === productCode);
+}
 const groups = [
   {
     id: 'observe',
@@ -72,11 +84,12 @@ const groups = [
   {
     id: 'delivery',
     name: '运维与交付',
-    links: [
+    links: visibleLinks([
       { page: 'ops', label: '环境运维', icon: Terminal },
       { page: 'test-suite', label: '流水线', icon: GitBranch },
       { page: 'upgrades', label: '环境升级', icon: Upload },
-    ],
+      { page: 'issues', label: '问题管理', icon: CircleAlert, productOnly: 'hci' },
+    ]),
   },
   {
     id: 'knowledge',

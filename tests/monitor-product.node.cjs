@@ -2,6 +2,14 @@
 // 监控中心产品适配：产品分组与 exporter 端口取值，以及接入组件规划。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+// HCI&SCP 合并后硬件产品从硬件信息平台解析，这里注入假的 hardware_db 避免外部请求
+const hardwareDbPath = require.resolve('../Service/export_service/hardware_db');
+require.cache[hardwareDbPath] = {
+    id: hardwareDbPath,
+    filename: hardwareDbPath,
+    loaded: true,
+    exports: { getClusterInfo: async (ip) => ({ product: String(ip) === '10.1.0.2' ? 'scp' : 'hci' }) },
+};
 const { extractGroups, exporterPortsOfEnv } = require('../Service/api_server/modules/monitor');
 const { planEnable, normalizeComponents } = require('../Service/api_server/modules/platform-monitor/component-plan');
 
@@ -23,13 +31,19 @@ test('extractGroups 按 env_info 产品编码分组，不把 ACG 归到 HCI', ()
         { cluster_ip: '10.0.0.1', platform_product_code: 'acg', monitor_nodes: '10.0.0.11' },
         { cluster_ip: '10.0.0.2', platform_product_code: 'hci', monitor_nodes: '10.0.0.21' },
         { cluster_ip: '10.0.0.3', platform_product_code: 'scp', node_ips: '10.0.0.31' },
+        { cluster_ip: '10.0.0.5', platform_product_code: 'hosted_cloud', monitor_nodes: '10.0.0.51' },
     ];
     const groups = extractGroups(envs, new Map([
-        ['10.0.0.1', 'ACG-2.5.0'], ['10.0.0.2', 'HCI-6.12.0'], ['10.0.0.3', 'SCP-5.0.0'],
+        ['10.0.0.1', 'ACG-2.5.0'], ['10.0.0.2', 'HCI-6.12.0'], ['10.0.0.3', 'SCP-5.0.0'], ['10.0.0.5', '托管云-1.2.0'],
     ]));
-    assert.deepEqual(Object.keys(groups).sort(), ['ACG-2.5.0', 'HCI-6.12.0', 'SCP-5.0.0']);
+    assert.deepEqual(Object.keys(groups).sort(), ['ACG-2.5.0', 'HCI&SCP-5.0.0', 'HCI&SCP-6.12.0', '托管云-1.2.0']);
     assert.deepEqual(groups['ACG-2.5.0'].nodes, ['10.0.0.11']);
     assert.equal(groups['ACG-2.5.0'].product, 'ACG');
+    // HCI 与 SCP 已合并为 HCI&SCP：旧 scp 环境并入同一产品，版本按各自版本分组
+    assert.equal(groups['HCI&SCP-6.12.0'].product, 'HCI&SCP');
+    assert.equal(groups['HCI&SCP-5.0.0'].product, 'HCI&SCP');
+    assert.deepEqual(groups['HCI&SCP-5.0.0'].nodes, ['10.0.0.31']);
+    assert.equal(groups['托管云-1.2.0'].product, '托管云');
 });
 
 test('extractGroups 兼容历史版本串（无产品编码）', () => {
@@ -37,7 +51,7 @@ test('extractGroups 兼容历史版本串（无产品编码）', () => {
         [{ cluster_ip: '10.0.0.4', monitor_nodes: '10.0.0.41' }],
         new Map([['10.0.0.4', 'SCP-5.1.0']])
     );
-    assert.deepEqual(Object.keys(groups), ['SCP-5.1.0']);
+    assert.deepEqual(Object.keys(groups), ['HCI&SCP-5.1.0']);
 });
 
 test('normalizeComponents 未传组件默认主机+进程，过滤未知组件', () => {
@@ -80,8 +94,8 @@ test('planEnable ACG 有进程模板时允许安装进程采集器', () => {
 test('getNodeProcessCount 按节点所属产品解析进程采集器端口', async () => {
     const resourceLeak = require('../Service/api_server/modules/resource_leak');
     const rows = [
-        { monitor_nodes: '10.1.0.1', node_ips: null, collect_ips: null, platform_product_code: 'acg' },
-        { monitor_nodes: '10.1.0.2', node_ips: null, collect_ips: null, platform_product_code: 'scp' },
+        { cluster_ip: '10.1.0.1', monitor_nodes: '10.1.0.1', node_ips: null, collect_ips: null, platform_product_code: 'acg' },
+        { cluster_ip: '10.1.0.2', monitor_nodes: '10.1.0.2', node_ips: null, collect_ips: null, platform_product_code: 'hci' },
     ];
     const pool = {
         async query(sql) {

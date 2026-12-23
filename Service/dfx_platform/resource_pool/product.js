@@ -7,12 +7,13 @@ function productOf(resource) {
 }
 function ipOf(d) {return d && (d.cluster_ip || d.host || d.ip);}
 async function scope(pool, client, code) {
+  const current=canonicalProduct(code) || code;
   const [rows]=await pool.query('SELECT cluster_ip,platform_product_code FROM env_info WHERE cluster_ip IS NOT NULL');
-  const assigned=new Map(rows.map(r=>[r.cluster_ip,r.platform_product_code]));
+  const assigned=new Map(rows.map(r=>[r.cluster_ip,canonicalProduct(r.platform_product_code)]));
   function owns(resource) {
     const ip=ipOf(resource.descriptor);
-    if (ip && assigned.has(ip)) return assigned.get(ip)===code && (!productOf(resource) || productOf(resource)===code);
-    return productOf(resource)===code;
+    if (ip && assigned.has(ip)) return assigned.get(ip)===current && (!productOf(resource) || productOf(resource)===current);
+    return productOf(resource)===current;
   }
   async function ownsId(id) {
     if (typeof id!=='string' || !id) return false;

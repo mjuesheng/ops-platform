@@ -161,7 +161,8 @@ const PRODUCT_TO_REMOTE_CATEGORY = {
 router.get('/api/resource-pool/local-matched', async (req, res) => {
   try {
     const product = (req.query.product || 'hci').toLowerCase();
-    if (req.productCode && product !== req.productCode) return res.json({success:true,data:[],total:0});
+    // HCI&SCP 合并后平台编码为 hci，前端按硬件产品分别传 hci / scp 查询
+    if (req.productCode && (canonicalProduct(product) || product) !== req.productCode) return res.json({success:true,data:[],total:0});
     if (!extService || !extService.opsDb || !extService.hardwareDb) {
       throw new Error('外部服务未初始化');
     }
@@ -191,12 +192,29 @@ router.get('/api/resource-pool/local-matched', async (req, res) => {
     //    - 其他 product → 直接用 product 名作为 category
     const remoteCategory = PRODUCT_TO_REMOTE_CATEGORY[product] || product.toUpperCase();
     let remoteResources = [];
-    try {
-      remoteResources = await client.listResources(req.productCode==='acg' ? {category:'RESOURCE','descriptor.product':'acg'} : {category:remoteCategory});
-    } catch (e) {
-      log.warn(`[local-matched] 远程资源池 ${remoteCategory} 查询失败，仅返回本地环境: ${e.message}`);
+    if (req.productCode === 'acg') {
+      try {
+        remoteResources = await client.listResources({ category: 'RESOURCE', 'descriptor.product': 'acg' });
+      } catch (e) {
+        log.warn(`[local-matched] 远程资源池 RESOURCE 查询失败，仅返回本地环境: ${e.message}`);
+      }
+    } else if (req.productCode === 'hci') {
+      // HCI&SCP 合并：HCI 集群在资源池 category=CLUSTER，SCP 在 category=SCP，两类都要对照
+      for (const category of ['CLUSTER', 'SCP']) {
+        try {
+          remoteResources.push(...await client.listResources({ category }));
+        } catch (e) {
+          log.warn(`[local-matched] 远程资源池 ${category} 查询失败，仅返回本地环境: ${e.message}`);
+        }
+      }
+    } else {
+      try {
+        remoteResources = await client.listResources({ category: remoteCategory });
+      } catch (e) {
+        log.warn(`[local-matched] 远程资源池 ${remoteCategory} 查询失败，仅返回本地环境: ${e.message}`);
+      }
     }
-    log.info(`[local-matched] product=${product}, remote_category=${remoteCategory}, remote_count=${remoteResources.length}`);
+    log.info(`[local-matched] product=${product}, remote_category=${req.productCode === 'hci' ? 'CLUSTER,SCP' : remoteCategory}, remote_count=${remoteResources.length}`);
 
     // 5. 按远程 descriptor.cluster_ip / host / ip 与本地 cluster_ip 建立索引
     //    HCI 用 descriptor.cluster_ip，SCP 用 descriptor.ip（参考用户反馈）

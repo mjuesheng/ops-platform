@@ -1,0 +1,4 @@
+issue_sync:
+  enabled: true
+  cron: 00 05 * * *
+  description: 每天 05:00 执行

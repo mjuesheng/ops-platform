@@ -113,7 +113,7 @@ interface AlertItem {
 }
 
 type DashboardRouteName = 'test-suite' | 'ops' | 'environments' | 'monitor';
-type ProductCode = 'hci' | 'scp' | 'acg';
+type ProductCode = 'hci' | 'hosted_cloud' | 'acg';
 
 interface Metric {
   title: string;
@@ -172,7 +172,7 @@ interface CometEdge {
   resDur: string;
 }
 
-const PRODUCT_LABELS: Record<ProductCode, string> = { hci: 'HCI', scp: 'SCP', acg: 'ACG' };
+const PRODUCT_LABELS: Record<ProductCode, string> = { hci: 'HCI&SCP', hosted_cloud: '托管云', acg: 'ACG' };
 const ALERT_SOURCE_LABEL = '监控告警';
 const SPARK_PATH = 'M1 20 L12 17 L22 18 L33 11 L44 13 L55 7 L66 9 L83 3';
 const COMET_EDGES: CometEdge[] = [
@@ -200,7 +200,7 @@ let requestSeq = 0;
 
 function readProductCode(): ProductCode {
   const raw = String(window.PlatformProduct?.current?.() ?? '').toLowerCase();
-  return raw === 'scp' || raw === 'acg' ? raw : 'hci';
+  return raw === 'hosted_cloud' || raw === 'acg' ? raw : 'hci';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1017,7 +1017,7 @@ onBeforeUnmount(() => {
                   <rect x="4" y="14" width="16" height="6" rx="1.5" />
                   <path d="M8 7h.01M8 17h.01" />
                 </template>
-                <template v-else-if="product === 'scp'">
+                <template v-else-if="product === 'hosted_cloud'">
                   <ellipse cx="12" cy="6" rx="7" ry="3" />
                   <path d="M5 6v6c0 1.66 3.13 3 7 3s7-1.34 7-3V6" />
                   <path d="M5 12v6c0 1.66 3.13 3 7 3s7-1.34 7-3V6" />

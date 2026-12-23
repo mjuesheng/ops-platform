@@ -6,19 +6,21 @@ const { canonicalProduct, aliasesFor } = require('../api_server/modules/product-
 function source(product, table, alias) {
     if (!product) return table + (alias ? ' ' + alias : '');
     if (!/^[a-z0-9_-]{1,64}$/i.test(product)) throw new Error('产品代码无效');
-    const codes = aliasesFor(canonicalProduct(product));
+    const canonical = canonicalProduct(product);
+    const codes = aliasesFor(canonical);
     if (!codes.length) throw new Error('未知的产品代码');
+    const scopeCode = canonical.toLowerCase();
     const match = 'LOWER(TRIM(p.product)) IN (' + codes.map(code => "'" + code + "'").join(',') + ')';
     const conflicts = " AND NOT EXISTS (SELECT 1 FROM pipeline_info other WHERE other.pipeline_id=r.pipeline_id COLLATE utf8mb4_unicode_ci " +
         "AND (other.product IS NULL OR NOT (" + match.replace('p.product','other.product') + ')))';
     let condition;
     if (table === 'pipeline_info') condition = match.replace('p.product','r.product');
-    else if (table === 'env_info') condition = "r.platform_product_code='" + product.toLowerCase() + "'";
+    else if (table === 'env_info') condition = "r.platform_product_code='" + scopeCode + "'";
     else if (table === 'test_scene') {
         const links = ' FROM test_scene_pipeline sp LEFT JOIN pipeline_info p ON p.pipeline_id=sp.pipeline_id COLLATE utf8mb4_unicode_ci WHERE sp.scene_id=r.id';
-        const envs = "EXISTS (SELECT 1 FROM env_info e WHERE e.platform_product_code='" + product.toLowerCase() +
+        const envs = "EXISTS (SELECT 1 FROM env_info e WHERE e.platform_product_code='" + scopeCode +
             "' AND FIND_IN_SET(e.cluster_ip COLLATE utf8mb4_unicode_ci,REPLACE(r.env_ips,' ',''))>0 AND e.cluster_ip<>'')";
-        condition = "r.platform_product_code='" + product.toLowerCase() + "' OR (r.platform_product_code IS NULL AND (" +
+        condition = "r.platform_product_code='" + scopeCode + "' OR (r.platform_product_code IS NULL AND (" +
             'EXISTS (SELECT 1' + links + ' AND ' + match + ') OR ' + envs + '))';
     } else if (table === 'tp_plan_pipeline_link') {
         // 历史界面保存流水线主键，老接口也接受过配置主键。以已保存名称消歧。
@@ -44,7 +46,7 @@ async function ownsAll(pool, product, table, column, ids) {
     if (table === 'pipeline_info' && column === 'pipeline_id') {
         const [rows] = await pool.query('SELECT pipeline_id,product FROM pipeline_info WHERE pipeline_id IN (?)',[keys]);
         return keys.every(key => rows.some(row => row.pipeline_id === key)) &&
-            rows.every(row => canonicalProduct(row.product) === product);
+            rows.every(row => canonicalProduct(row.product) === canonicalProduct(product));
     }
     const [rows] = await pool.query('SELECT '+column+' AS value FROM '+source(product,table)+' WHERE '+column+' IN (?)',[keys]);
     const found = new Set(rows.map(row=>String(row.value)));
@@ -64,7 +66,7 @@ async function ownsEnvironments(pool, product, raw) {
     );
     return keys.every(key => {
         const matches = rows.filter(row => row.cluster_ip === key || row.env_key === key);
-        return matches.length === 1 && matches[0].platform_product_code === product;
+        return matches.length === 1 && matches[0].platform_product_code === canonicalProduct(product);
     });
 }
 function ids(raw) {

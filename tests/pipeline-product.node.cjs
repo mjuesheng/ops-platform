@@ -12,19 +12,19 @@ function fixture() {
     db.function('FIND_IN_SET', (needle, list) => String(list || '').split(',').indexOf(needle) + 1);
     db.exec(`
         CREATE TABLE pipeline_info(id INTEGER, pipeline_id TEXT, product TEXT, name TEXT);
-        INSERT INTO pipeline_info VALUES(1,'alpha','HCI','same'), (2,'beta','SCP','other'),(3,'gamma','HCI_SEC','gamma'),(4,'ske-p','SKE_BUSINESS','ske');
+        INSERT INTO pipeline_info VALUES(1,'alpha','HCI','same'), (2,'beta','SCP','other'),(3,'gamma','HCI_SEC','gamma'),(4,'ske-p','SKE_BUSINESS','ske'),(5,'acg-p','ACG','acg');
         CREATE TABLE case_failure(id INTEGER, pipeline_id TEXT);
-        INSERT INTO case_failure VALUES(11,'alpha'),(12,'beta'),(13,'unknown'),(14,'gamma'),(15,'ske-p');
+        INSERT INTO case_failure VALUES(11,'alpha'),(12,'beta'),(13,'unknown'),(14,'gamma'),(15,'ske-p'),(16,'acg-p');
         CREATE TABLE pipeline_config(id INTEGER, pipeline_id TEXT, pipeline_name TEXT);
-        INSERT INTO pipeline_config VALUES(1,'beta','other'),(2,'alpha','same'),(3,'gamma','gamma');
+        INSERT INTO pipeline_config VALUES(1,'beta','other'),(2,'alpha','same'),(3,'gamma','gamma'),(4,'acg-p','acg');
         CREATE TABLE tp_plan_pipeline_link(id INTEGER, pipeline_id INTEGER, pipeline_name TEXT, tp_project_id TEXT);
         INSERT INTO tp_plan_pipeline_link VALUES(7,1,'same','301'),(8,1,'other',''),(9,1,'',''),(10,3,'gamma','301');
         CREATE TABLE test_scene(id INTEGER, platform_product_code TEXT, env_ips TEXT);
-        INSERT INTO test_scene VALUES(1,NULL,''),(2,NULL,''),(3,'scp',''),(4,NULL,''),(5,NULL,'192.0.2.2');
+        INSERT INTO test_scene VALUES(1,NULL,''),(2,NULL,''),(3,'hci',''),(4,NULL,''),(5,NULL,'192.0.2.2'),(6,'acg','');
         CREATE TABLE test_scene_pipeline(scene_id INTEGER, pipeline_id TEXT);
         INSERT INTO test_scene_pipeline VALUES(1,'alpha'),(1,'beta'),(2,'alpha');
         CREATE TABLE env_info(id INTEGER, cluster_ip TEXT, env_key TEXT, platform_product_code TEXT);
-        INSERT INTO env_info VALUES(1,'192.0.2.1','cluster-a','hci'),(2,'192.0.2.2','cluster-b','scp');
+        INSERT INTO env_info VALUES(1,'192.0.2.1','cluster-a','hci'),(2,'192.0.2.2','cluster-b','hci'),(3,'192.0.2.4','cluster-d','acg');
     `);
     const pool = { async query(sql, params) {
         let index = 0;
@@ -37,22 +37,23 @@ function fixture() {
     return { db, pool };
 }
 
-test('流水线、历史场景以及有歧义的旧 Plan 绑定随产品查询', () => {
+test('流水线、历史场景以及有歧义的旧 Plan 绑定随产品查询（HCI&SCP 合并）', () => {
     const { db } = fixture();
     const list = (product, table) => db.prepare('SELECT id FROM ' + source(product,table).replaceAll('utf8mb4_unicode_ci','NOCASE') + ' ORDER BY id').all().map(r => r.id);
     try {
-        assert.deepEqual(list('hci','case_failure'),[11,14]);
-        assert.deepEqual(list('scp','case_failure'),[12,15]);
-        assert.deepEqual(list(null,'case_failure'),[11,12,13,14,15]);
-        assert.deepEqual(list('hci','test_scene'),[1,2]);
-        assert.deepEqual(list('scp','test_scene'),[1,3,5]);
-        assert.deepEqual(list(null,'test_scene'),[1,2,3,4,5]);
-        assert.deepEqual(list('hci','tp_plan_pipeline_link'),[7,10]);
-        assert.deepEqual(list('scp','tp_plan_pipeline_link'),[8]);
+        assert.deepEqual(list('hci','case_failure'),[11,12,14,15]);
+        // HCI 与 SCP 已合并：历史编码 scp 归一为 hci，查询口径一致
+        assert.deepEqual(list('scp','case_failure'),[11,12,14,15]);
+        assert.deepEqual(list('acg','case_failure'),[16]);
+        assert.deepEqual(list(null,'case_failure'),[11,12,13,14,15,16]);
+        assert.deepEqual(list('hci','test_scene'),[1,2,3,5]);
+        assert.deepEqual(list('scp','test_scene'),[1,2,3,5]);
+        assert.deepEqual(list('acg','test_scene'),[6]);
+        assert.deepEqual(list(null,'test_scene'),[1,2,3,4,5,6]);
+        assert.deepEqual(list('hci','tp_plan_pipeline_link'),[7,8,10]);
         assert.deepEqual(list(null,'tp_plan_pipeline_link'),[7,8,9,10]);
-        db.exec("INSERT INTO pipeline_info VALUES(9,'alpha','scp','duplicate')");
-        assert.deepEqual(list('hci','case_failure'),[14]);
-        assert.deepEqual(list('scp','case_failure'),[12,15]);
+        db.exec("INSERT INTO pipeline_info VALUES(9,'alpha','ACG','duplicate')");
+        assert.deepEqual(list('hci','case_failure'),[12,14,15]);
         assert.throws(() => source("a' OR 1=1", 'pipeline_info'));
     } finally { db.close(); }
 });
@@ -68,20 +69,27 @@ test('跨产品批量目标、定时任务以及失效选择在原执行器调�
         ));
     }
     try {
-        assert.equal(await run('POST','/api/batch-ops/execute',{env_ips:['192.0.2.1','192.0.2.2']}),409);
+        // HCI&SCP 合并后，旧 SCP 流水线与环境归属同一产品
+        assert.equal(await run('POST','/api/batch-ops/execute',{env_ips:['192.0.2.1','192.0.2.2']}),200);
+        assert.equal(await run('POST','/api/batch-ops/execute',{env_ips:['192.0.2.1','192.0.2.4']}),409);
         assert.equal(await run('POST','/api/batch-ops/upload',{env_ips:['192.0.2.1']}),200);
         assert.equal(await run('POST','/api/batch-ops/vm-clean',{env_ips:['192.0.2.2']},null),200);
-        assert.equal(await run('DELETE','/api/pipelines/2',{}),409);
+        assert.equal(await run('DELETE','/api/pipelines/5',{}),409);
+        assert.equal(await run('DELETE','/api/pipelines/2',{}),200);
         assert.equal(await run('PUT','/api/failures/new',{pipeline_id:'alpha'}),200);
-        assert.equal(await run('PUT','/api/failures/new',{pipeline_id:'beta'}),409);
-        assert.equal(await run('POST','/api/failures/batch-mark',{case_ids:[11,12]}),409);
+        assert.equal(await run('PUT','/api/failures/new',{pipeline_id:'acg-p'}),409);
+        assert.equal(await run('POST','/api/failures/batch-mark',{case_ids:[11,12]}),200);
+        assert.equal(await run('POST','/api/failures/batch-mark',{case_ids:[11,16]}),409);
         assert.equal(await run('POST','/api/pipelines/batch-edit',{pipeline_ids:[1],action:'update_timed_tasks',
-            timed_tasks:[{variables:[{name:'ENV_VERSION',value:'192.0.2.2'}]}]}),409);
-        assert.equal(await run('PUT','/api/test-scenes/1',{}),409);
+            timed_tasks:[{variables:[{name:'ENV_VERSION',value:'192.0.2.2'}]}]}),200);
+        assert.equal(await run('POST','/api/pipelines/batch-edit',{pipeline_ids:[1],action:'update_timed_tasks',
+            timed_tasks:[{variables:[{name:'ENV_VERSION',value:'192.0.2.4'}]}]}),409);
+        assert.equal(await run('PUT','/api/test-scenes/1',{}),200);
+        assert.equal(await run('PUT','/api/test-scenes/6',{}),409);
         assert.equal(await run('PUT','/api/test-scenes/2',{}),200);
         assert.equal(await ownsEnvironments(pool,'hci','cluster-a stability_192.0.2.1'),true);
-        db.exec("INSERT INTO env_info VALUES(3,'192.0.2.1','cluster-c','scp')");
-        assert.equal(await ownsEnvironments(pool,'hci','192.0.2.1'),false);
+        assert.equal(await ownsEnvironments(pool,'hci','192.0.2.4'),false);
+        assert.equal(await ownsEnvironments(pool,'scp','192.0.2.2'),true);
     } finally { db.close(); }
 });
 
@@ -92,11 +100,14 @@ test('共享仓库按历史来源、产品标签筛选和提单，专属仓库�
         {project:'https://git.test/other'}
     ]};
     assert.equal(reposFor(cfg,null).length,3);
-    assert.equal(reposFor(cfg,'hci').length,1);
+    // 未标注产品范围的历史仓库归 HCI&SCP；products:['scp'] 归一后同样归 HCI&SCP
+    assert.equal(reposFor(cfg,'hci').length,3);
+    assert.equal(reposFor(cfg,'acg').length,1);
     const shared = requireRepo(cfg,'hci','https://git.test','shared');
     assert.equal(labelsFor('bug',shared,'hci'),'bug,product::hci');
     assert.throws(() => labelsFor('product::scp',shared,'hci'));
-    assert.throws(() => requireRepo(cfg,'hci','https://git.test','scp'));
+    assert.throws(() => requireRepo(cfg,'acg','https://git.test','scp'));
+    assert.equal(requireRepo(cfg,'hci','https://git.test','scp').project,'https://git.test/scp');
     assert.throws(() => requireRepo(cfg,'hci','https://other.test','https://git.test/shared'));
     assert.equal(publicRepos([shared])[0].token,undefined);
     const mock = { query:async (sql, params) => {
@@ -106,7 +117,8 @@ test('共享仓库按历史来源、产品标签筛选和提单，专属仓库�
         return [[{issue_url:'https://git.test/shared/-/issues/19'},{issue_url:'https://git.test/unrelated/-/issues/21'}]];
     }};
     const queries = await issueQueries(mock,shared,'hci','https://git.test','bug');
-    assert.deepEqual(queries.map(q => q.get('labels')), ['bug,product::hci','bug,product::hci_sec','bug']);
+    // 合并后共享仓库的旧产品标签（hci_sec/scp/ske/ske_business）都归属当前产品
+    assert.deepEqual(queries.map(q => q.get('labels')), ['bug,product::hci','bug,product::hci_sec','bug,product::scp','bug,product::ske','bug,product::ske_business','bug']);
     assert.deepEqual(queries.flatMap(q => q.getAll('iids[]')), ['19']);
 });
 

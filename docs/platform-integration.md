@@ -2,11 +2,11 @@
 
 > 本文档为平台改版说明与产品口径背景参考；开发规范、验收规则、变更边界与运维约定以仓库根 [`AGENTS.md`](../AGENTS.md) 为唯一事实来源。
 
-本包以原项目的 Express、MySQL 和 Web_UI 为基础。启动入口仍是 `npm start`。顶部产品选择器作用于当前标签页，页面地址可用于刷新、收藏和分享。产品选择器**不提供“全部产品”**，未指定时默认进入 HCI；切换具体产品后会重新加载业务数据。在详情页切换会返回相应列表。地址里的 `platform_product` 只接受产品目录中的编码（`hci`/`scp`/`acg`），其它值（含历史链接里的 `all`）会自动回落到 HCI 并改写地址栏。
+本包以原项目的 Express、MySQL 和 Web_UI 为基础。启动入口仍是 `npm start`。顶部产品选择器作用于当前标签页，页面地址可用于刷新、收藏和分享。产品选择器**不提供“全部产品”**，未指定时默认进入 HCI；切换具体产品后会重新加载业务数据。在详情页切换会返回相应列表。地址里的 `platform_product` 只接受产品目录中的编码（`hci`/`hosted_cloud`/`acg`），其它值（含历史链接里的 `all` 与合并前的 `scp`）会自动回落到 HCI&SCP 并改写地址栏。
 
 ## 前端框架与构建
 
-首页和 `/app.html` 使用同一套 Vue 3 + TypeScript 应用。框架入口在 `frontend/src/main.ts`，应用布局以新平台的 `App.vue`、`AppShell.vue` 为基础，使用 Vue Router、Pinia、Naive UI 和 Vite。顶栏产品库、环境归属、监控接入和升级中心使用 Vue 组件。侧栏沿用新平台的五个分类：观测与分析、环境与资源、运维与交付、团队与协作、系统管理。13 个菜单入口加上详情页，共 20 个页面路由。模型库在“运维与交付”下。各分类可以独立收起，浏览器记住折叠偏好。旧页面通过路由组件挂载原表单和控制器，离开时调用原清理逻辑，继续使用原 Express 接口。产品范围保存在标签页 URL 中。
+首页和 `/app.html` 使用同一套 Vue 3 + TypeScript 应用。框架入口在 `frontend/src/main.ts`，应用布局以新平台的 `App.vue`、`AppShell.vue` 为基础，使用 Vue Router、Pinia、Naive UI 和 Vite。顶栏产品库、环境归属、监控接入和升级中心使用 Vue 组件。侧栏沿用新平台的分类：观测与分析、环境与资源、运维与交付、知识与工具、团队与协作、系统管理。14 个菜单入口（含仅 HCI&SCP 可见的“问题管理”）加上详情页，共 21 个页面路由。模型库在“知识与工具”下，问题管理在“运维与交付”下。各分类可以独立收起，浏览器记住折叠偏好。旧页面通过路由组件挂载原表单和控制器，离开时调用原清理逻辑，继续使用原 Express 接口。产品范围保存在标签页 URL 中。
 
 随包提供编译资源 `Web_UI/console-assets`，按原方式启动服务即可使用。修改前端后，在 `source/frontend` 用 Node.js 24 运行 `npm ci` 和 `npm run build`。构建会先运行 TypeScript 检查，再更新原 Web_UI 目录中的 JS 和 CSS。`npm run dev` 会在源码变化时重新构建，预览沿用原 Express 服务。字体使用本机系统字体，可在 `Web_UI/css/base.css` 的 `--console-font` 统一替换。公共操作按钮、指标卡、列表分页、加载和空状态由 Naive UI 渲染。公共列表保留服务端与本地分页、可排序表头、列筛选、多选、固定列与行展开。修改历史业务表单仍在 `Web_UI` 对应页面进行。
 
@@ -38,11 +38,11 @@ npm start -- --debug
 
 | 顶部产品 | 历史产品编码 |
 | --- | --- |
-| HCI | HCI、HCI_SEC |
-| SCP | SCP、SKE、SKE_BUSINESS |
+| HCI&SCP | HCI、HCI_SEC、SCP、SKE、SKE_BUSINESS |
+| 托管云 | HOSTED_CLOUD |
 | ACG | ACG |
 
-产品选择用于查询、统计、详情、附件和业务操作的目标校验。历史编码保留原值。巡检和部分资源历史在写入时保存产品快照，计划依照所属计划或原始版本分类。`platform_product_code` 为空的历史记录不会出现在任何产品的列表里，只能由管理员在“环境归属”（`GET/PUT /api/platform-products/assignments`）中指定归属后恢复可见。升级历史有自己的兼容规则，见升级中心说明。产品选择是一项数据筛选功能，平台访问权限仍由原登录和业务权限控制。
+2026-12-23 起 HCI 与 SCP 合并为 HCI&SCP（内部编码沿用 `hci`），并新增托管云产品（`hosted_cloud`）；`scp`/`ske`/`ske_business`/`hci_sec` 统一归一为 `hci`，历史库数据由迁移 `database/migrations/20261223_181200_merge_hci_scp_product.sql` 归一。产品选择用于查询、统计、详情、附件和业务操作的目标校验。历史编码保留原值。巡检和部分资源历史在写入时保存产品快照，计划依照所属计划或原始版本分类。`platform_product_code` 为空的历史记录不会出现在任何产品的列表里，只能由管理员在“环境归属”（`GET/PUT /api/platform-products/assignments`）中指定归属后恢复可见。升级历史有自己的兼容规则，见升级中心说明。产品选择是一项数据筛选功能，平台访问权限仍由原登录和业务权限控制。
 
 ## 页面入口
 

@@ -1,10 +1,10 @@
 'use strict';
 const express = require('express');
 const session = require('./platform-session');
-const {productCodes, canonicalProduct} = require('./product-codes');
+const {productCodes, canonicalProduct, nameFor} = require('./product-codes');
 const codePattern = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 function catalog() {
-    return productCodes.map(code => ({code,name:code.toUpperCase(),parent:null}));
+    return productCodes.map(code => ({code,name:nameFor(code),parent:null}));
 }
 function scope(req, res, next) {
     const header = req.get('x-platform-product');

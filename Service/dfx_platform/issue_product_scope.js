@@ -6,7 +6,13 @@ const { canonicalProduct, aliasesFor } = require('../api_server/modules/product-
 function reposFor(config, code) {
     const repos = config.issue_repos || [];
     if (!code) return repos;
-    return repos.filter(repo => repo.product_label_prefix || (repo.products || []).some(value => canonicalProduct(value) === code));
+    return repos.filter(repo => {
+        if (repo.product_label_prefix) return true;
+        const products = Array.isArray(repo.products) ? repo.products : [];
+        // 未标注产品范围的历史仓库归 HCI&SCP 可见
+        if (!products.length) return code === 'hci';
+        return products.some(value => canonicalProduct(value) === code);
+    });
 }
 
 function canonical(baseUrl, project) {

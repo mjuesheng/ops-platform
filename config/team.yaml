@@ -1,22 +1,49 @@
 # 团队成员唯一来源
 # 所有需要"本团队人员"的功能统一引用此配置（顺序即展示顺序）
 #   - loadTeamConfig():         原始 {code,name} 列表
+#   - loadPersonalPlanConfig(): 个人月度计划人员（派生自 team）+ content_template
 #   - loadTeamMembersConfig():  问题页面团队过滤（派生自 team，同时含工号 + 姓名+工号）
 # 新增成员只需在此追加，业务方按需取用。
 team:
-  - { code: "63369",  name: "程祖钊" }
-  - { code: "59032",  name: "郝伟" }
-  - { code: "84417",  name: "黄京源" }
-  - { code: "49275",  name: "梁锦荣" }
-  - { code: "52253",  name: "刘荣飞" }
-  - { code: "79579",  name: "罗旭" }
-  - { code: "22582",  name: "卢正勇" }
-  - { code: "66513",  name: "彭希" }
-  - { code: "w62018", name: "丘瑞威" }
-  - { code: "14101",  name: "宋俊肖" }
-  - { code: "93776",  name: "汪仕鑫" }
-  - { code: "99823",  name: "吴伟鹏" }
-  - { code: "79816",  name: "许昌胜" }
-  - { code: "50624",  name: "严由欣" }
-  - { code: "94211",  name: "员佳毅" }
-  - { code: "88043",  name: "朱国方" }
+  - { code: "63369", name: "程祖钊", gitlab_username: "63369" }
+  - { code: "59032", name: "郝伟", gitlab_username: "59032" }
+  - { code: "84417", name: "黄京源", gitlab_username: "84417" }
+  - { code: "49275", name: "梁锦荣", gitlab_username: "49275" }
+  - { code: "52253", name: "刘荣飞", gitlab_username: "52253" }
+  - { code: "79579", name: "罗旭", gitlab_username: "79579" }
+  - { code: "22582", name: "卢正勇", gitlab_username: "22582" }
+  - { code: "66513", name: "彭希", gitlab_username: "66513" }
+  - { code: "w62018", name: "丘瑞威", gitlab_username: "62018" }
+  - { code: "14101", name: "宋俊肖", gitlab_username: "14101" }
+  - { code: "93776", name: "汪仕鑫", gitlab_username: "93776" }
+  - { code: "99823", name: "吴伟鹏", gitlab_username: "99823" }
+  - { code: "79816", name: "许昌胜", gitlab_username: "79816" }
+  - { code: "50624", name: "严由欣", gitlab_username: "50624" }
+  - { code: "94211", name: "员佳毅", gitlab_username: "94211" }
+  - { code: "88043", name: "朱国方", gitlab_username: "88043" }
+
+# 问题管理页「设置」入口的管理员工号：只有这些工号能增删改人员/仓库配置
+settings_admins:
+  - "52253"   # 刘荣飞
+  - "59032"   # 郝伟
+
+# 问题管理「责任田」默认值（仅首次启动 bootstrap 到 DB；之后的负责人/仓库/标签在页面配置）
+responsibility:
+  - { l1: "VT团队", l2: "容器团队", owner: "肖延峰" }
+  - { l1: "VT团队", l2: "虚机团队" }
+  - { l1: "VN团队", l2: "容器网络团队" }
+  - { l1: "VN团队", l2: "虚拟网络团队" }
+  - { l1: "VN团队", l2: "控制面团队" }
+  - { l1: "VN团队", l2: "网络数据面团队" }
+  - { l1: "中台团队", l2: "虚拟化团队" }
+  - { l1: "中台团队", l2: "OS团队" }
+  - { l1: "中台团队", l2: "可靠性团队" }
+  - { l1: "灾备团队", l2: "灾备团队" }
+  - { l1: "SCP团队", l2: "SCP团队" }
+  - { l1: "LMT团队", l2: "LMT团队" }
+  - { l1: "UEDC团队", l2: "UEDC团队" }
+
+# 个人月度计划模板（原 personal_plan.yaml，点击"插入模板"时填充）
+# OKR 事项为单行文本，事项间用空格分隔
+content_template: |
+  1、OKR事项：事项1： 事项2：

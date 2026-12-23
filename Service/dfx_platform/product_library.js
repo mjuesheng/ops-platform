@@ -255,7 +255,8 @@ function moduleOptions(cards) {
 
 function selectedRelease(data, product) {
     if (!product) return data;
-    const cards = data.cards.filter(card => canonicalProduct(card.product_id) === product);
+    const scope = canonicalProduct(product) || product;
+    const cards = data.cards.filter(card => canonicalProduct(card.product_id) === scope);
     // Only published cards have product evidence. The manifest exclusion count is release-wide.
     return { ...data, cards, card_count: cards.length, excluded_card_count: null };
 }

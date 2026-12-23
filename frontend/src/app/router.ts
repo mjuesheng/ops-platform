@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
 import LegacyPage from './LegacyPage.vue';
 import UpgradePage from '../modules/upgrades/UpgradePage.vue';
+import IssuePage from '../modules/issues/IssuePage.vue';
 
 export const titles: Record<string, string> = {
   dashboard: '运维看板',
@@ -22,6 +23,7 @@ export const titles: Record<string, string> = {
   'experience-library': '知识库',
   'special-check': '专项检查',
   'pipeline-detail': '流水线详情',
+  issues: '问题管理',
 };
 
 export const router = createRouter({
@@ -33,6 +35,12 @@ export const router = createRouter({
       name: 'upgrades',
       component: UpgradePage,
       meta: { title: '环境升级' },
+    },
+    {
+      path: '/issues',
+      name: 'issues',
+      component: IssuePage,
+      meta: { title: '问题管理' },
     },
     ...window.legacyConsole.names.map((name) => ({
       name,

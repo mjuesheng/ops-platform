@@ -127,6 +127,22 @@ vi.mock('naive-ui', async () => {
           h('span', { class: 'n-tag-stub', 'data-type': props.type }, slots.default?.());
       },
     }),
+    NAlert: defineComponent({
+      props: ['type', 'showIcon', 'title', 'bordered', 'closable'],
+      setup(props, { slots }) {
+        return () =>
+          h(
+            'div',
+            {
+              class: 'n-alert-stub',
+              'data-type': props.type,
+              role: 'alert',
+            },
+            [props.title, slots.default?.()],
+          );
+      },
+    }),
+    useMessage: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
   };
 });
 
@@ -245,6 +261,7 @@ describe('AlertRulesPanel · 告警规则配置', () => {
     await flushPromises();
 
     expect(w.text()).toContain('仅平台管理员可修改告警规则，当前为只读视图。');
+    expect(w.find('.alert-rules-readonly').attributes('data-type')).toBe('warning');
     expect(
       w.findAll('.n-switch-stub').every((node) => node.attributes('disabled') !== undefined),
     ).toBe(true);
@@ -279,6 +296,7 @@ describe('AlertRulesPanel · 告警规则配置', () => {
       ],
     });
     expect(w.text()).toContain('已保存并生效');
+    expect(w.find('.alert-rules-feedback').attributes('data-type')).toBe('success');
     expect(w.emitted('saved')?.[0]).toEqual([{ enabled: 1, total: 2 }]);
     expect(w.findAll('button').find((b) => b.text().includes('保存配置'))?.attributes('disabled')).toBeDefined();
     w.unmount();
@@ -336,6 +354,7 @@ describe('AlertRulesPanel · 告警规则配置', () => {
     await flushPromises();
 
     expect(w.text()).toContain('保存告警规则失败');
+    expect(w.find('.alert-rules-feedback').attributes('data-type')).toBe('error');
     expect(w.findAll('button').find((b) => b.text().includes('保存配置'))?.attributes('disabled')).toBeUndefined();
     w.unmount();
   });
@@ -350,6 +369,7 @@ describe('AlertRulesPanel · 告警规则配置', () => {
     await flushPromises();
 
     expect(w.text()).toContain('已保存，但 Prometheus 重载失败：invalid rule file');
+    expect(w.find('.alert-rules-feedback').attributes('data-type')).toBe('warning');
     w.unmount();
   });
 
@@ -368,6 +388,7 @@ describe('AlertRulesPanel · 告警规则配置', () => {
     await flushPromises();
 
     expect(w.text()).toContain('读取告警规则失败');
+    expect(w.find('.alert-rules-error').attributes('data-type')).toBe('error');
     await w.findAll('button').find((b) => b.text().includes('重试'))!.trigger('click');
     await flushPromises();
     expect(w.text()).toContain('主机采集不可达');

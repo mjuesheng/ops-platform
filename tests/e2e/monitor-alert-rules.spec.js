@@ -152,7 +152,7 @@ test('告警中心排版、告警状态与规则页面配置（暗色与浅色�
     await firingRow.getByRole('button', { name: '确认' }).click();
     await expect(alertCard).not.toContainText('主机 CPU 使用率过高');
     await expect(alertCard).toContainText('共 1 条');
-    await expect(page.locator('.toast')).toContainText('告警已确认');
+    await expect(page.locator('.n-message').filter({ hasText: '告警已确认' })).toBeVisible();
     expect(ackBodies).toEqual([{ key: 'alert-cpu' }]);
 
     for (const theme of ['dark', 'light']) {
@@ -163,20 +163,20 @@ test('告警中心排版、告警状态与规则页面配置（暗色与浅色�
         await page.screenshot({ path: path.join(shotDir, `live-${theme}.png`), fullPage: false });
     }
 
-    // 历史告警：按时间范围展示触发记录与确认状态
+    // 历史告警：按时间范围展示触发记录与恢复状态（不再展示确认列）
     await monitor.getByRole('tab', { name: '历史告警' }).click();
     const historyCard = monitor.locator('.monitor-history-card');
     await expect(historyCard).toBeVisible();
     await expect(historyCard).toContainText('历史告警');
     await expect(historyCard).toContainText('共 2 条');
+    await expect(historyCard.locator('thead th').filter({ hasText: '确认' })).toHaveCount(0);
+    await expect(historyCard.locator('.alert-history-ack-tag')).toHaveCount(0);
     const resolvedRow = historyCard.getByRole('row').filter({ hasText: '主机 CPU 使用率过高' });
     await expect(resolvedRow.locator('.alert-history-state-tag')).toHaveText('已恢复');
     await expect(resolvedRow).toContainText('1 小时 30 分钟');
-    await expect(resolvedRow.locator('.alert-history-ack-tag')).toHaveText('已确认');
     const activeRow = historyCard.getByRole('row').filter({ hasText: '主机内存使用率过高' });
     await expect(activeRow.locator('.alert-history-state-tag')).toHaveText('告警中');
     await expect(activeRow).toContainText('2 分钟');
-    await expect(activeRow.locator('.alert-history-ack-tag')).toHaveText('未确认');
     expect(Number(historyQueries[0].end) - Number(historyQueries[0].start)).toBe(7 * 86400);
 
     const beforeRange = historyQueries.length;

@@ -12,6 +12,7 @@ import {
   watch,
 } from 'vue';
 import {
+  NAlert,
   NButton,
   NDataTable,
   NDatePicker,
@@ -19,6 +20,7 @@ import {
   NSelect,
   NSpin,
   NTag,
+  useMessage,
 } from 'naive-ui';
 import type { DataTableColumn } from 'naive-ui';
 import { ExternalLink, Plus, RefreshCw } from 'lucide-vue-next';
@@ -39,6 +41,7 @@ import type { AlertHistoryItem, HostDashboard, MonitorAlert, Overview } from './
 type AlertDimension = 'live' | 'history' | 'config';
 
 const props = defineProps<{ mode: 'dashboard' | 'alerts' }>();
+const message = useMessage();
 const product = window.PlatformProduct.current();
 const inventory = ref<Overview>();
 const selected = ref<number | null>(null);
@@ -316,22 +319,6 @@ const historyColumns: DataTableColumn<AlertHistoryItem>[] = [
     align: 'center',
     render: (row) => durationText(row.duration_seconds),
   },
-  {
-    title: '确认',
-    key: 'acked',
-    width: 96,
-    align: 'center',
-    render: (row) =>
-      h(
-        NTag,
-        {
-          size: 'small',
-          class: 'alert-history-ack-tag',
-          type: row.acked ? 'success' : 'default',
-        },
-        { default: () => (row.acked ? '已确认' : '未确认') },
-      ),
-  },
 ];
 let controller: AbortController | undefined;
 
@@ -421,9 +408,9 @@ async function acknowledge(row: MonitorAlert) {
     );
     // 已确认的告警归入历史告警，下次进入历史维度时重新读取。
     history.value = undefined;
-    window.showToast?.('告警已确认', 'success');
+    message.success('告警已确认');
   } catch (err) {
-    window.showToast?.(err instanceof Error ? err.message : '告警确认失败', 'error');
+    message.error(err instanceof Error ? err.message : '告警确认失败');
   } finally {
     acking.value = '';
   }
@@ -670,12 +657,12 @@ onBeforeUnmount(() => {
             </span>
           </div>
         </div>
-        <div v-if="error" class="monitor-error" role="alert">
-          {{ error }}
-          <span class="monitor-error-actions">
+        <NAlert v-if="error" type="error" show-icon class="alert-feedback">
+          <div class="alert-feedback-row">
+            <span>{{ error }}</span>
             <NButton size="small" @click="refresh(true)">重试</NButton>
-          </span>
-        </div>
+          </div>
+        </NAlert>
         <NSpin
           v-else-if="!alerts"
           size="small"
@@ -724,12 +711,12 @@ onBeforeUnmount(() => {
               <span class="monitor-muted">共 {{ history?.length || 0 }} 条</span>
             </span>
           </div>
-          <div v-if="error" class="monitor-error" role="alert">
-            {{ error }}
-            <span class="monitor-error-actions">
+          <NAlert v-if="error" type="error" show-icon class="alert-feedback">
+            <div class="alert-feedback-row">
+              <span>{{ error }}</span>
               <NButton size="small" @click="refresh()">重试</NButton>
-            </span>
-          </div>
+            </div>
+          </NAlert>
           <NSpin
             v-else-if="!history"
             size="small"
@@ -823,6 +810,15 @@ onBeforeUnmount(() => {
   color: var(--muted);
   font-size: 12px;
   margin-bottom: 10px;
+}
+.alert-feedback {
+  margin-bottom: 10px;
+}
+.alert-feedback-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 .monitor-error {
   display: flex;

@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
+const messageMock = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn(),
+}));
+
 vi.mock('naive-ui', async () => {
   const { defineComponent, h } = await import('vue');
   return {
@@ -133,6 +140,22 @@ vi.mock('naive-ui', async () => {
       emits: ['update:value'],
       setup: () => () => h('input', { class: 'n-input-number-stub' }),
     }),
+    NAlert: defineComponent({
+      props: ['type', 'showIcon', 'title', 'bordered', 'closable'],
+      setup(props, { slots }) {
+        return () =>
+          h(
+            'div',
+            {
+              class: 'n-alert-stub',
+              'data-type': props.type,
+              role: 'alert',
+            },
+            [props.title, slots.default?.()],
+          );
+      },
+    }),
+    useMessage: () => messageMock,
   };
 });
 
@@ -206,6 +229,10 @@ function response(body: unknown, ok = true) {
 
 beforeEach(() => {
   setProduct('hci');
+  messageMock.success.mockClear();
+  messageMock.error.mockClear();
+  messageMock.warning.mockClear();
+  messageMock.info.mockClear();
   fetchMock = vi.fn((url: string) => {
     if (url === '/api/platform-monitor') return response(OVERVIEW);
     if (url.startsWith('/api/platform-monitor/host-dashboard/1')) return response(BOARD);
@@ -382,7 +409,7 @@ describe('MonitoringCenter · 告警中心', () => {
     const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
     await flushPromises();
 
-    expect(w.find('.monitor-error').text()).toContain('告警查询失败');
+    expect(w.find('.alert-feedback').text()).toContain('告警查询失败');
     const retry = w.findAll('button').find((b) => b.text().includes('重试'));
     expect(retry).toBeTruthy();
     await retry!.trigger('click');
@@ -392,8 +419,6 @@ describe('MonitoringCenter · 告警中心', () => {
   });
 
   it('实时告警可确认，确认后移出实时列表并归入历史告警', async () => {
-    const toast = vi.fn();
-    window.showToast = toast;
     const ackCalls: { url: string; init?: RequestInit }[] = [];
     const historyCalls: string[] = [];
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
@@ -438,22 +463,20 @@ describe('MonitoringCenter · 告警中心', () => {
     expect(w.findAll('.alert-ack-btn')).toHaveLength(0);
     expect(live().text()).toContain('当前筛选下没有告警');
     expect(live().text()).toContain('共 0 条');
-    expect(toast).toHaveBeenCalledWith('告警已确认', 'success');
+    expect(messageMock.success).toHaveBeenCalledWith('告警已确认');
 
-    // 确认后进入历史告警：重新读取并展示已确认、已恢复的条目
+    // 确认后进入历史告警：重新读取并展示已恢复的条目
     await w.findAll('.alert-dim-tab')[1].trigger('click');
     await flushPromises();
     expect(historyCalls).toHaveLength(1);
     const historyPanel = w.find('[data-alert-dimension="history"]');
     expect(historyPanel.text()).toContain('A告警');
     expect(historyPanel.text()).toContain('已恢复');
-    expect(historyPanel.text()).toContain('已确认');
+    expect(historyPanel.findAll('th').map((th) => th.text())).not.toContain('确认');
     w.unmount();
   });
 
   it('确认失败时提示错误且不标记已确认', async () => {
-    const toast = vi.fn();
-    window.showToast = toast;
     fetchMock.mockImplementation((url: string) => {
       if (url === '/api/platform-monitor/alerts') {
         return response([
@@ -471,7 +494,7 @@ describe('MonitoringCenter · 告警中心', () => {
 
     await w.find('.alert-ack-btn').trigger('click');
     await flushPromises();
-    expect(toast).toHaveBeenCalledWith('告警已恢复，无法确认', 'error');
+    expect(messageMock.error).toHaveBeenCalledWith('告警已恢复，无法确认');
     expect(w.findAll('.alert-ack-tag')).toHaveLength(0);
     expect(w.findAll('.alert-ack-btn')).toHaveLength(1);
     w.unmount();
@@ -516,8 +539,7 @@ describe('MonitoringCenter · 告警中心', () => {
     expect(historyPanel.text()).toContain('待触发');
     expect(historyPanel.text()).toContain('2 分钟');
     expect(historyPanel.text()).toContain('2 小时');
-    expect(historyPanel.text()).toContain('已确认');
-    expect(historyPanel.text()).toContain('未确认');
+    expect(historyPanel.findAll('th').map((th) => th.text())).not.toContain('确认');
     expect(w.findAll('.alert-history-state-tag').map((tag) => tag.attributes('data-type'))).toEqual([
       'error',
       'success',

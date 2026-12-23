@@ -142,19 +142,22 @@ async function loadStageInputs(db, resultIds) {
  *   - 待跟进：AI 已产出、等人裁决/提交/补充/重新指示，或 AI 判定需人工
  *   - 待下发：已裁决未入批、或动作已选择等待下发
  *   - AI处理中：动作在跑
- *   - 已闭环：closed / 非人工类的 no_review
+ *   - 已闭环：closed（走过审核/下发/处理流程后结束）
+ *   - 无需处理：非人工类的 no_review（一开始判定就是 known_bug /
+ *     known_non_bug，从没产生过动作）。两者都算"结束"，但口径必须分开：
+ *     合在一起时「已闭环」会把大量从没处理过的条目混进来。
  *
  * pending = 未处理 + 待跟进 + 待下发，保证分项之和可自证。
  * without_item 不参与求和，只提示旧数据缺问题项，已按未处理计。
  */
 function classifyStage(verdict, stage, rv, dispatched) {
     const manual = verdict === 'manual_processing';
-    if (stage === 'closed') return 'done';
+    if (stage === 'closed') return 'closed';
     if (stage === 'ai_processing') return 'processing';
     if (stage === 'queued') return 'queued';
     if (stage === 'no_review') {
-        // 非人工类 no_review 是终态；待人工处理则是没下发过的首次待办
-        return manual ? (dispatched ? 'followup' : 'untouched') : 'done';
+        // 非人工类 no_review 是终态但从未处理过；待人工处理则是没下发过的首次待办
+        return manual ? (dispatched ? 'followup' : 'untouched') : 'skipped';
     }
     // 已裁决未入批：人已经审过了，只是在等下一批下发，不能算"从没处理过"
     if (stage === 'review_pending_diagnosed' && rv
@@ -175,7 +178,7 @@ function computeStageCounts(inputs) {
 
     const out = {
         pending: 0, untouched: 0, followup: 0, queued: 0,
-        processing: 0, done: 0, without_item: 0,
+        processing: 0, done: 0, closed: 0, skipped: 0, without_item: 0,
     };
 
     for (const a of anomalies) {
@@ -202,7 +205,12 @@ function computeStageCounts(inputs) {
 
         const dispatched = (actionsByItem[item && item.id] || []).length > 0;
         const bucket = classifyStage(a.verdict, stage, rv, dispatched);
-        if (bucket === 'done') { out.done += 1; continue; }
+        if (bucket === 'closed' || bucket === 'skipped') {
+            out.done += 1;                      // done = closed + skipped，保留给旧消费方
+            if (bucket === 'closed') out.closed += 1;
+            else out.skipped += 1;
+            continue;
+        }
 
         out.pending += 1;
         if (bucket === 'untouched') out.untouched += 1;

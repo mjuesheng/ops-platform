@@ -166,10 +166,36 @@ describe('pending 缺诊断 → 告警不拒收（诊断漏跑要能在页面上
         expect(r.warnings).toHaveLength(0);
     });
 
-    test('非 pending 不带诊断不告警', () => {
-        const r = ri.validateReport({ anomalies: [{ uuid: U, verdict: 'known_bug' }] }, 'v2');
+    test('非 pending 已诊断但缺 argument → 422，不落库', () => {
+        const r = ri.validateReport({
+            anomalies: [{ uuid: U, verdict: 'known_bug', disposition: 'known_issue' }],
+        }, 'v2');
+        expect(r.ok).toBe(false);
+        expect(r.httpStatus).toBe(422);
+        expect(r.code).toBe('DIAGNOSIS_ARGUMENT_REQUIRED');
+        expect(r.detail.errors[0]).toMatchObject({
+            index: 0, uuid: U, reason: 'missing_disposition_argument',
+        });
+    });
+
+    test('已诊断且 argument 缺 claim/derivation → 422', () => {
+        const r = ri.validateReport({ anomalies: [{
+            uuid: U, verdict: 'suspected_bug', disposition: 'product_issue',
+            disposition_argument: { evidence: ['x'] },
+        }] }, 'v2');
+        expect(r.ok).toBe(false);
+        expect(r.code).toBe('DIAGNOSIS_ARGUMENT_REQUIRED');
+        expect(r.detail.errors[0].reason).toBe('incomplete_disposition_argument');
+        expect(r.detail.errors[0].missing).toEqual(['claim', 'derivation']);
+    });
+
+    test('规范 argument（claim + derivation）→ 通过', () => {
+        const r = ri.validateReport({ anomalies: [{
+            uuid: U, verdict: 'suspected_bug', disposition: 'product_issue',
+            disposition_confidence: 'high', disposition_evidence: ['oom'], diagnosis_note: '内存泄漏',
+            disposition_argument: { claim: '内存泄漏', derivation: ['内存持续上涨'] },
+        }] }, 'v2');
         expect(r.ok).toBe(true);
-        expect(r.warnings).toHaveLength(0);
     });
 
     test('uuid 缺失仍硬拒（脏数据不能借这个口子混进来）', () => {
@@ -495,6 +521,59 @@ describe('/api/reports/json 真的会拒收探针（真实请求）', () => {
         expect(updateSql).toContain('source_task_id = COALESCE');
     });
 
+    test('legacy 报告带 AI 诊断 → 走规范 upsert，disposition/diagnosis_note 落库，旧重复行退场', async () => {
+        const taskRow = { id: 1, result_id: 'task_20261110191016_1ab61b5f' };
+        const conn = {
+            beginTransaction: jest.fn(async () => {}),
+            query: jest.fn(async (sql) => {
+                const s = String(sql);
+                if (/^\s*INSERT INTO testclaw_anomalies/i.test(s)) return [{ insertId: 9, affectedRows: 1 }, []];
+                if (/^\s*SELECT/i.test(s)) return [[], []];
+                return [{ affectedRows: 1 }, []];
+            }),
+            commit: jest.fn(async () => {}),
+            rollback: jest.fn(async () => {}),
+            release: jest.fn(),
+        };
+        const scopedPool = {
+            query: jest.fn(async (sql) => (/WHERE result_id = \?/.test(String(sql)) ? [[taskRow], []] : [[], []])),
+            getConnection: jest.fn(async () => conn),
+        };
+        testclaw.init(scopedPool, { query: jest.fn(async () => [[], []]) }, {
+            loadReportConfig: () => ({ max_file_size_mb: 50 }),
+        });
+        const scopedApp = express();
+        scopedApp.use(express.json());
+        scopedApp.use(testclaw.router);
+
+        const res = await request(scopedApp).post('/api/reports/json').send({
+            name: 'hci-198.51.100.127 20261110_010155 运维报告',
+            content: JSON.stringify({
+                task_id: 'task_20261110191016_1ab61b5f',
+                env_context: { cluster_ip: '198.51.100.127' },
+                stats: {},
+                anomalies: [{
+                    source: '专项检查', verdict: 'suspected_bug', verdict_label: '疑似缺陷',
+                    is_actionable: true,
+                    disposition: 'product_issue', disposition_confidence: 0.9,
+                    disposition_evidence: ['e1'], diagnosis_note: '磁盘告警阈值偏低',
+                    raw_data: { uuid: 'u-1', raw_check: { 名称: '检查A', description: '检查A失败' } },
+                }],
+            }),
+        });
+        expect(res.status).toBe(200);
+        const ins = conn.query.mock.calls
+            .map(c => ({ sql: String(c[0]), params: c[1] }))
+            .find(c => /INSERT INTO testclaw_anomalies/.test(c.sql));
+        expect(ins).toBeTruthy();
+        expect(ins.params[11]).toBe('product_issue');
+        expect(String(ins.params[15])).toContain('磁盘告警阈值偏低');
+        const retire = conn.query.mock.calls.map(c => String(c[0]))
+            .find(s => /UPDATE testclaw_anomalies SET is_current = 0/.test(s));
+        // NULL 行必须能退场，否则旧接口重推的重复异常会一直显示
+        expect(retire).toContain('source_item_key IS NULL OR source_item_key NOT IN');
+    });
+
     test('合法环境名但库中未登记 → 422，不落库', async () => {
         const res = await post({
             name: 'hci-198.51.100.127 20261110_010155 运维报告',
@@ -541,6 +620,12 @@ describe('异常类型字段提取（多产品操作日志）', () => {
         const f = ri.extractMachineFields(
             { source: '操作日志' }, { raw_log: { api_type: 'login', path: '/api/v1/login' } });
         expect(f.type).toBe('login');
+    });
+    test('只识别规范字段 disposition_argument，不接受 argument 别名', () => {
+        const a = ri.extractMachineFields({ source: '告警', argument: { claim: 'x' } }, {});
+        expect(a.disposition_argument).toBeNull();
+        const b = ri.extractMachineFields({ source: '告警', disposition_argument: { claim: 'y' } }, {});
+        expect(JSON.parse(b.disposition_argument)).toEqual({ claim: 'y' });
     });
 });
 

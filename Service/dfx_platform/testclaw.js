@@ -526,46 +526,19 @@ router.post('/api/reports/json', async (req, res) => {
             }
 
             if (anomalies.length > 0) {
-                const anomalyValues = anomalies.map(a => {
-                    const raw = a.raw_data || {};
-                    // 新格式：type/description 在 raw_data 内部，顶层可能为空
-                    // type 统一从 raw_data 内部提取（优先级高于顶层 a.type），确保新格式 raw_log.type 优先于 otype
-                    const source = a.source || '';
-                    let type = '';
-                    // SCP 的 /ulogs 没有 type：操作名在 action，对象类型在 object_type；
-                    // ACG 控制台日志用 api_type。少这几个字段时 SCP/ACG 的类型列会整列空白。
-                    if (source === '操作日志') type = raw.raw_log?.type || raw.raw_log?.otype || raw.raw_log?.alert_type
-                        || raw.raw_log?.action || raw.raw_log?.api_type || raw.raw_log?.object_type || a.type || '';
-                    else if (source === '前台告警') type = raw.raw_alert?.type || raw.raw_alert?.alert_type || raw.raw_alert?.object_type || a.type || '';
-                    else if (source === '专项检查') type = raw.raw_check?.['名称'] || raw.raw_check?.name || a.type || '';
-                    else if (source === '测试日志') type = raw.log_path ? '测试日志' : (a.type || '');
-                    if (!type) type = a.type || '';
-                    // description 统一从 raw_data 内部优先提取
-                    let description = (raw.all_descriptions || [])[0] || raw.description || raw.raw_log?.description || raw.raw_alert?.description || a.description || '';
-                    const matchResult = raw.match_result || a.match_result || {};
-                    return [
-                        finalResultId,
-                        source || null,
-                        type || null,
-                        description || null,
-                        a.verdict || null,
-                        a.verdict_label || null,
-                        a.is_actionable ? 1 : 0,
-                        matchResult.match_percent || null,
-                        matchResult.experience_id || null,
-                        matchResult.经验描述 || null,
-                        matchResult.经验依据 || null,
-                        JSON.stringify(raw)
-                    ];
+                // 旧版 JSON 上报（push_to_dfx.py）也走与 v2 一致的规范 upsert：
+                // 原来这里直接 INSERT，既丢 disposition/diagnosis_note（AI 诊断恰好只在这条
+                // 链路上带过来），又会在每次重推时重复插入一批没有 source_item_key 的异常行。
+                await reportIngest.upsertAnomalies({ log }, connection, {
+                    resultId: finalResultId,
+                    anomalies,
+                    protocolVersion: reportIngest.REPORT_PROTOCOL_V2,
+                    checkCompleteness: 'complete',
                 });
                 await connection.query(
-                    `INSERT INTO testclaw_anomalies
-                     (result_id, source, type, description, verdict, verdict_label,
-                      is_actionable, match_percent, experience_id, experience_desc,
-                      experience_basis, raw_data)
-                     VALUES ?`,
-                    [anomalyValues]
-                );
+                    `UPDATE testclaw_results_new
+                        SET machine_revision = COALESCE(machine_revision, 0) + 1
+                      WHERE result_id = ?`, [finalResultId]);
             }
 
             await connection.commit();
@@ -1696,6 +1669,9 @@ function buildResultListRow(r, maintainerMap, manualMap, stageMap) {
         review_queued: stageMap && stageMap.has(r.result_id) ? stageMap.get(r.result_id).queued : null,
         review_processing: stageMap && stageMap.has(r.result_id) ? stageMap.get(r.result_id).processing : null,
         review_done: stageMap && stageMap.has(r.result_id) ? stageMap.get(r.result_id).done : null,
+        // done 再拆开：closed 是走过审核/下发后结束，skipped 是一开始就无需处理
+        review_closed: stageMap && stageMap.has(r.result_id) ? stageMap.get(r.result_id).closed : null,
+        review_skipped: stageMap && stageMap.has(r.result_id) ? stageMap.get(r.result_id).skipped : null,
         review_without_item: stageMap && stageMap.has(r.result_id) ? stageMap.get(r.result_id).without_item : null,
     };
 }
@@ -1735,7 +1711,8 @@ function computeVerdictStats(anomalies) {
 async function computeAnomalySummary(resultId) {
     const empty = {
         total: 0, pending: 0, untouched: 0, followup: 0, queued: 0,
-        processing: 0, done: 0, reviewable: 0, undelivered: 0, dispatchable: 0,
+        processing: 0, done: 0, closed: 0, skipped: 0,
+        reviewable: 0, undelivered: 0, dispatchable: 0,
     };
     const [anoms] = await pool.query(
         `SELECT id, verdict FROM ${productScope.rows('testclaw_anomalies')} WHERE result_id = ? AND is_current = 1`, [resultId]);
@@ -1789,8 +1766,11 @@ async function computeAnomalySummary(resultId) {
         const bucket = (rv && rv.processing_state === 'processing')
             ? 'processing' : resultStage.classifyStage(anom.verdict, stage, rv, dispatched);
         if (bucket === 'processing') summary.processing++;
-        else if (bucket === 'done') summary.done++;
-        else {
+        else if (bucket === 'closed' || bucket === 'skipped') {
+            summary.done++;                     // 兼容旧前端：done = closed + skipped
+            if (bucket === 'closed') summary.closed++;
+            else summary.skipped++;
+        } else {
             summary.pending++;
             if (bucket === 'untouched') summary.untouched++;
             else if (bucket === 'queued') summary.queued++;

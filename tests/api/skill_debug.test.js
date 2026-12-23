@@ -194,6 +194,29 @@ describe('listBranchSkills：一个 SSH 查完所有技能', () => {
         expect(r.detail).toMatch(/Connection refused/);
         expect(r.results).toEqual([{ slug: 'env-ops', type: 'skill', exists: false, commit: null }]);
     });
+
+    test('SSH 瞬断（kex reset）时只读探测重试一次而不是直接报不可达', async () => {
+        let attempts = 0;
+        skillSync.runRemote.mockImplementation(async (ip, pw, cmd) => {
+            if (/skillhub status/.test(cmd)) {
+                return { code: 0, stdout: JSON.stringify({ capabilityDirectory: '/root/.codex' }), stderr: '' };
+            }
+            attempts += 1;
+            if (attempts === 1) {
+                return {
+                    code: 255, stdout: '',
+                    stderr: 'kex_exchange_identification: read: Connection reset by peer\nConnection reset by 10.1.1.1 port 22',
+                };
+            }
+            return { code: 0, stdout: 'env-ops\tok\t3ae3579\n', stderr: '' };
+        });
+        const r = await skillDebug.listBranchSkills({
+            cloudIp: IP, password: PW, hubProvider: HUB, slugs: ['env-ops'], branch: 'main',
+        });
+        expect(r.ok).toBe(true);
+        expect(r.results).toEqual([{ slug: 'env-ops', type: 'skill', exists: true, commit: '3ae3579' }]);
+        expect(skillSync.runRemote.mock.calls.filter(c => /git ls-remote/.test(c[2]))).toHaveLength(2);
+    });
 });
 
 describe('installDebug：拉分支覆盖', () => {

@@ -31,7 +31,7 @@ function anomaliesOf(n) {
 describe('computeStageCounts · 基础分类', () => {
     test('没有异常 → 全 0', () => {
         expect(computeStageCounts(build({ anomalies: [] })))
-            .toEqual({ pending: 0, untouched: 0, followup: 0, queued: 0, processing: 0, done: 0, without_item: 0 });
+            .toEqual({ pending: 0, untouched: 0, followup: 0, queued: 0, processing: 0, done: 0, closed: 0, skipped: 0, without_item: 0 });
     });
 
     test('全部闭环（动作到终态）→ 全算已闭环', () => {
@@ -42,7 +42,7 @@ describe('computeStageCounts · 基础分类', () => {
                      3: { id: 13, diagnose_state: 'done', process_state: 'review' } },
             actions: { 11: A.closed, 12: A.closed, 13: A.closed },
         }));
-        expect(r).toEqual({ pending: 0, untouched: 0, followup: 0, queued: 0, processing: 0, done: 3, without_item: 0 });
+        expect(r).toEqual({ pending: 0, untouched: 0, followup: 0, queued: 0, processing: 0, done: 3, closed: 3, skipped: 0, without_item: 0 });
     });
 
     test('全部「无需处理」→ 全算已闭环', () => {
@@ -51,7 +51,7 @@ describe('computeStageCounts · 基础分类', () => {
             items: { 1: { id: 11, process_state: 'none_needed' },
                      2: { id: 12, process_state: 'none_needed' } },
         }));
-        expect(r).toEqual({ pending: 0, untouched: 0, followup: 0, queued: 0, processing: 0, done: 2, without_item: 0 });
+        expect(r).toEqual({ pending: 0, untouched: 0, followup: 0, queued: 0, processing: 0, done: 2, closed: 0, skipped: 2, without_item: 0 });
     });
 
     test('无审核行 + AI 在跑 → 处理中', () => {
@@ -180,6 +180,8 @@ describe('computeStageCounts · 边界', () => {
         expect(r.done + r.processing + r.pending).toBe(10);
         // stage 优先：第 7 条虽有 done 审核行，但 stage 仍是 review_pending_undiagnosed
         expect(r.done).toBe(3);
+        expect(r.closed).toBe(1);
+        expect(r.skipped).toBe(2);
         expect(r.processing).toBe(1);
         expect(r.pending).toBe(6);
         expect(r.without_item).toBe(3);
@@ -199,8 +201,9 @@ describe('computeStageCounts · 边界', () => {
     });
 
     test('空/畸形输入不抛错', () => {
-        expect(computeStageCounts(null)).toEqual({ pending: 0, untouched: 0, followup: 0, queued: 0, processing: 0, done: 0, without_item: 0 });
-        expect(computeStageCounts({})).toEqual({ pending: 0, untouched: 0, followup: 0, queued: 0, processing: 0, done: 0, without_item: 0 });
+        const zero = { pending: 0, untouched: 0, followup: 0, queued: 0, processing: 0, done: 0, closed: 0, skipped: 0, without_item: 0 };
+        expect(computeStageCounts(null)).toEqual(zero);
+        expect(computeStageCounts({})).toEqual(zero);
     });
 });
 
@@ -291,25 +294,32 @@ describe('computeStageCounts · 倒着推：先认不用处理，剩下都是待
         expect(r.processing).toBe(1);
     });
 
-    test('三类之和恒等于异常总数（倒着推的必然结果）', () => {
+    test('三类之和恒等于异常总数，done 再拆成已闭环/无需处理', () => {
         const r = computeStageCounts({
             anomalies: [
                 { id: 1, verdict: 'known_bug' },        // 无 item → pending
                 { id: 2, verdict: 'known_non_bug' },    // 无 item → pending
-                { id: 3, verdict: 'known_non_bug' },    // no_review → done
+                { id: 3, verdict: 'known_non_bug' },    // no_review → skipped（无需处理）
                 { id: 4, verdict: 'manual_processing' },// no_review、没下发过 → 未处理
                 { id: 5, verdict: 'pending' },          // ai_processing → processing
+                { id: 6, verdict: 'suspected_bug' },    // closed → closed（人处理过）
             ],
             itemByAnomaly: new Map([
                 [3, { id: 13, process_state: 'none_needed' }],
                 [4, { id: 14, process_state: 'none_needed' }],
                 [5, { id: 15, diagnose_state: 'done', process_state: 'review' }],
+                [6, { id: 16, stage: 'closed', process_state: 'done' }],
             ]),
-            actionsByItem: { 15: [{ id: 1, action: 'diagnose', state: 'running' }] },
+            actionsByItem: {
+                15: [{ id: 1, action: 'diagnose', state: 'running' }],
+                16: [{ id: 2, action: 'submit_issue', state: 'issue_valid' }],
+            },
             reviewRowsByAnomaly: {},
         });
-        expect(r.done + r.processing + r.pending).toBe(5);
-        expect(r.done).toBe(1);
+        expect(r.done + r.processing + r.pending).toBe(6);
+        expect(r.done).toBe(2);                    // closed + skipped
+        expect(r.closed).toBe(1);                  // 只有走过流程的那条
+        expect(r.skipped).toBe(1);                 // 一开始就无需处理的那条
         expect(r.processing).toBe(1);
         expect(r.pending).toBe(3);
         // 第 4 条（待人工处理）从没下发过 → 未处理；连同两条无 item 共 3 条
@@ -348,9 +358,9 @@ describe('classifyStage · 分界线是"有没有下发过"', () => {
     });
 
     test('终态/执行态不受是否下发影响', () => {
-        expect(classifyStage('known_bug', 'no_review', null, false)).toBe('done');
-        expect(classifyStage('known_bug', 'no_review', null, true)).toBe('done');
-        expect(classifyStage('suspected_bug', 'closed', null, true)).toBe('done');
+        expect(classifyStage('known_bug', 'no_review', null, false)).toBe('skipped');
+        expect(classifyStage('known_bug', 'no_review', null, true)).toBe('skipped');
+        expect(classifyStage('suspected_bug', 'closed', null, true)).toBe('closed');
         expect(classifyStage('suspected_bug', 'ai_processing', null, true)).toBe('processing');
         expect(classifyStage('suspected_bug', 'queued', null, true)).toBe('queued');
     });

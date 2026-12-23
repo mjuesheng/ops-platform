@@ -66,12 +66,38 @@ describe('report_ingest · pending 异常缺失趋向四字段 → 告警入库'
         expect(r.warnings[0].missing).toEqual(['diagnosis_note']);
     });
 
-    test('非 pending 的异常不受这条约束（不要求趋向）', () => {
+    test('非 pending 异常不要求趋向四字段；有论证时照常通过', () => {
         const r = ing.validateReport({
-            anomalies: [{ uuid: uuid(2), verdict: 'known_bug', description: 'x' }],
+            anomalies: [{
+                uuid: uuid(2), verdict: 'diagnosed_by_human', description: 'x',
+                disposition: 'product_issue',
+                disposition_argument: { claim: '已知问题', derivation: ['匹配已知缺陷'] },
+            }],
         }, ing.REPORT_PROTOCOL_V2);
         expect(r.ok).toBe(true);
         expect(r.warnings).toEqual([]);
+    });
+
+    test('只有机器 verdict、没有诊断字段 → 不要求 disposition_argument', () => {
+        const r = ing.validateReport({
+            anomalies: [{
+                uuid: uuid(4), verdict: 'known_non_bug', description: '匹配已知非问题',
+                match_result: { matched: true, verdict: 'not_bug' },
+            }],
+        }, ing.REPORT_PROTOCOL_V2);
+        expect(r.ok).toBe(true);
+        expect(r.warnings).toEqual([]);
+    });
+
+    test('有 diagnosis_note 但没有 disposition → 仍算已诊断，缺论证 422', () => {
+        const r = ing.validateReport({
+            anomalies: [{
+                uuid: uuid(5), verdict: 'suspected_bug', description: 'x',
+                diagnosis_note: '排查后指向驱动',
+            }],
+        }, ing.REPORT_PROTOCOL_V2);
+        expect(r.ok).toBe(false);
+        expect(r.code).toBe('DIAGNOSIS_ARGUMENT_REQUIRED');
     });
 
     test('多个异常各自独立告警，能定位到条目', () => {
@@ -98,9 +124,10 @@ describe('report_ingest · pending 异常缺失趋向四字段 → 告警入库'
     });
 });
 
-describe('report_ingest · 结构化论证 disposition_argument（可选透传）', () => {
+describe('report_ingest · 结构化论证 disposition_argument（已诊断必填）', () => {
     const ARG = {
         claim: '服务异常退出，判为产品问题',
+        derivation: ['无重启计划即异常退出', '同型号节点可复现'],
         reasoning_mode: 'abduction',
         warrants: [{ id: 'W1', statement: '无重启计划即异常退出', strength: 'strong' }],
         hypotheses: [{ id: 'H1', statement: '产品问题', status: 'adopted' }],
@@ -109,22 +136,35 @@ describe('report_ingest · 结构化论证 disposition_argument（可选透传�
         qualifier: { level: 'medium', rationale: '日志缺失' },
     };
 
+    function diagnosedAnomaly(extra = {}) {
+        return pendingAnomaly(Object.assign({ verdict: 'suspected_bug', verdict_label: '疑似BUG' }, extra));
+    }
+
     test('合法对象 → 通过且无告警', () => {
         const r = ing.validateReport(
-            { anomalies: [pendingAnomaly({ disposition_argument: ARG })] },
+            { anomalies: [diagnosedAnomaly({ disposition_argument: ARG })] },
             ing.REPORT_PROTOCOL_V2);
         expect(r.ok).toBe(true);
         expect(r.warnings).toEqual([]);
     });
 
-    test('不是对象 → 只告警不拒收（旧技能本来就不带）', () => {
+    test('已诊断但缺 argument → 422，不落库', () => {
         const r = ing.validateReport(
-            { anomalies: [pendingAnomaly({ disposition_argument: 'not-an-object' })] },
+            { anomalies: [diagnosedAnomaly()] },
             ing.REPORT_PROTOCOL_V2);
-        expect(r.ok).toBe(true);
-        expect(r.warnings).toHaveLength(1);
-        expect(r.warnings[0].reason).toBe('invalid_disposition_argument');
-        expect(r.warnings[0].uuid).toBe(uuid(1));
+        expect(r.ok).toBe(false);
+        expect(r.code).toBe('DIAGNOSIS_ARGUMENT_REQUIRED');
+        expect(r.detail.errors[0].reason).toBe('missing_disposition_argument');
+        expect(r.detail.errors[0].uuid).toBe(uuid(1));
+    });
+
+    test('不是对象 → 422，不降级', () => {
+        const r = ing.validateReport(
+            { anomalies: [diagnosedAnomaly({ disposition_argument: 'not-an-object' })] },
+            ing.REPORT_PROTOCOL_V2);
+        expect(r.ok).toBe(false);
+        expect(r.code).toBe('DIAGNOSIS_ARGUMENT_REQUIRED');
+        expect(r.detail.errors[0].reason).toBe('invalid_disposition_argument');
     });
 
     test('extractMachineFields 把对象序列化成 JSON 列值', () => {

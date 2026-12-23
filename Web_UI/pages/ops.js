@@ -979,7 +979,11 @@ function renderThSmartTable() {
                         ],
                         [
                             { n: row.review_processing, label: 'AI处理中', color: 'var(--b)', tip: '已下发执行机，等回执' },
-                            { n: row.review_done,       label: '已闭环',   color: 'var(--g)', tip: '已闭环 / 无需处理' },
+                            // 旧接口没有 review_closed/skipped 时退回 done，至少不显示错
+                            { n: row.review_closed != null ? row.review_closed : (row.review_done || 0),
+                              label: '已闭环', color: 'var(--g)', tip: '经过审核/下发处理流程后结束' },
+                            { n: row.review_skipped || 0, label: '无需处理', color: 'var(--t2)',
+                              tip: '判定为已知BUG/已知非BUG，从一开始就不需要处理' },
                         ],
                     ], tail) + '</td>';
                 }

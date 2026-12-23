@@ -190,6 +190,23 @@ function looksLikeRealReport({ taskId, envName, clusterIp, envCtx }) {
 }
 
 /**
+ * “已诊断”的判定：必须有显式诊断产物。
+ * 匹配阶段写入的 verdict 只是机器结论，不代表走过诊断；只看 verdict 会把
+ * 所有匹配异常的条目都当成已诊断，要求它们提供 disposition_argument。
+ */
+function hasExplicitDiagnosis(anomaly) {
+    if (!anomaly || typeof anomaly !== 'object') return false;
+    const text = v => (typeof v === 'string' ? v.trim() : String(v == null ? '' : v).trim());
+    const evidence = Array.isArray(anomaly.disposition_evidence)
+        ? anomaly.disposition_evidence.filter(x => text(x)) : [];
+    return !!(text(anomaly.disposition)
+        || text(anomaly.disposition_confidence)
+        || text(anomaly.diagnosis_note)
+        || evidence.length
+        || anomaly.disposition_argument != null);
+}
+
+/**
  * 事务外校验。返回 { ok, code, httpStatus, detail }。
  * 不合法 UUID / 重复 / 缺失 → 422 且定位条目（§6.5 步骤 7）。
  */
@@ -246,24 +263,58 @@ function validateReport(rawReport, protocolVersion) {
         }
     });
 
-    // 论证结构是展示层增强，可选；格式不对只告警并按未带处理，
-    // 不能因为它把整份报告拒收（旧技能本来就不带）。
+    // 已诊断的异常必须带规范的结构化论证。展示层可以兼容没有该字段的历史数据，
+    // 但新报告不能借兼容口子把旧格式混进来。
+    //
+    // 注意：`verdict` 不等于“诊断过”。匹配阶段会给每个异常写机器结论
+    // （known_non_bug/suspected_bug…），这些条目没有走诊断，不能要求论证。
+    // 只有出现显式诊断字段（disposition/confidence/note/evidence/argument）
+    // 才算已诊断——与“诊断前已定性的不要动”的约定一致。
+    const argumentErrors = [];
     anomalies.forEach((a, idx) => {
+        const verdict = a.verdict || null;
+        const diagnosed = verdict === 'pending' ? false : hasExplicitDiagnosis(a);
+        if (!diagnosed) return;
         const arg = a.disposition_argument;
-        if (arg == null) return;
+        if (arg == null) {
+            argumentErrors.push({
+                index: idx,
+                uuid: extractUuid(a) || null,
+                reason: 'missing_disposition_argument',
+                hint: '已诊断的异常必须提供 disposition_argument（结构化论证）',
+            });
+            return;
+        }
         if (typeof arg !== 'object' || Array.isArray(arg)) {
-            warnings.push({
+            argumentErrors.push({
                 index: idx,
                 uuid: extractUuid(a) || null,
                 reason: 'invalid_disposition_argument',
-                hint: 'disposition_argument 必须是对象，已忽略',
+                hint: 'disposition_argument 必须是对象',
+            });
+            return;
+        }
+        const claim = typeof arg.claim === 'string' ? arg.claim.trim() : '';
+        const derivation = Array.isArray(arg.derivation)
+            ? arg.derivation.filter(x => String(x == null ? '' : x).trim()) : [];
+        if (!claim || !derivation.length) {
+            argumentErrors.push({
+                index: idx,
+                uuid: extractUuid(a) || null,
+                reason: 'incomplete_disposition_argument',
+                missing: [!claim ? 'claim' : null, !derivation.length ? 'derivation' : null].filter(Boolean),
+                hint: 'disposition_argument 至少要有 claim 和 derivation',
             });
         }
     });
 
-    if (errors.length) {
-        return { ok: false, code: 'INVALID_ANOMALY_ITEMS', httpStatus: 422,
-                 detail: { errors } };
+    if (errors.length || argumentErrors.length) {
+        return {
+            ok: false,
+            code: argumentErrors.length ? 'DIAGNOSIS_ARGUMENT_REQUIRED' : 'INVALID_ANOMALY_ITEMS',
+            httpStatus: 422,
+            detail: { errors: errors.concat(argumentErrors) },
+        };
     }
     return { ok: true, warnings };
 }
@@ -620,9 +671,12 @@ async function upsertAnomalies(deps, connection, o) {
     if (checkCompleteness === 'complete' && protocolVersion === REPORT_PROTOCOL_V2
         && presentKeys.size > 0) {
         const keys = Array.from(presentKeys);
+        // source_item_key 为 NULL 的行必须显式退场：SQL 里 NULL NOT IN (...) 恒为 NULL，
+        // 只写 NOT IN 会让旧版 JSON 上报留下的重复行永远留在 is_current=1。
         await connection.query(
             `UPDATE testclaw_anomalies SET is_current = 0
-             WHERE result_id = ? AND is_current = 1 AND source_item_key NOT IN (?)`,
+             WHERE result_id = ? AND is_current = 1
+               AND (source_item_key IS NULL OR source_item_key NOT IN (?))`,
             [resultId, keys]);
     }
     // partial：记 coverage_gap 供对账（不改 is_current）
@@ -912,5 +966,5 @@ module.exports = {
     sourceItemKey, extractUuid, businessReportHash, REPORT_PROTOCOL_V2,
     ingestReportedDrafts, looksLikeRealReport, isIpv4,
     normalizeTaskId, extractIpFromText, normalizeTriggerType,
-    invalidateStaleWorkflow, extractMachineFields,
+    invalidateStaleWorkflow, extractMachineFields, upsertAnomalies,
 };

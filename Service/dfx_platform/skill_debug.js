@@ -26,6 +26,20 @@ const log = require('../utils/logger').createLogger('skill_debug');
 
 const { runRemote, q } = skillSync;
 
+/**
+ * 调试链路的只读探测：sshd 在并发握手时可能直接 reset（MaxStartups），
+ * 一次瞬断不代表执行机不可达。只对只读命令重试一次，写操作不自动重放。
+ */
+async function runRemoteRead(cloudIp, password, cmd) {
+    const r = await runRemote(cloudIp, password, cmd);
+    if (r && r.code === 0) return r;
+    const out = `${(r && r.stdout) || ''}\n${(r && r.stderr) || ''}`;
+    if (!skillSync.isSshTransient(out)) return r;
+    log.warn(`[skill_debug] SSH 瞬断，重试只读探测: ${out.trim().split('\n')[0].slice(0, 160)}`);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    return runRemote(cloudIp, password, cmd);
+}
+
 // 仓库地址一律以 hub 条目为准（sourceRepoUrl），不再按 group 拼。技能和插件
 // 都可能挂在不同的 GitLab group，甚至有的是上传包、根本没有 git 仓库。
 const REPO_CACHE = new Map();
@@ -89,7 +103,7 @@ function isValidBranch(branch) {
  * 拿不到就退回到 codex 的约定路径，不让调试因为一个 status 调用失败就整个不可用。
  */
 async function resolveSkillsDir(cloudIp, password) {
-    const r = await runRemote(cloudIp, password,
+    const r = await runRemoteRead(cloudIp, password,
         'cs-cloud skillhub status --json 2>/dev/null | head -c 20000');
     if (r.code === 0) {
         try {
@@ -141,7 +155,7 @@ async function resolveDebugTargets(cloudIp, password, items, agent) {
     const pluginSlugs = list.filter(it => it.type === 'plugin').map(it => it.slug);
     let status = {};
     if (pluginSlugs.length) {
-        const r = await runRemote(cloudIp, password,
+        const r = await runRemoteRead(cloudIp, password,
             `cs-cloud skillhub status --agent ${q(agent || 'codex')} --json 2>/dev/null | head -c 20000`);
         if (r.code === 0) {
             try { status = skillSync.parseStatus(r.stdout); } catch (_) { status = {}; }
@@ -172,7 +186,7 @@ function absPath(p) {
  */
 async function resolvePluginDirFromCodex(cloudIp, password, slug) {
     if (!/^[a-zA-Z0-9._-]+$/.test(slug)) return null;
-    const r = await runRemote(cloudIp, password,
+    const r = await runRemoteRead(cloudIp, password,
         '$HOME/.costrict/bin/codex plugin list --json 2>/dev/null; true');
     const s = String(r.stdout || '');
     const start = s.indexOf('{');
@@ -185,14 +199,14 @@ async function resolvePluginDirFromCodex(cloudIp, password, slug) {
     if (!entries.length) {
         // codex 的注册可能被执行机重新登录时的 config.toml 重写清掉了，
         // 但缓存目录还在；拉取仍然可以往这个目录里覆盖。
-        const d = await runRemote(cloudIp, password,
+        const d = await runRemoteRead(cloudIp, password,
             `ls -d "$HOME/.codex/plugins/cache/costrict-hub-${slug}/${slug}"/* 2>/dev/null | sort -V | tail -1`);
         return absPath((d.stdout || '').trim());
     }
     const pick = entries.find(p => p.marketplaceName === `costrict-hub-${slug}`) || entries[0];
     const mp = pick.marketplaceName;
     if (mp && /^[a-zA-Z0-9._-]+$/.test(mp)) {
-        const d = await runRemote(cloudIp, password,
+        const d = await runRemoteRead(cloudIp, password,
             `ls -d "$HOME/.codex/plugins/cache/${mp}/${slug}"/* 2>/dev/null | sort -V | tail -1`);
         const dir = absPath((d.stdout || '').trim());
         if (dir) return dir;
@@ -229,7 +243,7 @@ async function listBranchSkills(p) {
             `out=$(GIT_TERMINAL_PROMPT=0 git ls-remote --heads ${q(url)} ${b} 2>/dev/null); ` +
             `if [ -n "$out" ]; then printf 'ok\\t%s\\n' "$(echo "$out" | cut -f1 | cut -c1-8)"; ` +
             `else printf 'missing\\t\\n'; fi`).join('; ');
-        r = await runRemote(cloudIp, password, lines);
+        r = await runRemoteRead(cloudIp, password, lines);
         for (const raw of (r.stdout || '').split('\n')) {
             const line = raw.trim();
             if (!line) continue;
@@ -398,7 +412,7 @@ async function readDebugState(cloudIp, password, items, agent) {
         const m = shPath(`${t.dir}/${MARKER}`);
         return `printf '%s\\t' ${q(t.slug)}; if [ -f ${m} ]; then cat ${m}; echo; else echo '-'; fi`;
     }).join('; ');
-    const r = await runRemote(cloudIp, password, cmd);
+    const r = await runRemoteRead(cloudIp, password, cmd);
     const states = {};
     for (const raw of (r.stdout || '').split('\n')) {
         const line = raw.trim();

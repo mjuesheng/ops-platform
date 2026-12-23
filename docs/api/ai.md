@@ -1188,6 +1188,11 @@ GET /api/workspace-agents/:id/skills/debug?branch=<分支名>&tags=<逗号分隔
 `.debug-branch.json`），以及给定分支在各技能仓库里存不存在（一次 SSH 里
 `for` 循环跑 `git ls-remote --heads`，不是每技能一条连接）。
 
+调试链路的**只读探测**（定位能力目录、读标记、`git ls-remote`）遇到 sshd
+握手瞬断（`kex_exchange_identification` / `Connection reset by … port 22` /
+`Broken pipe` / `Connection timed out`）会间隔 600ms 重试一次，避免并发连接
+被 `MaxStartups` 拒绝时把执行机误判成不可达；安装/恢复这类写操作不自动重放。
+
 ```json
 { "success": true,
   "state": { "ops-report": { "branch": "79579/scc", "commit": "cf0ac8d", "at": "2026-11-10T05:16:42Z", "type": "skill" } },

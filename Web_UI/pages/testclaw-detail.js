@@ -3564,8 +3564,8 @@ function tcReviewBuckets() {
 
 function tcReviewCounts() {
     const list = tcRows();
-    const c = { pending: 0, dispatchable: 0, processing: 0, done: 0, undelivered: 0,
-                corrections: 0, v2: 0 };
+    const c = { pending: 0, dispatchable: 0, processing: 0, done: 0, closed: 0, skipped: 0,
+                undelivered: 0, corrections: 0, v2: 0 };
     for (const a of list) {
         const rv = tcReviewOf(a.id);
         // 阶段最先判：已闭环 / 无需处理的条目没有活要干，**哪一类都不算**。
@@ -3577,7 +3577,9 @@ function tcReviewCounts() {
         // 「直接关闭」是同一类问题的另一个方向：审核行 approved、
         // processing_state 停在 pending，只按审核行判会被算成待下发。
         const stage = (a.item && a.item.stage) || '';
-        if (stage === 'closed' || stage === 'no_review') { c.done++; continue; }
+        // done 保留合计；closed 走过流程，skipped 是 no_review（一开始就无需处理）
+        if (stage === 'closed') { c.done++; c.closed++; continue; }
+        if (stage === 'no_review') { c.done++; c.skipped++; continue; }
         // 新动作流没有审核行，按条目阶段计数。
         // 此前这里直接 continue，导致已下发的动作一直显示「处理中 0」——
         // 执行机明明在跑，页面却说没有在处理的东西。
@@ -3659,6 +3661,9 @@ function tcRefreshReviewBar() {
         const total = sum ? sum.dispatchable : tcDispatchTotal();
         const processing = sum ? sum.processing : c.processing;
         const done = sum ? sum.done : c.done;
+        // 拆开 done：closed 走过审核/下发，skipped 一开始就无需处理（旧接口退回 done）
+        const closed = sum ? (sum.closed != null ? sum.closed : done) : c.closed;
+        const skipped = sum ? (sum.skipped || 0) : c.skipped;
         const undelivered = sum ? sum.undelivered : c.undelivered;
         const parts = [
             chip(untouched, '未处理', untouched ? '#b07a4a' : 'var(--t2)',
@@ -3669,7 +3674,8 @@ function tcRefreshReviewBar() {
                 '一条异常一行，点「下发整批处理」可预览这批具体会执行什么'),
             // 默认五个统计排一行；宽度不够时由 flex-wrap 自然换行，不再强制两行
             chip(processing, '处理中', processing ? 'var(--c)' : 'var(--t2)', '执行机正在处理'),
-            chip(done, '已处理', done ? 'var(--g)' : 'var(--t2)', '已闭环 / 无需处理'),
+            chip(closed, '已闭环', closed ? 'var(--g)' : 'var(--t2)', '经过审核/下发处理流程后结束'),
+            chip(skipped, '无需处理', skipped ? 'var(--t2)' : 'var(--t2)', '判定为已知BUG/已知非BUG，从一开始就不需要处理'),
         ];
         if (undelivered) {
             parts.push(chip(undelivered, '未送达', 'var(--r)', '裁决已记录但没送到执行机，可重投'));

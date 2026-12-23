@@ -133,15 +133,21 @@ describe('列定义与调用', () => {
     test('审核状态列区分未处理/待跟进/待下发', () => {
         // getValue 里有同名 case（排序），取**最后**一处 = 渲染分支
         const renderStart = SRC.lastIndexOf("case 'review_status'");
-        const block = SRC.slice(renderStart, renderStart + 2200);
+        const block = SRC.slice(renderStart, renderStart + 2400);
         expect(block).toContain("label: '未处理'");
         expect(block).toContain("label: '待跟进'");
         expect(block).toContain("label: '待下发'");
         expect(block).toContain("label: 'AI处理中'");
         expect(block).toContain("label: '已闭环'");
-        // 五个计数分两排：未处理/待跟进/待下发 一排，AI处理中/已闭环 一排
+        // 已闭环/无需处理分开：不再把 no_review 的「无需处理」算进已闭环
+        expect(block).toContain("label: '无需处理'");
+        expect(block).toContain('row.review_closed');
+        expect(block).toContain('row.review_skipped');
+        expect(block).toContain('经过审核/下发处理流程后结束');
+        expect(block).toContain('判定为已知BUG/已知非BUG，从一开始就不需要处理');
+        // 计数分两排：未处理/待跟进/待下发 一排，AI处理中/已闭环/无需处理 一排
         expect(block).toContain('thCountChips([');
-        expect((block.match(/label: '/g) || []).length).toBeGreaterThanOrEqual(5);
+        expect((block.match(/label: '/g) || []).length).toBeGreaterThanOrEqual(6);
     });
 
     test('storageKey 已升到 v5（旧 key 里还存着被删掉的列）', () => {

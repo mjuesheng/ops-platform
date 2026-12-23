@@ -85,6 +85,14 @@ POST /api/reports/json
 
 **task_id 传递机制**：巡检下发时，`task_id` 会附加到 prompt 末尾（格式 `task_id: {task_id}`），AI Agent 需在推送报告时在请求体中带上同名字段回传。
 
+**异常写入**：本接口不再自己 `INSERT testclaw_anomalies`，而是和
+`/api/testclaw/report`（v2）一样走 `report_ingest.upsertAnomalies`：
+`source_item_key` / `source_hash` / `machine_revision` 正常生成，`disposition` /
+`disposition_confidence` / `disposition_evidence` / `diagnosis_note` 会落库，
+重复推送按 key 更新而不是重复插入。旧实现直接 INSERT 会导致：AI 诊断（恰好只在
+`push_to_dfx.py` 这条旧链路上带过来）丢失；每次重推多出一批无 key 的重复异常，
+且退场 SQL 的 `NOT IN` 匹配不到 NULL，永远留在 `is_current=1`。
+
 **响应**：`{ success: true, result_id, updated?: true, item_count }`
 
 ### 来源校验（重要）
@@ -112,6 +120,13 @@ POST /api/reports/json
 **调试技能不要写生产库**：加请求头 `X-Ops-Report-Mode: validate-only`（或
 body 里 `dry_run: true`），接口会跑完整校验并返回 `{ persisted: false }`，
 不写任何表。响应里的 `reason` / `warnings` 可以直接用来调报告格式。
+
+**诊断论证必填**：已诊断的异常（`verdict` 存在且不是 `pending`，且出现显式诊断字段
+`disposition`/`disposition_confidence`/`diagnosis_note`/`disposition_evidence`/`disposition_argument` 任一）
+必须带规范的 `disposition_argument`，且至少包含非空 `claim` 和 `derivation`。缺失或
+结构不完整时整份报告返回 **422 `DIAGNOSIS_ARGUMENT_REQUIRED`**，`detail.errors`
+列出 `index` / `uuid` / `reason`，不落库、不半写。`pending` / 只有机器 `verdict` 的
+未诊断条目不受影响；展示层对库里已有的历史数据仍按旧布局兼容，但新报告不能借兼容口子混入旧格式。
 
 **为什么加这个**：2026-11-11 有人调试技能时，用同一份 SCC 报告换了 6 种
 `task_id`/`env_name`（`probe-top-task-*`、假 IP `198.51.100.12`、字符串 `"None"`）
@@ -153,7 +168,7 @@ GET /api/testclaw/results
 | sortColumn | string | `test_status/test_type/cluster_ip/version/total/report_time/verdict_counts`；派生列（产品/维护人/审核状态）不可排序 |
 | sortDirection | string | `asc`/`desc` |
 
-**响应**：`{ data: [{ id, result_id, env_name, test_type, cluster_ip, report_time, test_status, total, not_bug, suspected_bug, bug, pending, manual_processing, review_pending, review_untouched, review_followup, review_queued, review_processing, review_done, review_without_item, actionable, confirm_status, product_version, create_time, maintainer, codex_thread_id }], total, page, limit }`
+**响应**：`{ data: [{ id, result_id, env_name, test_type, cluster_ip, report_time, test_status, total, not_bug, suspected_bug, bug, pending, manual_processing, review_pending, review_untouched, review_followup, review_queued, review_processing, review_done, review_closed, review_skipped, review_without_item, actionable, confirm_status, product_version, create_time, maintainer, codex_thread_id }], total, page, limit }`
 
 `total` 是筛选后的全量条数。产品/维护人两个筛选会先解析成集群 IP 再进分页 SQL，
 不会出现"先截页再过滤"的漏数；候选值见 3.1.1。
@@ -164,11 +179,11 @@ GET /api/testclaw/results
 
 五个计数列（`suspected_bug` / `pending` / `manual_processing` / `bug` / `not_bug`）同时返回，页面按这个顺序展示。前四个（`not_bug` / `bug` / `pending` / `suspected_bug`）是 `testclaw_results_new` 上的历史字段；`manual_processing` 没有对应列，由本接口按本页 `result_id` 对 `testclaw_anomalies.verdict = 'manual_processing'` 做一次 `GROUP BY` 聚合现算后注入，缺省为 `0`（不会是 `undefined`）。因此五列之和可能小于 `total`：早期报告没有 `manual_processing` 判定，这些条目仍落在历史四列里。
 
-**审核状态五分类**（`review_untouched` / `review_followup` / `review_queued` / `review_processing` / `review_done`，另附 `review_pending` 与 `review_without_item`）与上面的经验判定是**两个不同维度**：判定回答"这条问题属于哪类"，审核状态回答"诊断后的人工处理进度"。
+**审核状态**（`review_untouched` / `review_followup` / `review_queued` / `review_processing` / `review_done`，另附 `review_pending`、`review_closed`、`review_skipped` 与 `review_without_item`）与上面的经验判定是**两个不同维度**：判定回答"这条问题属于哪类"，审核状态回答"诊断后的人工处理进度"。
 
 - 由 `Service/dfx_platform/result_stage.js` 现算，不读 `ops_anomaly_item.stage`（那是快照，会过期）。判据是 `deriveStage(actions, diagnose_state, process_state)` + 该异常最新一条审核行 + verdict + **是否下发过**。
 - **分界线是「有没有下发过处理」**：`ops_anomaly_action` 里存在该 item 的动作行即算下发过。第一次需要人审核/处理算未处理；下发过又回到人工环节才算待跟进。
-- **`review_pending = review_untouched + review_followup + review_queued`，且 `review_pending + review_processing + review_done` 恒等于该 result 的异常条数**。页面显示为 `未处理 N · 待跟进 N · 待下发 N · AI处理中 N · 已闭环 N /总数`。
+- **`review_pending = review_untouched + review_followup + review_queued`，且 `review_pending + review_processing + review_done` 恒等于该 result 的异常条数**。`review_done = review_closed + review_skipped`：已闭环是**走过审核/下发处理流程**后结束（stage=closed），无需处理是判定为已知 BUG / 已知非 BUG 从一开始就不需要处理（stage=no_review）。页面显示为 `未处理 N · 待跟进 N · 待下发 N · AI处理中 N · 已闭环 N · 无需处理 N /总数`。
 - `review_untouched`：**从没下发过**、第一次需要人处理——还没诊断（`review_pending_undiagnosed`）、诊断有结论等人第一次裁决、以及 `verdict=manual_processing` 且未下发过的待人工处理。
 - `review_followup`：**已经下发过**，又回到人工环节——诊断已定待裁决、待提交产物、需重新指示、可补充处理，以及下发过的 `verdict=manual_processing`。
 - `review_queued`：已裁决未入批或动作已选择，等待下发。

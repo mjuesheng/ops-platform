@@ -86,6 +86,19 @@ test('部署脚本写入默认规则文件：包含全部启用规则且可被 Y
     const down = rules.find(rule => rule.labels.ops_rule === 'node_down');
     assert.equal(down.expr, 'up{instance=~".*:(9100|9254)"} == 0');
     assert.equal(down.labels.severity, 'critical');
+    const procCpu = rules.find(rule => rule.labels.ops_rule === 'process_cpu_high');
+    assert.equal(
+        procCpu.expr,
+        'sum by (instance, groupname, nodename) (rate(namedprocess_namegroup_cpu_seconds_total[5m])) * 100'
+            + ' / on (nodename) group_left count by (nodename) (node_cpu_seconds_total{mode="idle"}) > 80',
+    );
+    assert.match(procCpu.annotations.summary, /占主机总 CPU/);
+    for (const rule of rules) {
+        const summary = rule.annotations.summary;
+        if (!summary.includes('$value')) continue;
+        assert.match(summary, /printf "%\.2f" \$value/, `${rule.labels.ops_rule} 摘要应保留两位小数`);
+        assert.doesNotMatch(summary, /\{\{ \$value \}\}/, `${rule.labels.ops_rule} 摘要不应直接输出原始值`);
+    }
 });
 
 test('告警规则接口：权限、校验与默认只读视图', async t => {
@@ -166,6 +179,7 @@ test('管理员保存告警规则：写入 YAML、持久化覆盖值并重载 Pr
     assert.equal(cpuRule.for, '10m');
     assert.equal(cpuRule.labels.severity, 'critical');
     assert.match(cpuRule.annotations.summary, /阈值 90%/);
+    assert.match(cpuRule.annotations.summary, /printf "%\.2f" \$value/);
     assert.equal(rules.find(rule => rule.labels.ops_rule === 'node_load_high'), undefined);
 
     assert.equal(f.outbound.length, 1);

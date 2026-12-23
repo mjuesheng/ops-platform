@@ -44,7 +44,7 @@ const DEFAULT_RULES = [
         threshold: { default: 85, min: 1, max: 100, unit: '%' },
         severity: 'warning',
         duration: '5m',
-        summary: '主机 CPU 使用率过高：{{ $labels.instance }} 当前 {{ $value }}%（阈值 {t}%）',
+        summary: '主机 CPU 使用率过高：{{ $labels.instance }} 当前 {{ printf "%.2f" $value }}%（阈值 {t}%）',
     },
     {
         key: 'node_memory_high',
@@ -55,7 +55,7 @@ const DEFAULT_RULES = [
         threshold: { default: 90, min: 1, max: 100, unit: '%' },
         severity: 'warning',
         duration: '5m',
-        summary: '主机内存使用率过高：{{ $labels.instance }} 当前 {{ $value }}%（阈值 {t}%）',
+        summary: '主机内存使用率过高：{{ $labels.instance }} 当前 {{ printf "%.2f" $value }}%（阈值 {t}%）',
     },
     {
         key: 'node_disk_high',
@@ -67,7 +67,7 @@ const DEFAULT_RULES = [
         threshold: { default: 85, min: 1, max: 100, unit: '%' },
         severity: 'warning',
         duration: '5m',
-        summary: '主机磁盘使用率过高：{{ $labels.instance }} {{ $labels.mountpoint }} 当前 {{ $value }}%（阈值 {t}%）',
+        summary: '主机磁盘使用率过高：{{ $labels.instance }} {{ $labels.mountpoint }} 当前 {{ printf "%.2f" $value }}%（阈值 {t}%）',
     },
     {
         key: 'node_load_high',
@@ -78,7 +78,7 @@ const DEFAULT_RULES = [
         threshold: { default: 2, min: 0.1, max: 64, unit: '核' },
         severity: 'warning',
         duration: '5m',
-        summary: '主机负载过高：{{ $labels.instance }} 5 分钟负载 {{ $value }} 核（阈值 {t} 核）',
+        summary: '主机负载过高：{{ $labels.instance }} 5 分钟负载 {{ printf "%.2f" $value }} 核（阈值 {t} 核）',
     },
     {
         key: 'node_disk_io_high',
@@ -89,7 +89,7 @@ const DEFAULT_RULES = [
         threshold: { default: 90, min: 1, max: 100, unit: '%' },
         severity: 'warning',
         duration: '5m',
-        summary: '主机磁盘 IO 繁忙：{{ $labels.instance }} 当前 {{ $value }}%（阈值 {t}%）',
+        summary: '主机磁盘 IO 繁忙：{{ $labels.instance }} 当前 {{ printf "%.2f" $value }}%（阈值 {t}%）',
     },
     {
         key: 'process_down',
@@ -106,12 +106,13 @@ const DEFAULT_RULES = [
         key: 'process_cpu_high',
         title: '进程 CPU 使用率过高',
         category: '进程',
-        description: '单个进程 CPU 使用率持续超过阈值',
-        expr: t => `sum by (instance, groupname) (rate(namedprocess_namegroup_cpu_seconds_total[5m])) * 100 > ${t}`,
+        description: '单个进程 CPU 使用率（占所在主机总 CPU）持续超过阈值',
+        expr: t => 'sum by (instance, groupname, nodename) (rate(namedprocess_namegroup_cpu_seconds_total[5m])) * 100'
+            + ` / on (nodename) group_left count by (nodename) (node_cpu_seconds_total{mode="idle"}) > ${t}`,
         threshold: { default: 80, min: 1, max: 100, unit: '%' },
         severity: 'warning',
         duration: '5m',
-        summary: '进程 CPU 使用率过高：{{ $labels.instance }} {{ $labels.groupname }} 当前 {{ $value }}%（阈值 {t}%）',
+        summary: '进程 CPU 使用率过高：{{ $labels.instance }} {{ $labels.groupname }} 当前 {{ printf "%.2f" $value }}%（占主机总 CPU，阈值 {t}%）',
     },
     {
         key: 'process_memory_high',
@@ -122,7 +123,7 @@ const DEFAULT_RULES = [
         threshold: { default: 2048, min: 16, max: 1048576, unit: 'MB' },
         severity: 'warning',
         duration: '10m',
-        summary: '进程内存占用过高：{{ $labels.instance }} {{ $labels.groupname }} 当前 {{ $value }} MB（阈值 {t} MB）',
+        summary: '进程内存占用过高：{{ $labels.instance }} {{ $labels.groupname }} 当前 {{ printf "%.2f" $value }} MB（阈值 {t} MB）',
     },
 ];
 

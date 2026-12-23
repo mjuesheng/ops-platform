@@ -976,6 +976,11 @@ node_exporter（9100）、process_exporter（9256）、Prometheus（9090，生�
   `20261221_170000_platform_monitor_alert_rule.sql`），未保存的规则沿用内置默认值。
 - 采集器 `job` 标签为节点 IP（由 targets relabel 写入），告警表达式按
   `instance` 端口区分主机（9100/9254）与进程（9255/9256/9257）采集器，不依赖 `job` 名称。
+- 告警摘要里的当前值统一按两位小数输出（Prometheus 模板 `printf "%.2f" $value`）。
+- `process_cpu_high` 的 CPU 使用率按所在主机总 CPU 归一（取值 0~100%）：
+  `sum by (instance, groupname, nodename) (rate(namedprocess_namegroup_cpu_seconds_total[5m])) * 100`
+  除以同 `nodename` 的主机核数（`count by (nodename) (node_cpu_seconds_total{mode="idle"})`）；
+  主机缺少 node_exporter 指标时不产生该告警。
 
 ```
 GET /api/platform-monitor/alert-rules

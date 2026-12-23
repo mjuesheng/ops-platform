@@ -43,7 +43,13 @@
   - `npx jest --no-coverage` 相关套件（report_ingest / report_ingest_disposition / testclaw_stage_counts / ops_chip_column / skill_debug + anomaly_* / testclaw_* 全部）：22 套件 217 passed；4 套件 113 passed；11 套件 389 passed
   - `node scripts/stamp_asset_versions.js --check` → 本地版本号与文件一致（本地 base-path.js 为 fixture 空值，不回传）
 - 远端（`/root/workspace/ops-platform-v2`）：
-  - （见提交后补充）
+  - `node --check`：report_ingest.js / result_stage.js / skill_debug.js / testclaw.js / repair_legacy_report_diagnosis.js / testclaw-detail.js / ops.js 全部通过
+  - `npx jest --no-coverage` 相关 11 套件 389 passed（report_ingest / report_ingest_disposition / testclaw_stage_counts / ops_chip_column / skill_debug / anomaly_artifact / anomaly_item / anomaly_review / anomaly_review_api / testclaw_detail_regressions / testclaw_status_filter_confirmed）
+  - `bash scripts/check_webui_anchors.sh`：全部通过
+  - `bash docs/api/check_apis.sh`：自检完成（ai.test.js 29 / report.test.js 4 / detail.test.js 21 / experience.test.js 10 / test_scene.test.js 13 / test_plan_grid.test.js 15 / monitor.test.js 21 / resource-pool.test.js 26）
+  - `node database/migrate.js --env=debug`：执行 `20261223_160000_retire_legacy_anomaly_duplicates.sql`（1 个新迁移，170 个已跳过）
+  - `systemctl restart ops-platform-v2-test.service`：active；`curl http://cop.sangfor.com/test/app.html` 200，引用 `pages/ops.js?v=b5e542ff5a`、`pages/testclaw-detail.js?v=6e9dd59b84`
+  - 提交：`a1a4158 fix(ai-ops): 第二批同步生产 AI 运维修复`
 
 ## 回滚步骤
 - 用 `/root/backups/ai-ops-prod-fixes-r2-20261223_170000/files/` 内原文件覆盖回 `/root/workspace/ops-platform-v2/` 对应路径，`systemctl restart ops-platform-v2-test.service`。

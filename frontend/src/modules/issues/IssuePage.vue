@@ -325,3 +325,29 @@ onBeforeUnmount(() => {
   }
 }
 </style>
+
+<style>
+/* naive-ui 暗色主题把输入控件边框设为透明（1px solid #0000），与 --surface-solid 同底色时
+   输入框边框不可见；问题管理页面及其弹窗内统一恢复可见边框（与设置页、环境页做法一致）。 */
+#page-issues :is(.n-input, .n-input-number, .n-base-selection),
+#issue-settings-modal :is(.n-input, .n-input-number, .n-base-selection),
+#issue-create-modal :is(.n-input, .n-input-number, .n-base-selection),
+#issue-sync-modal :is(.n-input, .n-input-number, .n-base-selection),
+#issue-sync-to-repo-modal :is(.n-input, .n-input-number, .n-base-selection) {
+  --n-border: 1px solid var(--input-border) !important;
+  --n-border-hover: 1px solid var(--input-border-hover) !important;
+  --n-border-focus: 1px solid var(--primary) !important;
+  --n-border-active: 1px solid var(--primary) !important;
+  --n-border-disabled: 1px solid var(--input-border) !important;
+}
+
+:root:not([data-theme='light']) #page-issues :is(.n-input, .n-input-number, .n-base-selection),
+:root:not([data-theme='light']) #issue-settings-modal :is(.n-input, .n-input-number, .n-base-selection),
+:root:not([data-theme='light']) #issue-create-modal :is(.n-input, .n-input-number, .n-base-selection),
+:root:not([data-theme='light']) #issue-sync-modal :is(.n-input, .n-input-number, .n-base-selection),
+:root:not([data-theme='light']) #issue-sync-to-repo-modal :is(.n-input, .n-input-number, .n-base-selection) {
+  --n-color: var(--surface-2) !important;
+  --n-color-hover: var(--surface-2) !important;
+  --n-color-focus: var(--surface-2) !important;
+}
+</style>

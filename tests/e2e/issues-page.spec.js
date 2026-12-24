@@ -9,6 +9,18 @@ let server;
 let base;
 let teamIssueRequests = 0;
 let detailRequests = 0;
+
+/** 输入控件边框的计算颜色不透明度（0 表示边框不可见，暗色主题下 naive-ui 默认透明） */
+async function inputBorderAlpha(page, selector) {
+  return page.locator(selector).first().evaluate((el) => {
+    const color = getComputedStyle(el).borderTopColor || '';
+    const match = /rgba?\(([^)]+)\)/.exec(color);
+    if (!match) return null;
+    const parts = match[1].split(',').map((value) => value.trim());
+    return parts.length === 4 ? Number(parts[3]) : 1;
+  });
+}
+
 const issues = [
   {
     id: 1, iid: 101, title: '集群升级后节点状态异常', state: 'opened',
@@ -143,6 +155,8 @@ test('问题管理页（HCI&SCP）：趋势优先的概览、页签与弹窗可�
   await page.getByRole('button', { name: '问题管理设置', exact: true }).click();
   const settingsDialog = page.locator('#issue-settings-modal');
   await expect(settingsDialog).toBeVisible();
+  // 弹窗内的输入框边框可见（暗色主题下 naive-ui 默认透明）
+  await expect.poll(() => inputBorderAlpha(page, '#issue-settings-modal .n-input__border')).toBeGreaterThan(0);
   await expect(settingsDialog).toContainText('人员（3）');
   // 责任田页签：标签以标签样式展示（第二行），仓库地址完整可见
   await settingsDialog.locator('.n-tabs-tab').filter({ hasText: '责任田' }).click();
@@ -215,11 +229,17 @@ test('问题管理页（HCI&SCP）：趋势优先的概览、页签与弹窗可�
   await expect(recentDetail.locator('a[href="https://gitlab.example.com/docs"]')).toHaveText('升级文档');
   await expect(recentDetail.locator('table th').first()).toHaveText('节点');
   await page.screenshot({ path: 'test-results/issues-recent-markdown.png', fullPage: true });
-  // 浅色主题截图留证
+  // 浅色主题：输入控件边框可见
   await page.getByRole('button', { name: '切换浅色主题' }).click();
+  await page.waitForTimeout(250);
+  expect(await inputBorderAlpha(page, '#page-issues .issues-filter-input .n-input__border')).toBeGreaterThan(0);
+  expect(await inputBorderAlpha(page, '#page-issues .n-base-selection__border')).toBeGreaterThan(0);
   await page.screenshot({ path: 'test-results/issues-page-light.png', fullPage: true });
-  // 暗色主题
+  // 暗色主题：输入控件边框可见
   await page.getByRole('button', { name: '切换深色主题' }).click();
+  await page.waitForTimeout(250);
+  expect(await inputBorderAlpha(page, '#page-issues .issues-filter-input .n-input__border')).toBeGreaterThan(0);
+  expect(await inputBorderAlpha(page, '#page-issues .n-base-selection__border')).toBeGreaterThan(0);
   await page.screenshot({ path: 'test-results/issues-page-dark.png', fullPage: true });
 });
 

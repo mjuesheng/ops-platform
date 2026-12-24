@@ -4,6 +4,7 @@ import {
   NETWORK_COLUMNS_DEFAULT,
   capacityBar,
   enhanceMonitorData,
+  filterInventoryEnvs,
   formatMonitorDuration,
   metricQueries,
   processCpuExpr,
@@ -15,6 +16,7 @@ import {
   templateLineText,
   writeVisibleColumns,
 } from './monitorModel';
+import type { Environment } from './types';
 
 describe('monitorModel 采集器整理', () => {
   it('enhanceMonitorData 计算展示 IP 与节点/进程 exporter 状态', () => {
@@ -159,6 +161,80 @@ describe('monitorModel 指标与模板工具', () => {
     ).toEqual(['ip', 'rxErr']);
   });
 });
+
+describe('monitorModel 接入管理过滤', () => {
+  const envs: Environment[] = [
+    makeInventoryEnv({ id: 1, env_key: 'env-ok', cluster_ip: '10.0.0.1' }),
+    makeInventoryEnv({ id: 2, env_key: 'env-bad', cluster_ip: '10.0.0.2', health: 'abnormal' }),
+    makeInventoryEnv({ id: 3, env_key: 'env-unknown', cluster_ip: '10.0.0.3', health: 'unknown' }),
+    makeInventoryEnv({
+      id: 4,
+      env_key: 'env-unmonitored',
+      cluster_ip: '10.0.0.4',
+      bound: false,
+      monitored: false,
+      health: 'unmonitored',
+    }),
+  ];
+
+  it('关键字忽略大小写匹配环境名与集群 IP，空白关键字不过滤', () => {
+    expect(filterInventoryEnvs(envs, { keyword: 'ENV-BAD' }).map((env) => env.env_key)).toEqual([
+      'env-bad',
+    ]);
+    expect(filterInventoryEnvs(envs, { keyword: ' 10.0.0.4 ' }).map((env) => env.env_key)).toEqual([
+      'env-unmonitored',
+    ]);
+    expect(filterInventoryEnvs(envs, { keyword: '' })).toHaveLength(4);
+  });
+
+  it('监控状态筛选区分已监控与未监控', () => {
+    expect(
+      filterInventoryEnvs(envs, { monitored: 'monitored' }).map((env) => env.env_key),
+    ).toEqual(['env-ok', 'env-bad', 'env-unknown']);
+    expect(
+      filterInventoryEnvs(envs, { monitored: 'unmonitored' }).map((env) => env.env_key),
+    ).toEqual(['env-unmonitored']);
+    expect(filterInventoryEnvs(envs, { monitored: 'all' })).toHaveLength(4);
+  });
+
+  it('健康状态筛选：正常仅 ok，不正常包含异常、无法检查与未接入', () => {
+    expect(filterInventoryEnvs(envs, { health: 'ok' }).map((env) => env.env_key)).toEqual(['env-ok']);
+    expect(
+      filterInventoryEnvs(envs, { health: 'abnormal' }).map((env) => env.env_key),
+    ).toEqual(['env-bad', 'env-unknown', 'env-unmonitored']);
+  });
+
+  it('多个条件叠加过滤', () => {
+    expect(
+      filterInventoryEnvs(envs, {
+        monitored: 'monitored',
+        health: 'abnormal',
+        keyword: '10.0.0.3',
+      }).map((env) => env.env_key),
+    ).toEqual(['env-unknown']);
+    expect(
+      filterInventoryEnvs(envs, { monitored: 'unmonitored', health: 'ok' }),
+    ).toHaveLength(0);
+  });
+});
+
+function makeInventoryEnv(overrides: Partial<Environment> = {}): Environment {
+  return {
+    id: 1,
+    env_key: 'env-1',
+    cluster_ip: '10.0.0.1',
+    configured: true,
+    bound: true,
+    monitored: true,
+    nodes: ['10.0.0.1'],
+    remote_status: 'node 1/1 · process 1/1',
+    collectors: ['node', 'process'],
+    health: 'ok',
+    health_detail: '',
+    candidates: [],
+    ...overrides,
+  };
+}
 
 beforeEach(() => {
   localStorage.clear();

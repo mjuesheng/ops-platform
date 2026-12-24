@@ -116,6 +116,45 @@ vi.mock('naive-ui', async () => {
           slots.default?.(),
         ),
     }),
+    NFlex: defineComponent({
+      props: ['size', 'align'],
+      setup: (_props, { slots, attrs }) => () =>
+        h('div', { class: ['n-flex-stub', attrs.class] }, slots.default?.()),
+    }),
+    NSelect: defineComponent({
+      props: ['value', 'options', 'size'],
+      emits: ['update:value'],
+      setup(props, { emit, attrs }) {
+        return () =>
+          h(
+            'select',
+            {
+              class: ['n-select-stub', attrs.class],
+              'aria-label': attrs['aria-label'],
+              value: props.value,
+              onChange: (event: Event) =>
+                emit('update:value', (event.target as HTMLSelectElement).value),
+            },
+            ((props.options ?? []) as { label?: string; value?: string }[]).map((option) =>
+              h('option', { key: option.value, value: option.value }, option.label),
+            ),
+          );
+      },
+    }),
+    NInput: defineComponent({
+      props: ['value', 'size', 'clearable', 'placeholder'],
+      emits: ['update:value'],
+      setup(props, { emit, attrs }) {
+        return () =>
+          h('input', {
+            class: ['n-input-stub', attrs.class],
+            value: props.value,
+            placeholder: props.placeholder,
+            onInput: (event: Event) =>
+              emit('update:value', (event.target as HTMLInputElement).value),
+          });
+      },
+    }),
     useMessage: () => messageMock,
     useDialog: () => dialogMock,
   };
@@ -301,5 +340,59 @@ describe('InventoryPanel 接入清单', () => {
     await flushPromises();
     expect(w.text()).toContain('选择具体产品后可查看接入环境');
     expect(api.getMonitorInventory).not.toHaveBeenCalled();
+  });
+
+  it('支持按关键字、监控状态与健康状态过滤清单，并可清除筛选', async () => {
+    api.getMonitorInventory.mockResolvedValue(
+      makeOverview([
+        makeEnv({ id: 1, env_key: 'env-ok', cluster_ip: '192.0.2.1' }),
+        makeEnv({
+          id: 2,
+          env_key: 'env-bad',
+          cluster_ip: '192.0.2.2',
+          health: 'abnormal',
+          health_detail: '采集目标不可达：192.0.2.2:9256',
+        }),
+        makeEnv({
+          id: 3,
+          env_key: 'env-off',
+          cluster_ip: '192.0.2.3',
+          bound: false,
+          monitored: false,
+          nodes: [],
+          collectors: [],
+          health: 'unmonitored',
+        }),
+      ]),
+    );
+    const w = mount(InventoryPanel);
+    await flushPromises();
+
+    const rows = () => w.findAll('tbody tr');
+    expect(rows()).toHaveLength(3);
+    expect(w.find('.inventory-filter-count').text()).toBe('筛选后 3 / 3 条');
+
+    const selects = w.findAll('.inventory-filter-select');
+    expect(selects).toHaveLength(2);
+    await selects[0].setValue('monitored');
+    expect(rows()).toHaveLength(2);
+    expect(w.find('.inventory-filter-count').text()).toBe('筛选后 2 / 3 条');
+
+    await selects[1].setValue('abnormal');
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].text()).toContain('env-bad');
+
+    await w.find('.inventory-filter-input').setValue('192.0.2.2');
+    expect(rows()).toHaveLength(1);
+    await w.find('.inventory-filter-input').setValue('no-such');
+    expect(w.findAll('tbody tr')).toHaveLength(0);
+    expect(w.text()).toContain('没有符合筛选条件的环境');
+
+    const clearButton = w.findAll('button').find((b) => b.text() === '清除筛选');
+    expect(clearButton).toBeTruthy();
+    await clearButton!.trigger('click');
+    expect(rows()).toHaveLength(3);
+    expect(w.find('.inventory-filter-count').text()).toBe('筛选后 3 / 3 条');
+    expect((w.find('.inventory-filter-input').element as HTMLInputElement).value).toBe('');
   });
 });

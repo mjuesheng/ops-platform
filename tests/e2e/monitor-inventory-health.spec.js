@@ -29,6 +29,7 @@ const envs = [
         nodes: [], remote_status: '', collectors: [], components: ['node', 'process'], health: 'unmonitored', health_detail: '', candidates: [],
     },
 ];
+const initialEnvs = JSON.parse(JSON.stringify(envs));
 
 test.beforeAll(async () => {
     const app = express();
@@ -75,6 +76,11 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => {
     if (server) await new Promise((resolve) => server.close(resolve));
+});
+
+test.beforeEach(() => {
+    envs.splice(0, envs.length, ...JSON.parse(JSON.stringify(initialEnvs)));
+    requests.length = 0;
 });
 
 test('接入清单刷新检查监控状态，异常环境可重新接入或清除', async ({ page }) => {
@@ -133,6 +139,80 @@ test('接入清单刷新检查监控状态，异常环境可重新接入或清�
         }
         await page.screenshot({ path: path.join(shotDir, `${theme}.png`), fullPage: false });
     }
+
+    expect(pageErrors).toEqual([]);
+});
+
+test('接入清单支持按关键字、监控状态与健康状态过滤', async ({ page }) => {
+    const shotDir = path.resolve(__dirname, '../../_work/monitor-inventory-health');
+    fs.mkdirSync(shotDir, { recursive: true });
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(String(error)));
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(base + '/app.html?platform_product=hci#/monitor');
+    const monitor = page.locator('#page-monitor');
+    await monitor.getByRole('button', { name: '接入管理', exact: true }).click();
+
+    const inv = monitor.getByRole('region', { name: '平台接入清单' });
+    await expect(inv).toBeVisible();
+    const rows = inv.locator('tbody tr');
+    const count = inv.locator('.inventory-filter-count');
+    const visibleMenu = page.locator('.n-base-select-menu:visible');
+    const borderColors = await inv.evaluate((root) => {
+        const borderColor = (selector) => {
+            const el = root.querySelector(selector);
+            return el ? getComputedStyle(el).borderTopColor : 'missing';
+        };
+        return {
+            input: borderColor('.inventory-filter-input .n-input__border'),
+            select: borderColor('.inventory-filter-select .n-base-selection__border'),
+        };
+    });
+    for (const color of Object.values(borderColors)) {
+        expect(color).toMatch(/^rgb\(/);
+    }
+    const pick = async (index, optionText) => {
+        await inv.locator('.inventory-filter-select').nth(index).locator('.n-base-selection').click();
+        await expect(visibleMenu).toBeVisible();
+        await visibleMenu.locator('.n-base-select-option').filter({ hasText: optionText }).click();
+        await expect(visibleMenu).toBeHidden();
+    };
+
+    await expect(rows).toHaveCount(4);
+    await expect(count).toHaveText('筛选后 4 / 4 条');
+    await expect(inv.locator('.inventory-filter-select').nth(0)).toContainText('全部监控状态');
+    await expect(inv.locator('.inventory-filter-select').nth(1)).toContainText('全部健康状态');
+
+    await pick(0, '已监控');
+    await expect(rows).toHaveCount(3);
+    await expect(count).toHaveText('筛选后 3 / 4 条');
+
+    await pick(1, '不正常');
+    await expect(rows).toHaveCount(2);
+    await expect(count).toHaveText('筛选后 2 / 4 条');
+    await expect(inv.locator('tbody')).not.toContainText('env-ok');
+    await page.screenshot({ path: path.join(shotDir, 'filtered.png'), fullPage: false });
+
+    await inv.getByRole('button', { name: '清除筛选', exact: true }).click();
+    await expect(rows).toHaveCount(4);
+    await expect(count).toHaveText('筛选后 4 / 4 条');
+
+    await pick(0, '未监控');
+    await expect(rows).toHaveCount(1);
+    await expect(inv.locator('tbody')).toContainText('env-off');
+
+    await inv.getByRole('button', { name: '清除筛选', exact: true }).click();
+    await inv.getByPlaceholder('搜索环境名称 / 集群 IP').fill('192.0.2.12');
+    await expect(rows).toHaveCount(1);
+    await expect(count).toHaveText('筛选后 1 / 4 条');
+    await inv.getByPlaceholder('搜索环境名称 / 集群 IP').fill('zzz-no-such');
+    await expect(inv.locator('tbody tr')).toHaveCount(0);
+    await expect(inv).toContainText('没有符合筛选条件的环境');
+
+    await inv.getByRole('button', { name: '清除筛选', exact: true }).click();
+    await expect(rows).toHaveCount(4);
+    await expect(inv.getByPlaceholder('搜索环境名称 / 集群 IP')).toHaveValue('');
 
     expect(pageErrors).toEqual([]);
 });

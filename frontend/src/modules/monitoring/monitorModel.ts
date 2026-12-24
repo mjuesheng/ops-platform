@@ -10,6 +10,7 @@ import type {
   MonitorNodeInfo,
   MonitorNodesMap,
 } from '../../api/monitor';
+import type { Environment } from './types';
 
 export const MONITOR_TABS = ['dashboard', 'alerts', 'access', 'diagnostics'] as const;
 export type MonitorTab = (typeof MONITOR_TABS)[number];
@@ -267,6 +268,35 @@ export function summarizeCollectors(envs: MonitorEnv[], now = Date.now()): Colle
     collectTimeout: Math.max(0, timeout - nodeExporterFail),
     notEnabled: envs.filter((e) => e.monitor_enabled !== 1 && e.monitor_enabled !== '1').length,
   };
+}
+
+export type InventoryMonitoredFilter = 'all' | 'monitored' | 'unmonitored';
+export type InventoryHealthFilter = 'all' | 'ok' | 'abnormal';
+
+export interface InventoryFilter {
+  keyword?: string;
+  monitored?: InventoryMonitoredFilter;
+  health?: InventoryHealthFilter;
+}
+
+/**
+ * 接入管理清单过滤（本地过滤，不改后端查询）：
+ * - keyword 忽略大小写匹配环境名 / 集群 IP；
+ * - monitored=已监控（env.monitored 为 true），unmonitored=未监控；
+ * - health=ok 仅保留健康状态正常；abnormal 保留不正常（异常 / 无法检查 / 未接入）。
+ */
+export function filterInventoryEnvs(envs: Environment[], filter: InventoryFilter): Environment[] {
+  const keyword = (filter.keyword || '').trim().toLowerCase();
+  const monitored = filter.monitored || 'all';
+  const health = filter.health || 'all';
+  return envs.filter((env) => {
+    if (monitored === 'monitored' && !env.monitored) return false;
+    if (monitored === 'unmonitored' && env.monitored) return false;
+    if (health === 'ok' && env.health !== 'ok') return false;
+    if (health === 'abnormal' && env.health === 'ok') return false;
+    if (!keyword) return true;
+    return `${env.env_key} ${env.cluster_ip}`.toLowerCase().includes(keyword);
+  });
 }
 
 export function capacityBar(cap: MonitorCapacity | null): {

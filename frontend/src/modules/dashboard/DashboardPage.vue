@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import type { Component } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { NButton, NSpin } from 'naive-ui';
@@ -9,6 +9,8 @@ import {
   Gauge,
   ListChecks,
   Orbit,
+  Pause,
+  Play,
   RefreshCw,
   Server,
   TriangleAlert,
@@ -197,6 +199,22 @@ const product = ref<ProductCode>(readProductCode());
 
 let controller: AbortController | undefined;
 let requestSeq = 0;
+
+// 全景观测动态效果（SMIL 粒子 + CSS 连线/呼吸/柱条动画）的暂停开关
+const panoramaPaused = ref(false);
+const panoSvg = ref<SVGSVGElement | null>(null);
+
+function togglePanoramaMotion() {
+  panoramaPaused.value = !panoramaPaused.value;
+}
+
+watch(panoramaPaused, (paused) => {
+  const svg = panoSvg.value;
+  // jsdom / 旧浏览器可能没有 pauseAnimations，此时仅暂停 CSS 动画
+  if (!svg || typeof svg.pauseAnimations !== 'function') return;
+  if (paused) svg.pauseAnimations();
+  else svg.unpauseAnimations();
+});
 
 function readProductCode(): ProductCode {
   const raw = String(window.PlatformProduct?.current?.() ?? '').toLowerCase();
@@ -848,15 +866,34 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 全景观测：当前产品集群 → 运维编排 → 数据与基线链路 -->
-    <section id="dashboard-panorama" class="panel pano" aria-labelledby="dashboard-panorama-title">
+    <section
+      id="dashboard-panorama"
+      class="panel pano"
+      :class="{ 'is-pano-paused': panoramaPaused }"
+      aria-labelledby="dashboard-panorama-title"
+    >
       <header class="sec-head" :style="{ '--tone': 'var(--c)' }">
         <span class="sec-ico"><Orbit :size="14" :stroke-width="1.8" aria-hidden="true" /></span>
         <h2 id="dashboard-panorama-title" class="sec-title">全景观测</h2>
         <span class="sec-meta">统一纳管 → 智能编排 → 双向回流 · 实时流转</span>
+        <NButton
+          class="pano-motion-toggle"
+          size="small"
+          :aria-label="panoramaPaused ? '继续全景观测动态效果' : '暂停全景观测动态效果'"
+          :title="panoramaPaused ? '继续全景观测动态效果' : '暂停全景观测动态效果'"
+          @click="togglePanoramaMotion"
+        >
+          <template #icon>
+            <Play v-if="panoramaPaused" :size="14" aria-hidden="true" />
+            <Pause v-else :size="14" aria-hidden="true" />
+          </template>
+          {{ panoramaPaused ? '继续' : '暂停' }}
+        </NButton>
       </header>
       <div class="pano-body">
         <div class="pano-stage">
           <svg
+            ref="panoSvg"
             class="pano-svg"
             viewBox="0 0 880 252"
             role="img"
@@ -2041,6 +2078,17 @@ onBeforeUnmount(() => {
 .pano-legend em {
   color: var(--t3);
   font-style: normal;
+}
+/* 全景观测动态效果：暂停后冻结 CSS 动画（SMIL 粒子由 svg.pauseAnimations 冻结） */
+.pano-motion-toggle {
+  flex: none;
+}
+#dashboard-panorama.is-pano-paused .pano-svg .conn,
+#dashboard-panorama.is-pano-paused .pano-svg .phub-ring,
+#dashboard-panorama.is-pano-paused .pano-svg .phub-halo,
+#dashboard-panorama.is-pano-paused .ps-bars i,
+#dashboard-panorama.is-pano-paused .pano-timeline li.current .tl-dot {
+  animation-play-state: paused;
 }
 
 /* 右侧流转统计 */

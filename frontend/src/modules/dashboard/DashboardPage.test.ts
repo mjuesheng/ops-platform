@@ -314,6 +314,32 @@ describe('DashboardPage · 交互与生命周期', () => {
     w.unmount();
   });
 
+  it('全景观测暂停按钮冻结并恢复动态效果，按钮文案与状态同步切换', async () => {
+    const w = await mountPage();
+    const panorama = w.find('#dashboard-panorama');
+    const btn = panorama.find('.pano-motion-toggle');
+    const svg = panorama.find('svg.pano-svg').element as SVGSVGElement;
+    const pause = vi.fn();
+    const unpause = vi.fn();
+    Object.assign(svg, { pauseAnimations: pause, unpauseAnimations: unpause });
+
+    expect(btn.text()).toBe('暂停');
+    expect(panorama.classes()).not.toContain('is-pano-paused');
+
+    await btn.trigger('click');
+    expect(panorama.classes()).toContain('is-pano-paused');
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(unpause).not.toHaveBeenCalled();
+    expect(btn.text()).toBe('继续');
+
+    await btn.trigger('click');
+    expect(panorama.classes()).not.toContain('is-pano-paused');
+    expect(unpause).toHaveBeenCalledTimes(1);
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(btn.text()).toBe('暂停');
+    w.unmount();
+  });
+
   it('进入看板事件触发刷新，离开事件中止在途请求', async () => {
     const w = await mountPage();
     expect(fetchMock).toHaveBeenCalledTimes(8);

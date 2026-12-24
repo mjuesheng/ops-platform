@@ -226,6 +226,57 @@ test('运维看板按全景观测样式重做，使用真实数据并适配浅/�
     expect(pageErrors).toEqual([]);
 });
 
+test('全景观测动态效果可暂停与恢复（CSS 与 SMIL 粒子同时冻结）', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(base + '/app.html?platform_product=hci#/dashboard');
+    await expect(page.locator('#dashboard-panorama')).toBeVisible();
+    const panorama = page.locator('#dashboard-panorama');
+    const btn = panorama.getByRole('button', { name: '暂停全景观测动态效果' });
+    await expect(btn).toHaveText('暂停');
+
+    const motion = () => page.evaluate(() => {
+        const conn = document.querySelector('#dashboard-panorama .pano-svg .conn');
+        const bar = document.querySelector('#dashboard-panorama .ps-bars i');
+        const svg = document.querySelector('#dashboard-panorama svg.pano-svg');
+        const comet = document.querySelector('#dashboard-panorama .pano-svg .comet-layer circle');
+        return {
+            connPlayState: conn ? getComputedStyle(conn).animationPlayState : 'missing',
+            barPlayState: bar ? getComputedStyle(bar).animationPlayState : 'missing',
+            svgPaused: svg && typeof svg.animationsPaused === 'function' ? svg.animationsPaused() : null,
+            cometX: comet ? comet.getBoundingClientRect().x : null,
+        };
+    });
+
+    const running = await motion();
+    expect(running.connPlayState).toBe('running');
+    expect(running.barPlayState).toBe('running');
+    expect(running.svgPaused).toBe(false);
+
+    // 暂停：CSS 动画停住、SMIL 粒子不再移动
+    await btn.click();
+    await expect(panorama).toHaveClass(/is-pano-paused/);
+    await expect(panorama.getByRole('button', { name: '继续全景观测动态效果' })).toHaveText('继续');
+    const paused = await motion();
+    expect(paused.connPlayState).toBe('paused');
+    expect(paused.barPlayState).toBe('paused');
+    expect(paused.svgPaused).toBe(true);
+    await page.waitForTimeout(400);
+    const pausedLater = await motion();
+    expect(Math.abs(pausedLater.cometX - paused.cometX)).toBeLessThan(1);
+    fs.mkdirSync(shotDir, { recursive: true });
+    const pausedTheme = (await page.locator('html').getAttribute('data-theme')) || 'dark';
+    await page.screenshot({ path: path.join(shotDir, `pano-paused-${pausedTheme}.png`), fullPage: false });
+
+    // 恢复：动画继续运行
+    await panorama.getByRole('button', { name: '继续全景观测动态效果' }).click();
+    await expect(panorama).not.toHaveClass(/is-pano-paused/);
+    await expect(panorama.getByRole('button', { name: '暂停全景观测动态效果' })).toHaveText('暂停');
+    const resumed = await motion();
+    expect(resumed.connPlayState).toBe('running');
+    expect(resumed.barPlayState).toBe('running');
+    expect(resumed.svgPaused).toBe(false);
+});
+
 test('运维看板告警卡片固定约 5 行高度，最多展示 20 条并可下滑查看', async ({ page }) => {
     const pageErrors = [];
     page.on('pageerror', (err) => pageErrors.push(String(err)));

@@ -9,10 +9,12 @@ import {
   buildAuthorRangeSeries,
   buildOverviewStats,
   buildTrendSeries,
+  collectGroupOptions,
   collectLabels,
   countRowStates,
   defaultTrendRange,
   filterIssueRows,
+  filterRowsByGroup,
   formatDateTimeText,
   formatDateValue,
   formatSyncTime,
@@ -23,6 +25,7 @@ import {
   niceTrendAxis,
   parseDateValue,
   repoIssueToRow,
+  rowGroupName,
   sortRowsByCreatedDesc,
   startOfDay,
   teamIssueToRow,
@@ -264,6 +267,27 @@ describe('行归一与列表操作', () => {
 
   it('collectLabels 去重排序', () => {
     expect(collectLabels(rows)).toEqual(['备份', '集群升级']);
+  });
+
+  it('rowGroupName 按分组口径取名，缺省回落占位', () => {
+    expect(rowGroupName(rows[0], 'author')).toBe('Alice');
+    expect(rowGroupName(rows[2], 'repo')).toBe('DFX');
+    expect(rowGroupName({ ...rows[0], authorName: '', repoName: '' }, 'author')).toBe('未知');
+    expect(rowGroupName({ ...rows[0], repoName: '' }, 'repo')).toBe('未知仓库');
+    expect(rowGroupName(rows[0], 'none')).toBe('全部');
+  });
+
+  it('collectGroupOptions 去重、数量降序（与分组顺序一致），不分组返回空', () => {
+    expect(collectGroupOptions(rows, 'author')).toEqual(['Bob', 'Alice']);
+    expect(collectGroupOptions(rows, 'repo')).toEqual(['VT-issue', 'DFX']);
+    expect(collectGroupOptions(rows, 'none')).toEqual([]);
+  });
+
+  it('filterRowsByGroup 只保留选中分组的行，不分组或空值返回全部', () => {
+    expect(filterRowsByGroup(rows, 'author', 'Bob').map((row) => row.iid)).toEqual([2, 3]);
+    expect(filterRowsByGroup(rows, 'repo', 'VT-issue').map((row) => row.iid)).toEqual([1, 2]);
+    expect(filterRowsByGroup(rows, 'author', '')).toHaveLength(3);
+    expect(filterRowsByGroup(rows, 'none', 'Bob')).toHaveLength(3);
   });
 });
 

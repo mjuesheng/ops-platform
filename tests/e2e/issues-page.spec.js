@@ -150,6 +150,34 @@ test('问题管理页（HCI&SCP）：趋势优先的概览、页签与弹窗可�
   const tabs = page.locator('#page-issues .n-tabs-tab');
   await tabs.filter({ hasText: '团队列表' }).click();
   await expect(page.locator('.issues-team-view')).toBeVisible();
+  // 创建人分组支持人员过滤
+  const teamView = page.locator('.issues-team-view');
+  await expect(teamView.locator('.issues-group-card')).toHaveCount(3);
+  const visibleMenu = page.locator('.n-base-select-menu:visible');
+  await teamView.locator('.issues-group-filter-select .n-base-selection').click();
+  await expect(visibleMenu).toBeVisible();
+  await expect(visibleMenu.locator('.n-base-select-option').filter({ hasText: '全部人员' })).toBeVisible();
+  await visibleMenu.locator('.n-base-select-option').filter({ hasText: '张三' }).click();
+  await expect(visibleMenu).toBeHidden();
+  await expect(teamView.locator('.issues-group-card')).toHaveCount(1);
+  await expect(teamView.locator('.issues-group-card')).toContainText('张三');
+  await expect(teamView).toContainText('筛选后 2 / 4 条');
+  await page.screenshot({ path: 'test-results/issues-team-author-filter.png', fullPage: true });
+  // 切到按仓库分组：人员筛选清空，过滤控件变为仓库选择
+  await teamView.locator('.issues-group-select .n-base-selection').click();
+  await expect(visibleMenu).toBeVisible();
+  await visibleMenu.locator('.n-base-select-option').filter({ hasText: '按仓库分组' }).click();
+  await expect(visibleMenu).toBeHidden();
+  await expect(teamView.locator('.issues-group-card')).toHaveCount(2);
+  await expect(teamView.locator('.issues-group-filter-select')).toContainText('全部仓库');
+  await teamView.locator('.issues-group-filter-select .n-base-selection').click();
+  await expect(visibleMenu).toBeVisible();
+  await visibleMenu.locator('.n-base-select-option').filter({ hasText: 'SCP-issue' }).click();
+  await expect(visibleMenu).toBeHidden();
+  await expect(teamView.locator('.issues-group-card')).toHaveCount(1);
+  await expect(teamView.locator('.issues-group-card')).toContainText('SCP-issue');
+  await expect(teamView).toContainText('筛选后 1 / 4 条');
+  await page.screenshot({ path: 'test-results/issues-team-repo-filter.png', fullPage: true });
   await tabs.filter({ hasText: '仓库视图' }).click();
   await expect(page.locator('.issues-repo-view')).toBeVisible();
   // 切回概览

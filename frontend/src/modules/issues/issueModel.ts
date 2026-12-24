@@ -410,6 +410,13 @@ export function countRowStates(rows: IssueRow[]): { open: number; closed: number
   return { open, closed };
 }
 
+/** 行所属分组名：创建人取 authorName，仓库取 repoName（与分组口径一致）。 */
+export function rowGroupName(row: IssueRow, groupBy: TeamGroupBy): string {
+  if (groupBy === 'repo') return row.repoName || '未知仓库';
+  if (groupBy === 'author') return row.authorName || '未知';
+  return '全部';
+}
+
 /** 团队列表分组：按创建人或仓库；组按总数降序，组内按创建时间倒序。 */
 export function groupIssueRows(rows: IssueRow[], groupBy: TeamGroupBy): IssueGroup[] {
   if (groupBy === 'none') {
@@ -419,7 +426,7 @@ export function groupIssueRows(rows: IssueRow[], groupBy: TeamGroupBy): IssueGro
   }
   const map = new Map<string, IssueRow[]>();
   for (const row of rows) {
-    const key = groupBy === 'repo' ? row.repoName || '未知仓库' : row.authorName || '未知';
+    const key = rowGroupName(row, groupBy);
     const list = map.get(key);
     if (list) list.push(row);
     else map.set(key, [row]);
@@ -430,6 +437,25 @@ export function groupIssueRows(rows: IssueRow[], groupBy: TeamGroupBy): IssueGro
       return { name, rows: sortRowsByCreatedDesc(groupRows), total: groupRows.length, open, closed };
     })
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+}
+
+/** 分组筛选可选值：按数量降序、名称升序（与分组列表顺序一致）；不分组返回空。 */
+export function collectGroupOptions(rows: IssueRow[], groupBy: TeamGroupBy): string[] {
+  if (groupBy === 'none') return [];
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const name = rowGroupName(row, groupBy);
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([name]) => name);
+}
+
+/** 按分组名筛选行：不分组或未选分组时返回全部。 */
+export function filterRowsByGroup(rows: IssueRow[], groupBy: TeamGroupBy, name: string): IssueRow[] {
+  if (groupBy === 'none' || !name) return rows;
+  return rows.filter((row) => rowGroupName(row, groupBy) === name);
 }
 
 /** 表格筛选：状态 exact、标签 exact、关键词包含（标题 / 作者 / iid / 仓库）。 */

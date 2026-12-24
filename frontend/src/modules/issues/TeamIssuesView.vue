@@ -4,12 +4,20 @@
  *
  * 数据：团队 issue 已由 IssuePage 归一为 IssueRow（含成员提交过滤后的结果）。
  * 分组：按创建人 / 按仓库 / 不分组；每组展示数量与开闭状态，组内表格支持筛选与分页。
+ * 过滤：按创建人分组时支持人员过滤，按仓库分组时支持仓库过滤（不分组时不显示）。
  * 交互：查看跳转 GitLab、同步到其它仓库（向上抛出事件）。
  */
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { NButton, NCard, NEmpty, NFlex, NSelect, NTag } from 'naive-ui';
 import IssueTable from './IssueTable.vue';
-import { groupIssueRows, type IssueGroup, type IssueRow, type TeamGroupBy } from './issueModel';
+import {
+  collectGroupOptions,
+  filterRowsByGroup,
+  groupIssueRows,
+  type IssueGroup,
+  type IssueRow,
+  type TeamGroupBy,
+} from './issueModel';
 
 const props = withDefaults(
   defineProps<{
@@ -33,6 +41,7 @@ const emit = defineEmits<{
 }>();
 
 const groupBy = ref<TeamGroupBy>('author');
+const groupFilter = ref('all');
 
 const groupOptions = [
   { label: '按创建人分组', value: 'author' },
@@ -40,7 +49,38 @@ const groupOptions = [
   { label: '不分组', value: 'none' },
 ];
 
-const groups = computed<IssueGroup[]>(() => groupIssueRows(props.rows, groupBy.value));
+const filterField = computed<'author' | 'repo' | null>(() => {
+  if (groupBy.value === 'author') return 'author';
+  if (groupBy.value === 'repo') return 'repo';
+  return null;
+});
+
+const filterPlaceholder = computed(() => (groupBy.value === 'author' ? '全部人员' : '全部仓库'));
+
+const filterOptions = computed(() => {
+  if (!filterField.value) return [];
+  return [
+    { label: filterPlaceholder.value, value: 'all' },
+    ...collectGroupOptions(props.rows, groupBy.value).map((name) => ({ label: name, value: name })),
+  ];
+});
+
+const filterActive = computed(() => filterField.value !== null && groupFilter.value !== 'all');
+
+const filteredRows = computed(() =>
+  filterRowsByGroup(props.rows, groupBy.value, filterActive.value ? groupFilter.value : ''),
+);
+
+const groups = computed<IssueGroup[]>(() => groupIssueRows(filteredRows.value, groupBy.value));
+
+watch(groupBy, () => {
+  groupFilter.value = 'all';
+});
+
+watch(filterOptions, (options) => {
+  if (groupFilter.value === 'all') return;
+  if (!options.some((option) => option.value === groupFilter.value)) groupFilter.value = 'all';
+});
 
 function sourceLabel(source: string): string {
   const map: Record<string, string> = {
@@ -64,13 +104,25 @@ function sourceLabel(source: string): string {
           class="issues-group-select"
           aria-label="团队列表分组方式"
         />
+        <NSelect
+          v-if="filterField"
+          v-model:value="groupFilter"
+          :options="filterOptions"
+          size="small"
+          class="issues-group-filter-select"
+          :aria-label="filterField === 'author' ? '按创建人过滤' : '按仓库过滤'"
+        />
         <NTag v-if="sourceLabel(source)" size="small" :bordered="false" type="info">
           {{ sourceLabel(source) }}
         </NTag>
         <NTag v-if="warning" size="small" :bordered="false" type="warning">{{ warning }}</NTag>
       </NFlex>
       <NFlex align="center" :size="8">
-        <span class="issues-team-count">共 {{ rows.length }} 条 · {{ groups.length }} 个分组</span>
+        <span class="issues-team-count">
+          <template v-if="filterActive">筛选后 {{ filteredRows.length }} / {{ rows.length }} 条</template>
+          <template v-else>共 {{ filteredRows.length }} 条</template>
+          · {{ groups.length }} 个分组
+        </span>
         <NButton size="small" @click="emit('refresh')">刷新</NButton>
       </NFlex>
     </NFlex>
@@ -78,6 +130,16 @@ function sourceLabel(source: string): string {
     <NEmpty v-if="!rows.length" description="暂无团队 Issue，可点击「同步 GitLab」拉取数据" class="issues-team-empty">
       <template #extra>
         <NButton size="small" type="primary" @click="emit('open-settings')">先配置团队人员</NButton>
+      </template>
+    </NEmpty>
+
+    <NEmpty
+      v-else-if="filterActive && !filteredRows.length"
+      description="没有符合筛选条件的分组"
+      class="issues-team-empty"
+    >
+      <template #extra>
+        <NButton size="small" @click="groupFilter = 'all'">清除筛选</NButton>
       </template>
     </NEmpty>
 
@@ -118,6 +180,9 @@ function sourceLabel(source: string): string {
 }
 .issues-group-select {
   width: 148px;
+}
+.issues-group-filter-select {
+  width: 160px;
 }
 .issues-team-count {
   font-size: var(--fs-12, 12px);

@@ -18,6 +18,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui';
 import { collectLabels, filterIssueRows, formatDateTimeText, type IssueRow } from './issueModel';
+import { renderIssueMarkdown } from './issueMarkdown';
 
 const props = withDefaults(
   defineProps<{
@@ -127,9 +128,12 @@ const columns = computed<DataTableColumns<IssueRow>>(() => {
   const list: DataTableColumns<IssueRow> = [
     {
       type: 'expand',
-      renderExpand: (row) =>
-        h('div', { class: 'issues-row-detail' }, [
-          h('div', { class: 'issues-row-detail-text' }, row.description || '（无描述）'),
+      renderExpand: (row) => {
+        const markdownHtml = renderIssueMarkdown(row.description);
+        return h('div', { class: 'issues-row-detail' }, [
+          markdownHtml
+            ? h('div', { class: 'issues-row-detail-text is-md', innerHTML: markdownHtml })
+            : h('div', { class: 'issues-row-detail-text' }, row.description || '（无描述）'),
           h(
             'div',
             { class: 'issues-row-detail-meta' },
@@ -142,7 +146,8 @@ const columns = computed<DataTableColumns<IssueRow>>(() => {
               .filter(Boolean)
               .join(' · '),
           ),
-        ]),
+        ]);
+      },
     },
     {
       title: '#',
@@ -332,6 +337,84 @@ const columns = computed<DataTableColumns<IssueRow>>(() => {
   line-height: 1.6;
   color: var(--text);
   font-size: var(--fs-13, 13px);
+}
+.issues-row-detail-text.is-md {
+  white-space: normal;
+}
+.issues-row-detail-text.is-md :deep(p),
+.issues-row-detail-text.is-md :deep(ul),
+.issues-row-detail-text.is-md :deep(ol),
+.issues-row-detail-text.is-md :deep(pre),
+.issues-row-detail-text.is-md :deep(blockquote),
+.issues-row-detail-text.is-md :deep(table) {
+  margin: 0 0 6px;
+}
+.issues-row-detail-text.is-md :deep(h3),
+.issues-row-detail-text.is-md :deep(h4),
+.issues-row-detail-text.is-md :deep(h5),
+.issues-row-detail-text.is-md :deep(h6) {
+  margin: 8px 0 4px;
+  font-size: var(--fs-13, 13px);
+  font-weight: var(--fw-semibold, 600);
+  color: var(--text);
+  line-height: 1.4;
+}
+.issues-row-detail-text.is-md :deep(> :first-child) {
+  margin-top: 0;
+}
+.issues-row-detail-text.is-md :deep(> :last-child) {
+  margin-bottom: 0;
+}
+.issues-row-detail-text.is-md :deep(ul),
+.issues-row-detail-text.is-md :deep(ol) {
+  padding-left: 20px;
+}
+.issues-row-detail-text.is-md :deep(a) {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.issues-row-detail-text.is-md :deep(code) {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--hover);
+  font-size: var(--fs-12, 12px);
+}
+.issues-row-detail-text.is-md :deep(pre) {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow-x: auto;
+  font-size: var(--fs-12, 12px);
+  line-height: 1.5;
+  white-space: pre;
+}
+.issues-row-detail-text.is-md :deep(pre code) {
+  padding: 0;
+  background: transparent;
+}
+.issues-row-detail-text.is-md :deep(blockquote) {
+  padding: 2px 10px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.issues-row-detail-text.is-md :deep(table) {
+  border-collapse: collapse;
+  font-size: var(--fs-12, 12px);
+}
+.issues-row-detail-text.is-md :deep(th),
+.issues-row-detail-text.is-md :deep(td) {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+.issues-row-detail-text.is-md :deep(th) {
+  background: var(--hover);
+}
+.issues-row-detail-text.is-md :deep(hr) {
+  margin: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 .issues-row-detail-meta {
   color: var(--muted);

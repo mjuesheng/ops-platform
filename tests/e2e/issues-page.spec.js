@@ -14,6 +14,7 @@ const issues = [
     author: 'zhangsan', author_name: '张三',
     created_at: '2026-12-22T03:00:00.000Z', web_url: 'https://gitlab.example.com/hci/issues/101',
     labels: ['集群升级'], repo_name: 'HCI-issue', repo_project: 'HCI/hci-issue',
+    description: '# 集群升级后节点状态异常\n\n**复现步骤**：\n\n- 升级主控节点\n- 查看 [升级文档](https://gitlab.example.com/docs)\n\n| 节点 | 状态 |\n| --- | --- |\n| node1 | NotReady |',
   },
   {
     id: 2, iid: 102, title: '主控服务重启失败', state: 'opened',
@@ -154,6 +155,18 @@ test('问题管理页（HCI&SCP）：趋势优先的概览、页签与弹窗可�
   // 切回概览
   await tabs.filter({ hasText: '概览' }).click();
   await expect(page.locator('.issues-trend-card')).toBeVisible();
+  // 最近提交：展开行按 Markdown 渲染（标题、粗体、列表、链接、表格）
+  const recentTable = page.locator('.issues-recent');
+  await expect(recentTable).toContainText('最近提交');
+  await recentTable.locator('.n-data-table-expand-trigger').first().click();
+  const recentDetail = recentTable.locator('.issues-row-detail-text.is-md');
+  await expect(recentDetail).toBeVisible();
+  await expect(recentDetail.locator('h3')).toHaveText('集群升级后节点状态异常');
+  await expect(recentDetail.locator('strong')).toHaveText('复现步骤');
+  await expect(recentDetail.locator('li')).toHaveCount(2);
+  await expect(recentDetail.locator('a[href="https://gitlab.example.com/docs"]')).toHaveText('升级文档');
+  await expect(recentDetail.locator('table th').first()).toHaveText('节点');
+  await page.screenshot({ path: 'test-results/issues-recent-markdown.png', fullPage: true });
   // 浅色主题截图留证
   await page.getByRole('button', { name: '切换浅色主题' }).click();
   await page.screenshot({ path: 'test-results/issues-page-light.png', fullPage: true });

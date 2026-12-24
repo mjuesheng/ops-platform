@@ -2,7 +2,7 @@
 /**
  * 人员周提交趋势（问题管理概览的首屏核心内容）。
  *
- * 口径：自然周（周一起），默认最近 8 个自然周（含本周）；提交量前 8 人各一条折线，
+ * 口径：自然周（周一起），默认最近 1 个月（含本周）；提交量前 8 人各一条折线，
  * 其余合并为「其他 N 人」。图例可点击切换显示；悬停折线区查看每周明细。
  * 数据由父级传入，区间分桶/坐标轴刻度逻辑在 issueModel.ts，便于单测。
  */
@@ -15,31 +15,33 @@ import {
   formatDateValue,
   niceTrendAxis,
   startOfDay,
+  trendRangeOfMonths,
   trendRangeOfWeeks,
   TREND_TOP_N,
-  TREND_WEEKS,
 } from './issueModel';
 
 const props = defineProps<{
   issues: TeamIssue[];
 }>();
 
+type TrendPreset = { label: string; weeks: number } | { label: string; months: number };
+const DEFAULT_PRESET: TrendPreset = { label: '最近 1 个月', months: 1 };
 /** 时间范围只有日历一个入口，常用档位作为日历面板内的快捷选项（对齐监控中心）。 */
-const TREND_PRESETS = [
-  { label: '最近 4 周', weeks: 4 },
-  { label: '最近 8 周', weeks: 8 },
-  { label: '最近 12 周', weeks: 12 },
-  { label: '最近 26 周', weeks: 26 },
+const TREND_PRESETS: TrendPreset[] = [
+  { label: '最近 1 周', weeks: 1 },
+  { label: '最近 2 周', weeks: 2 },
+  { label: '最近 1 个月', months: 1 },
+  { label: '最近 3 个月', months: 3 },
 ];
-const toRangeValue = (weeks: number): [number, number] => {
-  const value = trendRangeOfWeeks(weeks);
+const toRangeValue = (preset: TrendPreset): [number, number] => {
+  const value = 'months' in preset ? trendRangeOfMonths(preset.months) : trendRangeOfWeeks(preset.weeks);
   return [value.start.getTime(), value.end.getTime()];
 };
 const shortcuts: Record<string, () => [number, number]> = Object.fromEntries(
-  TREND_PRESETS.map((item) => [item.label, () => toRangeValue(item.weeks)]),
+  TREND_PRESETS.map((item) => [item.label, () => toRangeValue(item)]),
 );
 
-const rangeValue = ref<[number, number] | null>(toRangeValue(TREND_WEEKS));
+const rangeValue = ref<[number, number] | null>(toRangeValue(DEFAULT_PRESET));
 const hiddenKeys = shallowRef(new Set<string>());
 const hoverIndex = ref<number | null>(null);
 

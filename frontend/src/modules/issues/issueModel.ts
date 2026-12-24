@@ -4,7 +4,7 @@
  * 口径：
  *  - 自然周以周一为一周起点（与生产「问题管理-人员周提交趋势」一致）；
  *  - 趋势区间 [startDate, endDate] 含结束当天，首个桶对齐到覆盖 startDate 的那个周一，首尾可能是半个周；
- *  - 默认区间为最近 8 个自然周（含本周）；
+ *  - 默认区间为最近 1 个月（含本周），趋势图固定档位为最近 1 周 / 最近 2 周 / 最近 1 个月 / 最近 3 个月；
  *  - issue 归属人取 author_name，缺失时回落 author，再回落「未知」；
  *  - 状态 opened = 开启，closed = 关闭。
  *
@@ -128,9 +128,21 @@ export function trendRangeOfWeeks(weeks: number, now: Date = new Date()): { star
   return { start, end };
 }
 
-/** 默认趋势区间：最近 8 个自然周（含本周）。 */
+/** 最近 N 个月（含今天）的起点所在自然周周一，end 为今天零点；月份不存在同一天时取该月最后一天。 */
+export function trendRangeOfMonths(months: number, now: Date = new Date()): { start: Date; end: Date } {
+  const count = Math.max(1, Math.floor(months) || 1);
+  const end = startOfDay(now);
+  const day = new Date(end.getTime());
+  day.setDate(1);
+  day.setMonth(day.getMonth() - count);
+  const lastDayOfMonth = new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate();
+  day.setDate(Math.min(end.getDate(), lastDayOfMonth));
+  return { start: mondayOf(day), end };
+}
+
+/** 默认趋势区间：最近 1 个月（含本周）。 */
 export function defaultTrendRange(now: Date = new Date()): { start: Date; end: Date } {
-  return trendRangeOfWeeks(TREND_WEEKS, now);
+  return trendRangeOfMonths(1, now);
 }
 
 export function issueAuthorName(issue: TeamIssue): string {

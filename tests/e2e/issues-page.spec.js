@@ -134,12 +134,14 @@ test('问题管理页（HCI&SCP）：趋势优先的概览、页签与弹窗可�
   const rangePanel = page.locator('.n-date-panel--daterange');
   await expect(rangePanel).toBeVisible();
   const rangeShortcuts = rangePanel.locator('.n-date-panel-actions__prefix');
-  await expect(rangeShortcuts.getByRole('button', { name: '最近 4 周', exact: true })).toBeVisible();
-  await expect(rangeShortcuts.getByRole('button', { name: '最近 8 周', exact: true })).toBeVisible();
+  await expect(rangeShortcuts.getByRole('button', { name: '最近 1 周', exact: true })).toBeVisible();
+  await expect(rangeShortcuts.getByRole('button', { name: '最近 2 周', exact: true })).toBeVisible();
+  await expect(rangeShortcuts.getByRole('button', { name: '最近 1 个月', exact: true })).toBeVisible();
+  await expect(rangeShortcuts.getByRole('button', { name: '最近 3 个月', exact: true })).toBeVisible();
   await page.screenshot({ path: 'test-results/issues-trend-range-panel.png' });
-  await rangeShortcuts.getByRole('button', { name: '最近 4 周', exact: true }).click();
+  await rangeShortcuts.getByRole('button', { name: '最近 2 周', exact: true }).click();
   await expect(rangePanel).toBeHidden();
-  await expect(page.locator('.issues-trend-title-sub')).toContainText('4 个自然周');
+  await expect(page.locator('.issues-trend-title-sub')).toContainText('2 个自然周');
   // 人员周提交趋势在概览中第一块（位于统计卡片之前）
   const order = await page.evaluate(() => {
     const blocks = [...document.querySelectorAll('#page-issues .issues-overview-block')];

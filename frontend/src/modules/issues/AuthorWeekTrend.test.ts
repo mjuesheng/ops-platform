@@ -78,14 +78,23 @@ describe('AuthorWeekTrend', () => {
     expect(picker.props('clearable')).toBe(false);
     expect(picker.props('actions')).toEqual(['confirm']);
     const shortcuts = picker.props('shortcuts') as Record<string, () => [number, number]>;
-    expect(Object.keys(shortcuts)).toEqual(['最近 4 周', '最近 8 周', '最近 12 周', '最近 26 周']);
-    const [start, end] = shortcuts['最近 8 周']();
-    expect(formatDateValue(new Date(start))).toBe('2026-11-02');
-    expect(formatDateValue(new Date(end))).toBe('2026-12-23');
-    expect(new Date(start).getDay()).toBe(1);
-    // 4 周档位：起点为三周前的周一
-    const [shortStart] = shortcuts['最近 4 周']();
-    expect(formatDateValue(new Date(shortStart))).toBe('2026-11-30');
+    expect(Object.keys(shortcuts)).toEqual(['最近 1 周', '最近 2 周', '最近 1 个月', '最近 3 个月']);
+    const [oneWeekStart, oneWeekEnd] = shortcuts['最近 1 周']();
+    expect(formatDateValue(new Date(oneWeekStart))).toBe('2026-12-21');
+    expect(formatDateValue(new Date(oneWeekEnd))).toBe('2026-12-23');
+    expect(new Date(oneWeekStart).getDay()).toBe(1);
+    // 2 周档位：起点为上周一
+    const [twoWeekStart] = shortcuts['最近 2 周']();
+    expect(formatDateValue(new Date(twoWeekStart))).toBe('2026-12-14');
+    // 1 个月 / 3 个月档位：起点为对应日期所在自然周的周一
+    const [oneMonthStart] = shortcuts['最近 1 个月']();
+    expect(formatDateValue(new Date(oneMonthStart))).toBe('2026-11-23');
+    const [threeMonthsStart] = shortcuts['最近 3 个月']();
+    expect(formatDateValue(new Date(threeMonthsStart))).toBe('2026-09-21');
+    // 默认档位为最近 1 个月
+    const value = picker.props('value') as [number, number];
+    expect(formatDateValue(new Date(value[0]))).toBe('2026-11-23');
+    expect(formatDateValue(new Date(value[1]))).toBe('2026-12-23');
     wrapper.unmount();
   });
 
@@ -97,8 +106,8 @@ describe('AuthorWeekTrend', () => {
       makeIssue({ iid: 2, author_name: 'Bob', created_at: '2026-12-15T10:00:00' }),
     ];
     const wrapper = mount(AuthorWeekTrend, { props: { issues } });
-    expect(wrapper.text()).toContain('8 个自然周');
-    expect(wrapper.find('.issues-trend-title-sub').text()).toContain('2026-11-02 ~ 2026-12-23');
+    expect(wrapper.text()).toContain('5 个自然周');
+    expect(wrapper.find('.issues-trend-title-sub').text()).toContain('2026-11-23 ~ 2026-12-23');
     const picker = wrapper.findComponent(NDatePicker);
     // 改为最近 2 个自然周（2026-12-14 ~ 2026-12-23）
     picker.vm.$emit(

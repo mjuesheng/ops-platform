@@ -30,6 +30,7 @@ import {
   startOfDay,
   teamIssueToRow,
   TREND_TOP_N,
+  trendRangeOfMonths,
   trendRangeOfWeeks,
   weekOverWeek,
 } from './issueModel';
@@ -77,11 +78,11 @@ describe('日期工具', () => {
 });
 
 describe('defaultTrendRange', () => {
-  it('默认最近 8 个自然周（含本周），起点为周一', () => {
+  it('默认最近 1 个月（含本周），起点为所在自然周周一', () => {
     const now = new Date(2026, 11, 23, 15, 0, 0);
     const range = defaultTrendRange(now);
     expect(formatDateValue(range.end)).toBe('2026-12-23');
-    expect(formatDateValue(range.start)).toBe('2026-11-02');
+    expect(formatDateValue(range.start)).toBe('2026-11-23');
     expect(range.start.getDay()).toBe(1);
   });
 
@@ -90,6 +91,23 @@ describe('defaultTrendRange', () => {
     const range = trendRangeOfWeeks(4, now);
     expect(formatDateValue(range.end)).toBe('2026-12-23');
     expect(formatDateValue(range.start)).toBe('2026-11-30');
+    expect(range.start.getDay()).toBe(1);
+  });
+
+  it('trendRangeOfMonths 按自然月往前推，起点为所在自然周周一', () => {
+    const now = new Date(2026, 11, 23, 15, 0, 0);
+    const oneMonth = trendRangeOfMonths(1, now);
+    expect(formatDateValue(oneMonth.end)).toBe('2026-12-23');
+    expect(formatDateValue(oneMonth.start)).toBe('2026-11-23');
+    const threeMonths = trendRangeOfMonths(3, now);
+    expect(formatDateValue(threeMonths.start)).toBe('2026-09-21');
+    expect(threeMonths.start.getDay()).toBe(1);
+  });
+
+  it('trendRangeOfMonths 目标月没有同一天时取该月最后一天', () => {
+    const range = trendRangeOfMonths(1, new Date(2026, 2, 31, 10, 0, 0));
+    expect(formatDateValue(range.end)).toBe('2026-03-31');
+    expect(formatDateValue(range.start)).toBe('2026-02-23');
     expect(range.start.getDay()).toBe(1);
   });
 });

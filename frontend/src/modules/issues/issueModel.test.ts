@@ -27,6 +27,7 @@ import {
   startOfDay,
   teamIssueToRow,
   TREND_TOP_N,
+  trendRangeOfWeeks,
   weekOverWeek,
 } from './issueModel';
 
@@ -78,6 +79,14 @@ describe('defaultTrendRange', () => {
     const range = defaultTrendRange(now);
     expect(formatDateValue(range.end)).toBe('2026-12-23');
     expect(formatDateValue(range.start)).toBe('2026-11-02');
+    expect(range.start.getDay()).toBe(1);
+  });
+
+  it('trendRangeOfWeeks 按周数往前推，起点为周一', () => {
+    const now = new Date(2026, 11, 23, 15, 0, 0);
+    const range = trendRangeOfWeeks(4, now);
+    expect(formatDateValue(range.end)).toBe('2026-12-23');
+    expect(formatDateValue(range.start)).toBe('2026-11-30');
     expect(range.start.getDay()).toBe(1);
   });
 });

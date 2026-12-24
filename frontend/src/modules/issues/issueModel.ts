@@ -119,12 +119,18 @@ export function parseDateValue(text: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** 默认趋势区间：最近 8 个自然周（含本周）。 */
-export function defaultTrendRange(now: Date = new Date()): { start: Date; end: Date } {
+/** 最近 N 个自然周（含本周），end 为今天零点。 */
+export function trendRangeOfWeeks(weeks: number, now: Date = new Date()): { start: Date; end: Date } {
+  const count = Math.max(1, Math.floor(weeks) || TREND_WEEKS);
   const end = startOfDay(now);
   const start = mondayOf(end);
-  start.setDate(start.getDate() - 7 * (TREND_WEEKS - 1));
+  start.setDate(start.getDate() - 7 * (count - 1));
   return { start, end };
+}
+
+/** 默认趋势区间：最近 8 个自然周（含本周）。 */
+export function defaultTrendRange(now: Date = new Date()): { start: Date; end: Date } {
+  return trendRangeOfWeeks(TREND_WEEKS, now);
 }
 
 export function issueAuthorName(issue: TeamIssue): string {

@@ -7,25 +7,39 @@
  * 数据由父级传入，区间分桶/坐标轴刻度逻辑在 issueModel.ts，便于单测。
  */
 import { computed, ref, shallowRef } from 'vue';
-import { NAlert, NCard, NDatePicker, NEmpty } from 'naive-ui';
+import { NCard, NDatePicker, NEmpty } from 'naive-ui';
 import type { TeamIssue } from '../../api/issues';
 import {
   buildAuthorRangeSeries,
   buildTrendSeries,
-  defaultTrendRange,
   formatDateValue,
   niceTrendAxis,
   startOfDay,
+  trendRangeOfWeeks,
   TREND_TOP_N,
+  TREND_WEEKS,
 } from './issueModel';
 
 const props = defineProps<{
   issues: TeamIssue[];
 }>();
 
-const initialRange = defaultTrendRange();
-const startValue = ref<number | null>(initialRange.start.getTime());
-const endValue = ref<number | null>(initialRange.end.getTime());
+/** 时间范围只有日历一个入口，常用档位作为日历面板内的快捷选项（对齐监控中心）。 */
+const TREND_PRESETS = [
+  { label: '最近 4 周', weeks: 4 },
+  { label: '最近 8 周', weeks: 8 },
+  { label: '最近 12 周', weeks: 12 },
+  { label: '最近 26 周', weeks: 26 },
+];
+const toRangeValue = (weeks: number): [number, number] => {
+  const value = trendRangeOfWeeks(weeks);
+  return [value.start.getTime(), value.end.getTime()];
+};
+const shortcuts: Record<string, () => [number, number]> = Object.fromEntries(
+  TREND_PRESETS.map((item) => [item.label, () => toRangeValue(item.weeks)]),
+);
+
+const rangeValue = ref<[number, number] | null>(toRangeValue(TREND_WEEKS));
 const hiddenKeys = shallowRef(new Set<string>());
 const hoverIndex = ref<number | null>(null);
 
@@ -36,22 +50,24 @@ const INNER_WIDTH = CHART_WIDTH - PAD.left - PAD.right;
 const INNER_HEIGHT = CHART_HEIGHT - PAD.top - PAD.bottom;
 
 const range = computed(() => {
-  if (startValue.value == null || endValue.value == null) return null;
-  const start = startOfDay(new Date(startValue.value));
-  const end = startOfDay(new Date(endValue.value));
+  const value = rangeValue.value;
+  if (!value) return null;
+  const start = startOfDay(new Date(value[0]));
+  const end = startOfDay(new Date(value[1]));
   if (end < start) return 'invalid' as const;
   return { start, end };
 });
 
-function onStartChange(value: number | [number, number] | null) {
-  startValue.value = typeof value === 'number' ? value : null;
+function onRangeChange(value: number | [number, number] | null) {
+  if (Array.isArray(value) && value.length === 2) {
+    rangeValue.value = [
+      startOfDay(new Date(value[0])).getTime(),
+      startOfDay(new Date(value[1])).getTime(),
+    ];
+  } else {
+    rangeValue.value = null;
+  }
 }
-
-function onEndChange(value: number | [number, number] | null) {
-  endValue.value = typeof value === 'number' ? value : null;
-}
-
-const rangeError = computed(() => (range.value === 'invalid' ? '结束日期不能早于开始日期' : ''));
 
 const seriesData = computed(() => {
   const value = range.value;
@@ -176,34 +192,24 @@ const hoverLeft = computed(() => {
       </div>
     </template>
     <template #header-extra>
-      <div class="issues-trend-range">
-        <NDatePicker
-          :value="startValue"
-          type="date"
-          size="small"
-          :max="endValue ?? undefined"
-          aria-label="趋势开始日期"
-          class="issues-trend-date"
-          @update:value="onStartChange"
-        />
-        <span class="issues-trend-range-sep">~</span>
-        <NDatePicker
-          :value="endValue"
-          type="date"
-          size="small"
-          :min="startValue ?? undefined"
-          aria-label="趋势结束日期"
-          class="issues-trend-date"
-          @update:value="onEndChange"
-        />
-      </div>
+      <NDatePicker
+        :value="rangeValue"
+        type="daterange"
+        size="small"
+        :shortcuts="shortcuts"
+        :clearable="false"
+        :actions="['confirm']"
+        aria-label="趋势时间范围"
+        class="issues-trend-date"
+        @update:value="onRangeChange"
+      />
     </template>
 
-    <NAlert v-if="rangeError" type="warning" :bordered="false" class="issues-trend-alert">
-      {{ rangeError }}
-    </NAlert>
-
-    <NEmpty v-else-if="!seriesData.rows.length" description="所选区间内没有提交记录" class="issues-trend-empty" />
+    <NEmpty
+      v-if="!seriesData.rows.length"
+      :description="range ? '所选区间内没有提交记录' : '请选择时间范围'"
+      class="issues-trend-empty"
+    />
 
     <template v-else>
       <div class="issues-trend-plot" @mouseleave="hoverIndex = null">
@@ -330,20 +336,8 @@ const hoverLeft = computed(() => {
   color: var(--muted);
   line-height: 1.4;
 }
-.issues-trend-range {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .issues-trend-date {
-  width: 140px;
-}
-.issues-trend-range-sep {
-  color: var(--muted);
-}
-.issues-trend-alert {
-  margin-bottom: 8px;
+  width: 300px;
 }
 .issues-trend-empty {
   padding: 24px 0;

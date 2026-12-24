@@ -43,11 +43,14 @@ const settings = {
     { code: '19114', name: '王五', gitlab_username: 'wangwu' },
   ],
   repos: [
-    { name: 'HCI-issue', project: 'HCI/hci-issue', description: 'HCI&SCP 问题仓' },
-    { name: 'SCP-issue', project: 'SCP/scp-issue', description: 'SCP 问题仓' },
+    { name: 'HCI-issue', project: 'https://gitlab.example.com/hci/hci-issue', description: 'HCI&SCP 问题仓' },
+    { name: 'SCP-issue', project: 'https://gitlab.example.com/scp/scp-issue', description: 'SCP 问题仓' },
   ],
   responsibility: [
-    { l1: 'VT团队', l2: '平台团队', owner: '张三19112', repo: 'HCI/hci-issue', tags: ['集群升级'] },
+    {
+      l1: 'VT团队', l2: '平台团队', owner: '张三19112',
+      repo: 'https://gitlab.example.com/hci/hci-issue', tags: ['集群升级', '主控'],
+    },
   ],
 };
 const syncConfig = {
@@ -113,6 +116,14 @@ test('问题管理页（HCI&SCP）：趋势优先的概览、页签与弹窗可�
   const settingsDialog = page.locator('#issue-settings-modal');
   await expect(settingsDialog).toBeVisible();
   await expect(settingsDialog).toContainText('人员（3）');
+  // 责任田页签：标签以标签样式展示（第二行），仓库地址完整可见
+  await settingsDialog.locator('.n-tabs-tab').filter({ hasText: '责任田' }).click();
+  const respRow = settingsDialog.locator('.issues-resp-row');
+  await expect(respRow).toHaveCount(1);
+  await expect(respRow.locator('.issues-resp-tags-line .issues-resp-tag', { hasText: '集群升级' })).toBeVisible();
+  await expect(respRow.locator('.issues-resp-tags-line .issues-resp-tag', { hasText: '主控' })).toBeVisible();
+  await expect(respRow.locator('.issues-resp-repo')).toContainText('https://gitlab.example.com/hci/hci-issue');
+  await page.screenshot({ path: 'test-results/issues-settings-responsibility.png', fullPage: true });
   await settingsDialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(settingsDialog).toBeHidden();
   // 同步 GitLab 弹窗展示同步结果

@@ -78,11 +78,11 @@ POST /api/team/issues/sync
 GET /api/team/settings
 ```
 
-**响应**（`canEdit` 表示当前登录人是否在 `settings_admins` 名单内）：
+**响应**（`canEdit` 恒为 `true`，设置不限制管理员权限）：
 ```json
 {
   "success": true,
-  "canEdit": false,
+  "canEdit": true,
   "members": [
     { "code": "19112", "name": "李静", "gitlab_username": "lijing" }
   ],
@@ -120,7 +120,7 @@ PUT /api/team/settings
 }
 ```
 
-**说明**：仅管理员（`config/team.yaml` 的 `settings_admins` 或相应覆盖值）可保存；`repos` 中 `project` 若为 issue 列表页地址会被拒绝并提示改用仓库地址；`responsibility.repo` 必须来自本次提交的仓库列表；`responsibility` 省略时保留已有责任田。
+**说明**：任意登录用户均可保存（不校验 `settings_admins`）；`repos` 中 `project` 若为 issue 列表页地址会被拒绝并提示改用仓库地址；`responsibility.repo` 必须来自本次提交的仓库列表；`responsibility` 省略时保留已有责任田。
 
 **响应**：
 ```json
@@ -133,7 +133,6 @@ PUT /api/team/settings
 ```
 
 **错误**：
-- `403 { "error": "只有管理员可以修改人员和仓库配置" }`
 - `400 { "error": "..." }`（成员/仓库/责任田校验失败，如“人员数量过多（最多 300）”“仓库名称和项目地址都必须填写”“责任田仓库不在仓库列表中: ...”“仓库「x」地址疑似 issue 列表页：...；请改为 ...”）
 - `503 { "error": "设置存储未就绪，请稍后重试" }`
 - `500 { "error": "..." }`

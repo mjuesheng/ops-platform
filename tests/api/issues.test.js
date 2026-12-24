@@ -258,9 +258,14 @@ describe('问题管理 · 路由', () => {
     expect(res.body.members).toEqual([{ code: '52253', name: '张三', gitlab_username: '52253' }]);
     expect(res.body.repos).toEqual([{ name: 'DFX', project: 'https://git.example.com/group/dfx', description: '说明' }]);
     expect(res.body.responsibility).toEqual([{ l1: 'VT团队', l2: '平台', owner: '张三', repo: '', tags: ['bug'] }]);
+
+    // 不在 settings_admins 名单内的登录用户同样可编辑
+    const other = await request(makeApp('hci')).get('/api/team/settings').set('x-test-user', '99999');
+    expect(other.status).toBe(200);
+    expect(other.body.canEdit).toBe(true);
   });
 
-  test('PUT /api/team/settings 非管理员 403，管理员保存成功并回写覆盖配置', async () => {
+  test('PUT /api/team/settings 不限管理员，任意登录用户可保存并回写覆盖配置', async () => {
     const saved = {
       members: [{ code: '52253', name: '张三', gitlab_username: '52253' }],
       repos: [{ name: 'DFX', project: 'https://git.example.com/group/dfx', description: '', original_project: 'https://git.example.com/group/dfx' }],
@@ -268,15 +273,8 @@ describe('问题管理 · 路由', () => {
     };
     const spy = jest.spyOn(issueSettingsStore, 'setMany').mockResolvedValue(saved);
     try {
-      const denied = await request(makeApp('hci')).put('/api/team/settings').send({
-        members: [{ code: '52253', name: '张三' }],
-        repos: [{ name: 'DFX', project: 'https://git.example.com/group/dfx' }],
-      });
-      expect(denied.status).toBe(403);
-      expect(denied.body.error).toBe('只有管理员可以修改人员和仓库配置');
-
       const ok = await request(makeApp('hci')).put('/api/team/settings')
-        .set('x-test-user', '52253')
+        .set('x-test-user', '99999')
         .send({
           members: [{ code: '52253', name: '张三', gitlab_username: '52253' }],
           repos: [{ name: 'DFX', project: 'https://git.example.com/group/dfx' }],

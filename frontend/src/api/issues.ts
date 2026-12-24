@@ -4,7 +4,7 @@
  * 数据来源（仅 HCI&SCP 产品可用，平台产品头由 platform-product.js 全局注入）：
  *  - GET  /api/team/issues        团队 issue 聚合（后端从 gitlab_issues 表读，DB 空时实时拉取补库）
  *  - POST /api/team/issues/sync   强制同步 GitLab 所有 issue 仓库
- *  - GET/PUT /api/team/settings   人员 / 仓库 / 责任田设置（PUT 仅管理员）
+ *  - GET/PUT /api/team/settings   人员 / 仓库 / 责任田设置（任意登录用户可编辑）
  *  - GET/POST /api/issues/sync-config  同步配置（最近同步时间、状态）
  *  - GET  /api/gitlab/issues      仓库视图实时拉取单个仓库的 issue
  *  - GET  /api/gitlab/config      GitLab 默认地址、默认仓库与 assignee/labels

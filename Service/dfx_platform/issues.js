@@ -696,23 +696,18 @@ function register(router) {
           tags: Array.isArray(x.tags) ? x.tags.map(t => String(t).trim()).filter(Boolean) : []
         }))
         .filter(x => x.l1 && x.l2);
-      const admins = config.loadSettingsAdmins();
-      const uid = actorIdOf(req);
-      res.json({ success: true, canEdit: !!uid && admins.includes(uid), members, repos, responsibility });
+      // 设置不再限制管理员权限：任何已登录用户都可以修改人员和仓库配置
+      res.json({ success: true, canEdit: true, members, repos, responsibility });
     } catch (e) {
       log.error('[Team Settings] 读取失败:', e.message);
       res.status(500).json({ error: e.message });
     }
   });
 
-  // 保存设置：仅管理员；写 DB（config 表）后清缓存，下次同步立即用新名单/仓库
+  // 保存设置：写 DB（config 表）后清缓存，下次同步立即用新名单/仓库
   router.put('/api/team/settings', ensureProduct, async (req, res) => {
     try {
       const uid = actorIdOf(req);
-      const admins = config.loadSettingsAdmins();
-      if (!uid || !admins.includes(uid)) {
-        return res.status(403).json({ error: '只有管理员可以修改人员和仓库配置' });
-      }
       const body = req.body || {};
       const m = normalizeIssueSettingsMembers(body.members);
       if (m.error) return res.status(400).json({ error: m.error });

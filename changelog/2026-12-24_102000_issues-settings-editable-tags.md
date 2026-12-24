@@ -38,7 +38,8 @@
 - 本地 `npx jest tests/api/issues.test.js --no-coverage --forceExit` → 15 passed
 - 本地 `node -e` 调用 `scripts/check_ui_kit.js` 扫描改动文件 → 0 违规
 - 本地 Chrome `npx playwright test tests/e2e/issues-page.spec.js --reporter=line` → 2 passed；截图 `test-results/issues-page-light.png`、`issues-page-dark.png`、`issues-settings-responsibility.png`
-- 远端（待补）：`node --check`、jest、vue-tsc、vitest、`npm run build`、`check_console_assets --write`、`stamp_asset_versions --write`、`bash docs/api/check_apis.sh`、`bash scripts/check_webui_anchors.sh`、`npm run test:versions`、`npm run test:assets`
+- 远端：`node --check Service/dfx_platform/issues.js` → SYNTAX_OK；`npx jest tests/api/issues.test.js --no-coverage --forceExit` → 15 passed；`cd frontend && npx vue-tsc --noEmit` → TSC_OK；`npx vitest run src/modules/issues` → 34 passed；`npm run build` → console.css 287.83 kB / console.js 2,618.86 kB；`node scripts/check_console_assets.js --write`（源码树 180 文件 tree_sha256=e67a5887010669ed…）；`node scripts/stamp_asset_versions.js --write` → `console.css?v=27457b5fe3`、`console.js?v=0eb59ecb7b`；`npm run test:versions` / `npm run test:assets` 通过；`bash docs/api/check_apis.sh` 通过；`bash scripts/check_webui_anchors.sh` 全部通过；`bash scripts/review_hook.sh` 通过（staged 变更）
+- 重启 `ops-platform-v2-test.service` → active；本机 `app.html` 200 引用 `console.js?v=0eb59ecb7b`/`console.css?v=27457b5fe3`，两产物 200；公网 `http://cop.sangfor.com/test/app.html` 200；非管理员账号（99999）`GET /api/team/settings` 返回 `canEdit: true`
 
 ## 回滚步骤
 - 用备份 `files/` 内原文件覆盖回 `/root/workspace/ops-platform-v2/` 对应路径，删除新增的 `frontend/src/modules/issues/IssueSettingsModal.test.ts`，用 `pre_build/` 恢复 `console-assets` 与 `app.html`，然后 `systemctl restart ops-platform-v2-test.service`；或 `git revert` 本次提交。

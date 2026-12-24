@@ -39,6 +39,6 @@ core_ignore_patterns:
 schedule:
   collect_date_offset: -1
   collect:
-    enabled: false
+    enabled: true
     cron: 00 02 * * *
     description: 每天 02:00 执行

@@ -2,7 +2,7 @@
 # 配置DIM钉钉集成和告警通知规则
 
 # 是否启用告警通知功能
-enabled: false
+enabled: true
 
 # DIM钉钉平台集成配置
 dim:
@@ -46,6 +46,10 @@ modules:
     enabled: true                    # 是否启用资源泄露通知
     notify_maintainer: true          # 是否通知环境维护人（私聊）
     notify_channel: ""               # 通知频道ID（可选，按维护人私聊时用于搜索其工号，空则回退到 inspection 的 notify_channel）
+
+  # AI 运维批次处理完成通知（发给下发人）
+  ai_ops:
+    enabled: true                    # 是否启用；false 时即使下发时勾选也不发
 
   # 升级模块告警配置
   upgrade:

@@ -6,7 +6,7 @@
  * 交互：状态、标签、关键词筛选（表格内），分页用 naive-ui 客户端分页；
  * 标题/作者列省略号悬浮显示全文；展开行查看描述；操作列外链 GitLab / 同步到其它仓库。
  */
-import { computed, h, ref, watch } from 'vue';
+import { computed, h, onBeforeUnmount, ref, shallowRef, watch, type VNode } from 'vue';
 import {
   NButton,
   NDataTable,
@@ -16,6 +16,7 @@ import {
   NSelect,
   NTag,
   type DataTableColumns,
+  type DataTableRowKey,
 } from 'naive-ui';
 import { collectLabels, filterIssueRows, formatDateTimeText, type IssueRow } from './issueModel';
 import { renderIssueMarkdown } from './issueMarkdown';
@@ -27,6 +28,8 @@ const props = withDefaults(
     emptyText?: string;
     showRepo?: boolean;
     initialState?: 'all' | 'opened' | 'closed';
+    /** 行内没有 description 时展开行按需加载（团队列表 lean 模式） */
+    loadDescription?: (row: IssueRow) => Promise<string>;
   }>(),
   {
     loading: false,
@@ -46,6 +49,54 @@ const labelFilter = ref('all');
 const keyword = ref('');
 const page = ref(1);
 const pageSize = ref(10);
+
+// 展开行描述缓存（按 row.key）：列表接口不返回 description 时展开后按需拉取
+const expandedKeys = shallowRef<DataTableRowKey[]>([]);
+const detailMap = shallowRef<Record<string, string>>({});
+const detailLoading = shallowRef<Record<string, boolean>>({});
+let alive = true;
+
+function detailState(row: IssueRow): { text: string; loading: boolean } {
+  if (row.description) return { text: row.description, loading: false };
+  const key = row.key;
+  if (detailLoading.value[key]) return { text: '', loading: true };
+  const cached = detailMap.value[key];
+  if (cached !== undefined) return { text: cached, loading: false };
+  return { text: '', loading: false };
+}
+
+async function ensureDetail(key: string) {
+  if (detailMap.value[key] !== undefined || detailLoading.value[key]) return;
+  const row = props.rows.find((item) => item.key === key);
+  if (!row || row.description || !props.loadDescription) return;
+  detailLoading.value = { ...detailLoading.value, [key]: true };
+  try {
+    const text = await props.loadDescription(row);
+    if (!alive) return;
+    detailMap.value = { ...detailMap.value, [key]: text || '' };
+  } catch {
+    if (!alive) return;
+    detailMap.value = { ...detailMap.value, [key]: '' };
+  } finally {
+    if (alive) {
+      const next = { ...detailLoading.value };
+      delete next[key];
+      detailLoading.value = next;
+    }
+  }
+}
+
+watch(
+  expandedKeys,
+  (keys) => {
+    for (const key of keys) void ensureDetail(String(key));
+  },
+  { flush: 'post' },
+);
+
+onBeforeUnmount(() => {
+  alive = false;
+});
 
 watch(
   () => props.initialState,
@@ -124,30 +175,39 @@ function stateTagText(state: string): string {
   return state || '未知';
 }
 
+function renderDetail(row: IssueRow): VNode {
+  const state = detailState(row);
+  let body: VNode;
+  if (state.loading) {
+    body = h('div', { class: 'issues-row-detail-text' }, '正在加载描述…');
+  } else {
+    const markdownHtml = renderIssueMarkdown(state.text);
+    body = markdownHtml
+      ? h('div', { class: 'issues-row-detail-text is-md', innerHTML: markdownHtml })
+      : h('div', { class: 'issues-row-detail-text' }, state.text || '（无描述）');
+  }
+  return h('div', { class: 'issues-row-detail' }, [
+    body,
+    h(
+      'div',
+      { class: 'issues-row-detail-meta' },
+      [
+        `仓库：${row.repoName}`,
+        row.repoProject ? `项目：${row.repoProject}` : '',
+        `创建人：${row.authorName}${row.author && row.author !== row.authorName ? `（${row.author}）` : ''}`,
+        `创建时间：${formatDateTimeText(row.createdAt) || '—'}`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    ),
+  ]);
+}
+
 const columns = computed<DataTableColumns<IssueRow>>(() => {
   const list: DataTableColumns<IssueRow> = [
     {
       type: 'expand',
-      renderExpand: (row) => {
-        const markdownHtml = renderIssueMarkdown(row.description);
-        return h('div', { class: 'issues-row-detail' }, [
-          markdownHtml
-            ? h('div', { class: 'issues-row-detail-text is-md', innerHTML: markdownHtml })
-            : h('div', { class: 'issues-row-detail-text' }, row.description || '（无描述）'),
-          h(
-            'div',
-            { class: 'issues-row-detail-meta' },
-            [
-              `仓库：${row.repoName}`,
-              row.repoProject ? `项目：${row.repoProject}` : '',
-              `创建人：${row.authorName}${row.author && row.author !== row.authorName ? `（${row.author}）` : ''}`,
-              `创建时间：${formatDateTimeText(row.createdAt) || '—'}`,
-            ]
-              .filter(Boolean)
-              .join(' · '),
-          ),
-        ]);
-      },
+      renderExpand: renderDetail,
     },
     {
       title: '#',
@@ -296,6 +356,7 @@ const columns = computed<DataTableColumns<IssueRow>>(() => {
       :columns="columns"
       :data="filteredRows"
       :row-key="(row: IssueRow) => row.key"
+      v-model:expanded-row-keys="expandedKeys"
       :pagination="pagination"
       :loading="loading"
       :bordered="false"

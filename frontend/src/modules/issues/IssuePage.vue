@@ -22,11 +22,10 @@ import IssueTable from './IssueTable.vue';
 import RepoIssuesView from './RepoIssuesView.vue';
 import TeamIssuesView from './TeamIssuesView.vue';
 import {
-  getIssueGitlabConfig,
   getIssueSyncConfig,
+  getTeamIssueDetail,
   getTeamIssues,
   getTeamSettings,
-  type GitlabConfig,
   type IssueSyncConfig,
   type TeamIssue,
   type TeamSettings,
@@ -48,7 +47,6 @@ const teamWarning = ref('');
 
 const settings = ref<TeamSettings | null>(null);
 const syncConfig = ref<IssueSyncConfig | null>(null);
-const gitlabConfig = ref<GitlabConfig | null>(null);
 
 const settingsOpen = ref(false);
 const syncOpen = ref(false);
@@ -113,20 +111,8 @@ async function loadSyncConfig() {
   }
 }
 
-async function loadGitlabConfig() {
-  if (!supported.value) return;
-  try {
-    const result = await getIssueGitlabConfig();
-    if (!alive) return;
-    gitlabConfig.value = result;
-  } catch (err) {
-    if (!alive) return;
-    message.error(errorText(err, '读取 GitLab 配置失败'));
-  }
-}
-
 async function reloadAll() {
-  await Promise.all([loadIssues(), loadSettings(), loadSyncConfig(), loadGitlabConfig()]);
+  await Promise.all([loadIssues(), loadSettings(), loadSyncConfig()]);
 }
 
 async function openSettings() {
@@ -135,6 +121,12 @@ async function openSettings() {
     if (!settings.value) return;
   }
   settingsOpen.value = true;
+}
+
+/** 展开行按需取描述（列表接口 lean 模式不带 description） */
+async function loadIssueDescription(row: IssueRow): Promise<string> {
+  const result = await getTeamIssueDetail(row.repoName, row.iid);
+  return result.description || '';
 }
 
 function openRow(row: IssueRow) {
@@ -150,7 +142,6 @@ function openSyncToRepo(row: IssueRow) {
 async function onSettingsSaved(saved: TeamSettings) {
   settings.value = saved;
   await Promise.all([loadSettings(), loadIssues()]);
-  void loadGitlabConfig();
 }
 
 async function onSynced() {
@@ -218,7 +209,7 @@ onBeforeUnmount(() => {
       </NAlert>
 
       <NTabs v-model:value="tab" type="line" class="issues-tabs">
-        <NTabPane name="overview" tab="概览">
+        <NTabPane name="overview" tab="概览" display-directive="show:lazy">
           <div class="issues-overview">
             <div class="issues-overview-block">
               <AuthorWeekTrend :issues="issues" />
@@ -241,6 +232,7 @@ onBeforeUnmount(() => {
                 :rows="recentRows"
                 :loading="loading"
                 empty-text="暂无团队成员的 issue"
+                :load-description="loadIssueDescription"
                 @view="openRow"
                 @sync="openSyncToRepo"
               />
@@ -248,12 +240,13 @@ onBeforeUnmount(() => {
           </div>
         </NTabPane>
 
-        <NTabPane name="team" tab="团队列表">
+        <NTabPane name="team" tab="团队列表" display-directive="show:lazy">
           <TeamIssuesView
             :rows="teamRows"
             :loading="loading"
             :source="teamSource"
             :warning="teamWarning"
+            :load-description="loadIssueDescription"
             @view="openRow"
             @sync="openSyncToRepo"
             @refresh="loadIssues"
@@ -261,10 +254,9 @@ onBeforeUnmount(() => {
           />
         </NTabPane>
 
-        <NTabPane name="repo" tab="仓库视图">
+        <NTabPane name="repo" tab="仓库视图" display-directive="show:lazy">
           <RepoIssuesView
             :repos="settings?.repos || []"
-            :base-url="gitlabConfig?.base_url || ''"
             @view="openRow"
             @sync="openSyncToRepo"
           />

@@ -9,6 +9,7 @@
  */
 import { computed, ref, watch } from 'vue';
 import { NButton, NCard, NEmpty, NFlex, NSelect, NTag } from 'naive-ui';
+import { ChevronDown, ChevronRight } from 'lucide-vue-next';
 import IssueTable from './IssueTable.vue';
 import {
   collectGroupOptions,
@@ -25,6 +26,8 @@ const props = withDefaults(
     loading?: boolean;
     source?: string;
     warning?: string;
+    /** 行内没有 description 时按需加载（展开行用） */
+    loadDescription?: (row: IssueRow) => Promise<string>;
   }>(),
   {
     loading: false,
@@ -42,6 +45,17 @@ const emit = defineEmits<{
 
 const groupBy = ref<TeamGroupBy>('author');
 const groupFilter = ref('all');
+
+// 分组默认折叠：只挂载已展开分组的表格，避免一次渲染全部人员/仓库分组的表格
+const expandedGroups = ref<Record<string, boolean>>({});
+
+function isExpanded(name: string): boolean {
+  return !!expandedGroups.value[name];
+}
+
+function toggleGroup(name: string) {
+  expandedGroups.value = { ...expandedGroups.value, [name]: !expandedGroups.value[name] };
+}
 
 const groupOptions = [
   { label: '按创建人分组', value: 'author' },
@@ -72,6 +86,16 @@ const filteredRows = computed(() =>
 );
 
 const groups = computed<IssueGroup[]>(() => groupIssueRows(filteredRows.value, groupBy.value));
+
+watch(
+  groups,
+  (list) => {
+    if (list.some((group) => expandedGroups.value[group.name])) return;
+    const first = list[0]?.name;
+    if (first) expandedGroups.value = { ...expandedGroups.value, [first]: true };
+  },
+  { immediate: true },
+);
 
 watch(groupBy, () => {
   groupFilter.value = 'all';
@@ -153,18 +177,33 @@ function sourceLabel(source: string): string {
         :header-style="{ padding: '10px 14px', borderBottom: '1px solid var(--border)' }"
       >
         <template #header>
-          <NFlex align="center" :size="8" wrap>
-            <span class="issues-group-name">{{ group.name }}</span>
-            <NTag size="small" :bordered="false">{{ group.total }} 条</NTag>
-            <NTag v-if="group.open" size="small" :bordered="false" type="success">开启 {{ group.open }}</NTag>
-            <NTag v-if="group.closed" size="small" :bordered="false" type="error">关闭 {{ group.closed }}</NTag>
-          </NFlex>
+          <div
+            class="issues-group-head"
+            role="button"
+            tabindex="0"
+            :aria-expanded="isExpanded(group.name)"
+            :aria-label="`${group.name} 分组，${isExpanded(group.name) ? '收起' : '展开'}`"
+            :title="isExpanded(group.name) ? '点击收起分组' : '点击展开分组'"
+            @click="toggleGroup(group.name)"
+            @keyup.enter="toggleGroup(group.name)"
+            @keyup.space.prevent="toggleGroup(group.name)"
+          >
+            <ChevronDown v-if="isExpanded(group.name)" :size="16" aria-hidden="true" class="issues-group-arrow" />
+            <ChevronRight v-else :size="16" aria-hidden="true" class="issues-group-arrow" />
+            <NFlex align="center" :size="8" wrap>
+              <span class="issues-group-name">{{ group.name }}</span>
+              <NTag size="small" :bordered="false">{{ group.total }} 条</NTag>
+              <NTag v-if="group.open" size="small" :bordered="false" type="success">开启 {{ group.open }}</NTag>
+              <NTag v-if="group.closed" size="small" :bordered="false" type="error">关闭 {{ group.closed }}</NTag>
+            </NFlex>
+          </div>
         </template>
-        <div class="issues-group-body">
+        <div v-if="isExpanded(group.name)" class="issues-group-body">
           <IssueTable
             :rows="group.rows"
             :loading="loading"
             :empty-text="'该分组暂无 Issue'"
+            :load-description="loadDescription"
             @view="(row: IssueRow) => emit('view', row)"
             @sync="(row: IssueRow) => emit('sync', row)"
           />
@@ -191,6 +230,22 @@ function sourceLabel(source: string): string {
 }
 .issues-group-card {
   margin-bottom: 12px;
+}
+.issues-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  cursor: pointer;
+}
+.issues-group-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm, 4px);
+}
+.issues-group-arrow {
+  flex: none;
+  color: var(--muted);
 }
 .issues-group-name {
   font-weight: var(--fw-semibold, 600);

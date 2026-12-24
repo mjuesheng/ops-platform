@@ -769,7 +769,8 @@ async function getGitlabAuthorHostMap() {
 
 /**
  * 列出 DB 中的 issue（可选过滤 team_members / repo / state）
- * @param {Object} opts - { teamMembers:Set, repoName, state, author }
+ * @param {Object} opts - { teamMembers:Set, repoName, state, author, includeDescription }
+ *   includeDescription 为 false 时不查 description（列表场景避免拖 10MB+ 描述，展开时按 issue 单独取）
  */
 async function listGitlabIssues(opts = {}) {
   const where = [];
@@ -799,8 +800,10 @@ async function listGitlabIssues(opts = {}) {
   if (opts.repoProject) { where.push('repo_project = ?'); params.push(opts.repoProject); }
   if (opts.state) { where.push('state = ?'); params.push(opts.state); }
   if (opts.author) { where.push('(author = ? OR author_name = ?)'); params.push(opts.author, opts.author); }
-  const sql = `SELECT repo_name, repo_project, iid, title, description, state, author, author_name,
-                      labels, web_url, created_at, synced_at
+  const columns = opts.includeDescription === false
+    ? 'repo_name, repo_project, iid, title, state, author, author_name, labels, web_url, created_at, synced_at'
+    : 'repo_name, repo_project, iid, title, description, state, author, author_name, labels, web_url, created_at, synced_at';
+  const sql = `SELECT ${columns}
                  FROM gitlab_issues`
               + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
               + ` ORDER BY created_at DESC`;
@@ -810,6 +813,20 @@ async function listGitlabIssues(opts = {}) {
     ...r,
     labels: r.labels ? r.labels.split(',').map(s => s.trim()).filter(s => s) : []
   }));
+}
+
+/**
+ * 读取单条 issue 的描述（列表不返回 description 时展开行按需取）。
+ * @returns {Promise<string|null>} 不存在返回 null
+ */
+async function getGitlabIssueDescription(repoName, iid) {
+  if (!repoName || !Number.isFinite(Number(iid))) return null;
+  const [rows] = await pool.query(
+    'SELECT description FROM gitlab_issues WHERE repo_name = ? AND iid = ? LIMIT 1',
+    [repoName, Number(iid)]
+  );
+  if (!rows.length) return null;
+  return rows[0].description || '';
 }
 
 /**
@@ -868,6 +885,7 @@ module.exports = {
   // GitLab Issues 同步缓存
   upsertGitlabIssues,
   listGitlabIssues,
+  getGitlabIssueDescription,
   getGitlabAuthorNameMap,
   deleteGitlabIssuesByOtherRepoName,
   deleteGitlabIssuesByOtherRepoProject,

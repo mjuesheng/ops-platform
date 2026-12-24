@@ -12,6 +12,7 @@ jest.mock('../../Service/export_service/platform_db', () => ({
   deleteGitlabIssuesByOtherRepoProject: jest.fn(),
   getGitlabAuthorNameMap: jest.fn(),
   listGitlabIssues: jest.fn(),
+  getGitlabIssueDescription: jest.fn(),
   getGitlabIssuesSyncConfig: jest.fn(),
   updateGitlabIssuesSyncConfig: jest.fn(),
 }));
@@ -240,6 +241,57 @@ describe('问题管理 · 路由', () => {
     expect(res.body.source).toBe('db');
     expect(res.body.count).toBe(1);
     expect(platformDb.listGitlabIssues).toHaveBeenCalledWith({ teamMembers: new Set(['张三']) });
+  });
+
+  test('GET /api/team/issues?lean=1 不查 description；不带参数保持完整字段', async () => {
+    config.loadTeamMembersConfig = () => ({ team_members: ['张三'] });
+    platformDb.listGitlabIssues.mockResolvedValue([{ iid: 1, title: 'x', description: '' }]);
+
+    const lean = await request(makeApp('hci')).get('/api/team/issues').query({ lean: '1' });
+    expect(lean.status).toBe(200);
+    expect(platformDb.listGitlabIssues).toHaveBeenLastCalledWith({
+      teamMembers: new Set(['张三']),
+      includeDescription: false,
+    });
+
+    const full = await request(makeApp('hci')).get('/api/team/issues');
+    expect(full.status).toBe(200);
+    expect(platformDb.listGitlabIssues).toHaveBeenLastCalledWith({ teamMembers: new Set(['张三']) });
+  });
+
+  test('GET /api/team/issues/detail 返回描述；参数缺失 400、不存在 404', async () => {
+    platformDb.getGitlabIssueDescription.mockResolvedValue('## 复现步骤');
+    const ok = await request(makeApp('hci')).get('/api/team/issues/detail').query({ repo_name: 'DFX-issue', iid: 12 });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ success: true, description: '## 复现步骤' });
+    expect(platformDb.getGitlabIssueDescription).toHaveBeenCalledWith('DFX-issue', 12);
+
+    const missing = await request(makeApp('hci')).get('/api/team/issues/detail').query({ repo_name: 'DFX-issue' });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error).toBe('缺少 repo_name 或 iid 参数');
+
+    platformDb.getGitlabIssueDescription.mockResolvedValue(null);
+    const notFound = await request(makeApp('hci')).get('/api/team/issues/detail').query({ repo_name: 'DFX-issue', iid: 99 });
+    expect(notFound.status).toBe(404);
+    expect(notFound.body.error).toBe('问题不存在');
+
+    const wrongProduct = await request(makeApp('acg')).get('/api/team/issues/detail').query({ repo_name: 'DFX-issue', iid: 12 });
+    expect(wrongProduct.status).toBe(400);
+    expect(wrongProduct.body.error).toBe('问题管理仅支持 HCI&SCP 产品');
+  });
+
+  test('POST /api/team/issues/sync 回写的列表不带 description', async () => {
+    config.loadTeamMembersConfig = () => ({ team_members: ['张三'] });
+    config.loadGitlabConfig = () => ({ gitlab: { base_url: 'https://git.example.com' }, issue_repos: [], issue_sync: {} });
+    credentialStore.find.mockResolvedValue(null);
+    platformDb.listGitlabIssues.mockResolvedValue([{ iid: 1, title: 'x' }]);
+    platformDb.updateGitlabIssuesSyncConfig.mockResolvedValue();
+    const res = await request(makeApp('hci')).post('/api/team/issues/sync').send({});
+    expect(res.status).toBe(200);
+    expect(platformDb.listGitlabIssues).toHaveBeenLastCalledWith({
+      teamMembers: new Set(['张三']),
+      includeDescription: false,
+    });
   });
 
   test('GET /api/team/settings 返回人员、仓库、责任田与 canEdit', async () => {

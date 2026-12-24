@@ -17,6 +17,12 @@ GET /api/team/issues
 
 **说明**：优先返回 `gitlab_issues` 表中团队成员提交的 issue；库中无数据时尝试内存缓存，再否则实时拉取所有配置仓库并回写数据库。
 
+**查询参数**：
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| lean | string | 传 `1` 或 `true` 时列表不返回 `description` 字段（前端列表只展示元数据，展开某行时再调 `GET /api/team/issues/detail` 取描述）；不传则保持完整字段 |
+
 **响应**：
 ```json
 {
@@ -52,7 +58,7 @@ GET /api/team/issues
 POST /api/team/issues/sync
 ```
 
-**说明**：拉取 `config/gitlab.yaml`（含设置覆盖）中全部 `issue_repos` 仓库的 issue，按 `${repo_project}#${iid}` 去重后写入 `gitlab_issues`；仓库改名时清理旧仓库遗留记录；成功后更新 `gitlab_issues_sync_config.last_sync_*` 并失效内存缓存。
+**说明**：拉取 `config/gitlab.yaml`（含设置覆盖）中全部 `issue_repos` 仓库的 issue，按 `${repo_project}#${iid}` 去重后写入 `gitlab_issues`；仓库改名时清理旧仓库遗留记录；成功后更新 `gitlab_issues_sync_config.last_sync_*` 并失效内存缓存。响应中的 `data` 为最新团队列表，不含 `description`（详情走 `GET /api/team/issues/detail`）。
 
 **响应**：
 ```json
@@ -68,6 +74,32 @@ POST /api/team/issues/sync
 
 **错误**：
 - `500 { "error": "..." }`（同时写入 `last_sync_status = 'failed'`）
+
+---
+
+### 1.3 获取单条问题描述
+```
+GET /api/team/issues/detail?repo_name=<仓库名>&iid=<issue iid>
+```
+
+**说明**：团队列表 `lean=1` 时按需取某条 issue 的 `description`（展开行时调用）。`repo_name` 取列表项的 `repo_name`。
+
+**参数**：
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| repo_name | string | 仓库名（必填） |
+| iid | number | issue 编号（必填，正整数） |
+
+**响应**：
+```json
+{ "success": true, "description": "## 问题描述\n..." }
+```
+
+**错误**：
+- `400 { "error": "缺少 repo_name 或 iid 参数" }`
+- `400 { "error": "问题管理仅支持 HCI&SCP 产品" }`
+- `404 { "error": "问题不存在" }`
+- `500 { "error": "..." }`
 
 ---
 
@@ -198,7 +230,7 @@ GET /api/gitlab/issues
 
 **请求头**：`x-gitlab-token` 可传 GitLab token；缺省依次使用当前登录人凭据表（个人 > 共享）与仓库配置 token。
 
-**响应**：
+**响应**（仅列表元数据，不含 `description`；单页最多 100 条，`per_page=100` 为固定值）：
 ```json
 {
   "data": [
@@ -259,4 +291,4 @@ POST /api/issues/create
 
 ---
 
-更新时间：2026-12-23
+更新时间：2026-12-24

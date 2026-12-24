@@ -10,6 +10,7 @@ import {
   getIssueGitlabConfig,
   getIssueSyncConfig,
   getRepoIssues,
+  getTeamIssueDetail,
   getTeamIssues,
   getTeamSettings,
   renderIssueTemplate,
@@ -55,12 +56,28 @@ afterEach(() => {
 });
 
 describe('团队问题接口', () => {
-  it('getTeamIssues 走 GET /api/team/issues 并原样返回结果', async () => {
+  it('getTeamIssues 走 GET /api/team/issues?lean=1 并原样返回结果', async () => {
     installFetch(() => ({ body: { data: [{ iid: 1 }], source: 'db', count: 1 } }));
     const result = await getTeamIssues();
     expect(result.count).toBe(1);
-    expect(calls.map((c) => c.url)).toEqual(['/api/team/issues']);
+    expect(calls.map((c) => c.url)).toEqual(['/api/team/issues?lean=1']);
     expect(calls[0].init?.method).toBeUndefined();
+  });
+
+  it('getTeamIssueDetail 按 repo_name 与 iid 取描述，缺字段回落空串', async () => {
+    installFetch(() => ({ body: { success: true, description: '## 复现步骤' } }));
+    await expect(getTeamIssueDetail('HCI-issue', 101)).resolves.toEqual({ description: '## 复现步骤' });
+    expect(calls[0].url).toContain('/api/team/issues/detail?');
+    expect(calls[0].url).toContain('repo_name=HCI-issue');
+    expect(calls[0].url).toContain('iid=101');
+
+    installFetch(() => ({ body: { success: true } }));
+    await expect(getTeamIssueDetail('HCI-issue', 102)).resolves.toEqual({ description: '' });
+  });
+
+  it('getTeamIssueDetail 失败时透传后端错误文案', async () => {
+    installFetch(() => ({ body: { error: '问题不存在' }, ok: false, status: 404 }));
+    await expect(getTeamIssueDetail('HCI-issue', 999)).rejects.toMatchObject({ message: '问题不存在', status: 404 });
   });
 
   it('getTeamIssues 失败时用 error 字段文案', async () => {

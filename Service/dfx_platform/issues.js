@@ -580,8 +580,10 @@ function register(router) {
   };
 
   // 团队 issue 聚合（合并 issue_repos 所有仓库，仅返回团队成员提交的）
+  // 查询参数 lean=1 时列表不带 description（描述按需走 /api/team/issues/detail，避免单次返回 10MB+ 描述）
   router.get('/api/team/issues', ensureProduct, async (req, res) => {
     try {
+      const lean = req.query.lean === '1' || req.query.lean === 'true';
       // 优先从数据库读
       const teamConfig = config.loadTeamMembersConfig();
       const members = Array.isArray(teamConfig.team_members) ? teamConfig.team_members : [];
@@ -589,10 +591,13 @@ function register(router) {
         return res.json({ data: [], source: 'db-empty', warning: '团队成员名单为空，请先在 config/team.yaml 配置' });
       }
       const memberSet = new Set(members);
+      const listOpts = lean
+        ? { teamMembers: memberSet, includeDescription: false }
+        : { teamMembers: memberSet };
 
       let dbIssues = [];
       try {
-        dbIssues = await platformDb.listGitlabIssues({ teamMembers: memberSet });
+        dbIssues = await platformDb.listGitlabIssues(listOpts);
       } catch (e) {
         log.warn('[Team Issues] 数据库读取失败，回退到直接拉取:', e.message);
       }
@@ -610,11 +615,30 @@ function register(router) {
 
       const tokensByDomain = tokensFromRequest(req);
       const syncResult = await _syncAllReposToDb(tokensByDomain, actorIdOf(req));
-      const freshIssues = await platformDb.listGitlabIssues({ teamMembers: memberSet });
+      const freshIssues = await platformDb.listGitlabIssues(listOpts);
       teamIssuesCache = { data: freshIssues, ts: Date.now() };
       res.json({ data: freshIssues, source: 'gitlab-fresh', count: freshIssues.length, syncResult });
     } catch (error) {
       log.error('[Team Issues] 聚合失败:', error.message);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // 单条 issue 描述（团队列表 lean 模式下展开行按需取）
+  router.get('/api/team/issues/detail', ensureProduct, async (req, res) => {
+    try {
+      const repoName = String(req.query.repo_name || '').trim();
+      const iid = Number(req.query.iid);
+      if (!repoName || !Number.isInteger(iid) || iid <= 0) {
+        return res.status(400).json({ error: '缺少 repo_name 或 iid 参数' });
+      }
+      const description = await platformDb.getGitlabIssueDescription(repoName, iid);
+      if (description === null) {
+        return res.status(404).json({ error: '问题不存在' });
+      }
+      res.json({ success: true, description });
+    } catch (error) {
+      log.error('[Team Issues] 读取问题描述失败:', error.message);
       res.status(500).json({ error: error.message });
     }
   });
@@ -640,11 +664,11 @@ function register(router) {
       // 失效内存缓存
       teamIssuesCache = { data: null, ts: 0 };
 
-      // 返回最新的 DB 数据
+      // 返回最新的 DB 数据（不带 description，避免响应体过大；详情走 /api/team/issues/detail）
       const teamConfig = config.loadTeamMembersConfig();
       const members = Array.isArray(teamConfig.team_members) ? teamConfig.team_members : [];
       const memberSet = new Set(members);
-      const freshIssues = await platformDb.listGitlabIssues({ teamMembers: memberSet });
+      const freshIssues = await platformDb.listGitlabIssues({ teamMembers: memberSet, includeDescription: false });
 
       res.json({ success: true, ...result, data: freshIssues });
     } catch (error) {

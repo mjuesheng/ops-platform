@@ -8,6 +8,7 @@ const ui = path.resolve(__dirname, '../../Web_UI');
 let server;
 let base;
 let teamIssueRequests = 0;
+let detailRequests = 0;
 const issues = [
   {
     id: 1, iid: 101, title: '集群升级后节点状态异常', state: 'opened',
@@ -70,7 +71,21 @@ test.beforeAll(async () => {
   app.get('/api/auth/userinfo', (_req, res) => res.json({ success: true, data: { name: 'qa' } }));
   app.get('/api/team/issues', (_req, res) => {
     teamIssueRequests += 1;
-    res.json({ data: issues, source: 'db', count: issues.length });
+    // 模拟 lean=1 列表：不带 description，展开行再走 detail 接口
+    const lean = issues.map((item) => {
+      const copy = { ...item };
+      delete copy.description;
+      return copy;
+    });
+    res.json({ data: lean, source: 'db', count: lean.length });
+  });
+  app.get('/api/team/issues/detail', (req, res) => {
+    detailRequests += 1;
+    const found = issues.find(
+      (item) => item.repo_name === req.query.repo_name && String(item.iid) === String(req.query.iid),
+    );
+    if (!found) return res.status(404).json({ error: '问题不存在' });
+    return res.json({ success: true, description: found.description || '' });
   });
   app.get('/api/team/settings', (_req, res) => res.json(settings));
   app.get('/api/issues/sync-config', (_req, res) => res.json({ data: syncConfig }));
@@ -153,6 +168,8 @@ test('问题管理页（HCI&SCP）：趋势优先的概览、页签与弹窗可�
   // 创建人分组支持人员过滤
   const teamView = page.locator('.issues-team-view');
   await expect(teamView.locator('.issues-group-card')).toHaveCount(3);
+  // 分组默认折叠：只挂载首个分组的表格
+  await expect(teamView.locator('.n-data-table')).toHaveCount(1);
   const visibleMenu = page.locator('.n-base-select-menu:visible');
   await teamView.locator('.issues-group-filter-select .n-base-selection').click();
   await expect(visibleMenu).toBeVisible();
@@ -186,9 +203,12 @@ test('问题管理页（HCI&SCP）：趋势优先的概览、页签与弹窗可�
   // 最近提交：展开行按 Markdown 渲染（标题、粗体、列表、链接、表格）
   const recentTable = page.locator('.issues-recent');
   await expect(recentTable).toContainText('最近提交');
+  // 列表（lean）不携带 description：展开前不请求 detail，展开后才按需取
+  expect(detailRequests).toBe(0);
   await recentTable.locator('.n-data-table-expand-trigger').first().click();
   const recentDetail = recentTable.locator('.issues-row-detail-text.is-md');
   await expect(recentDetail).toBeVisible();
+  expect(detailRequests).toBe(1);
   await expect(recentDetail.locator('h3')).toHaveText('集群升级后节点状态异常');
   await expect(recentDetail.locator('strong')).toHaveText('复现步骤');
   await expect(recentDetail.locator('li')).toHaveCount(2);

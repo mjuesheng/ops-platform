@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   getTeamIssues: vi.fn(),
   getTeamSettings: vi.fn(),
   getIssueSyncConfig: vi.fn(),
-  getIssueGitlabConfig: vi.fn(),
+  getTeamIssueDetail: vi.fn(),
   messageError: vi.fn(),
 }));
 
@@ -61,9 +61,13 @@ vi.mock('naive-ui', async () => {
       },
     }),
     NTabPane: defineComponent({
-      props: ['name', 'tab'],
+      props: ['name', 'tab', 'displayDirective'],
       setup(props, { slots }) {
-        return () => h('div', { class: 'n-tab-pane-stub', 'data-name': props.name }, [
+        return () => h('div', {
+          class: 'n-tab-pane-stub',
+          'data-name': props.name,
+          'data-display-directive': props.displayDirective || '',
+        }, [
           h('span', { class: 'n-tab-title' }, props.tab || ''),
           slots.default?.(),
         ]);
@@ -168,7 +172,7 @@ vi.mock('../../api/issues', () => ({
   getTeamIssues: mocks.getTeamIssues,
   getTeamSettings: mocks.getTeamSettings,
   getIssueSyncConfig: mocks.getIssueSyncConfig,
-  getIssueGitlabConfig: mocks.getIssueGitlabConfig,
+  getTeamIssueDetail: mocks.getTeamIssueDetail,
 }));
 
 import IssuePage from './IssuePage.vue';
@@ -212,7 +216,7 @@ beforeEach(() => {
     responsibility: [],
   });
   mocks.getIssueSyncConfig.mockReset().mockResolvedValue({ last_sync_status: 'success', last_sync_at: '2026-12-23T09:00:00' });
-  mocks.getIssueGitlabConfig.mockReset().mockResolvedValue({ base_url: 'http://gitlab', issue_repos: [] });
+  mocks.getTeamIssueDetail.mockReset().mockResolvedValue({ description: '' });
   mocks.messageError.mockReset();
   setProduct('hci');
 });
@@ -235,7 +239,6 @@ describe('IssuePage 产品范围', () => {
     expect(mocks.getTeamIssues).not.toHaveBeenCalled();
     expect(mocks.getTeamSettings).not.toHaveBeenCalled();
     expect(mocks.getIssueSyncConfig).not.toHaveBeenCalled();
-    expect(mocks.getIssueGitlabConfig).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -246,13 +249,20 @@ describe('IssuePage 产品范围', () => {
     expect(mocks.getTeamIssues).toHaveBeenCalledTimes(1);
     expect(mocks.getTeamSettings).toHaveBeenCalledTimes(1);
     expect(mocks.getIssueSyncConfig).toHaveBeenCalledTimes(1);
-    expect(mocks.getIssueGitlabConfig).toHaveBeenCalledTimes(1);
 
     const blocks = wrapper.findAll('.issues-overview-block');
     expect(blocks).toHaveLength(2);
     expect(blocks[0].find('.mock-trend').exists()).toBe(true);
     expect(blocks[1].find('.mock-stats').exists()).toBe(true);
     expect(wrapper.find('.mock-table').attributes('data-rows')).toBe('1');
+    // 三个页签都使用 show:lazy，首次显示后保留实例（切换页签不重建、不重复请求）
+    const panes = wrapper.findAll('.n-tab-pane-stub');
+    expect(panes).toHaveLength(3);
+    expect(panes.map((pane) => pane.attributes('data-display-directive'))).toEqual([
+      'show:lazy',
+      'show:lazy',
+      'show:lazy',
+    ]);
     wrapper.unmount();
   });
 

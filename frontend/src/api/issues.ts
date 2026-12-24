@@ -2,7 +2,8 @@
  * 问题管理接口层。
  *
  * 数据来源（仅 HCI&SCP 产品可用，平台产品头由 platform-product.js 全局注入）：
- *  - GET  /api/team/issues        团队 issue 聚合（后端从 gitlab_issues 表读，DB 空时实时拉取补库）
+ *  - GET  /api/team/issues        团队 issue 聚合（后端从 gitlab_issues 表读，DB 空时实时拉取补库；列表不带 description）
+ *  - GET  /api/team/issues/detail 单条 issue 描述（展开行按需取）
  *  - POST /api/team/issues/sync   强制同步 GitLab 所有 issue 仓库
  *  - GET/PUT /api/team/settings   人员 / 仓库 / 责任田设置（任意登录用户可编辑）
  *  - GET/POST /api/issues/sync-config  同步配置（最近同步时间、状态）
@@ -21,7 +22,8 @@ export interface TeamIssue {
   repo_project: string;
   iid: number;
   title: string;
-  description: string;
+  /** lean 列表不返回，展开行时通过 getTeamIssueDetail 获取 */
+  description?: string;
   state: string;
   author: string;
   author_name: string;
@@ -29,6 +31,11 @@ export interface TeamIssue {
   web_url: string;
   created_at: string;
   synced_at?: string | null;
+}
+
+export interface TeamIssueDetail {
+  success?: boolean;
+  description: string;
 }
 
 export interface TeamIssuesResult {
@@ -145,13 +152,29 @@ function legacyError(body: unknown, status: number, fallback: string): string {
 const statusOnly = (fallback: string) => (body: unknown, ok: boolean, status: number): string | null =>
   ok ? null : legacyError(body, status, fallback);
 
-/** 团队 issue 聚合 GET /api/team/issues */
+/** 团队 issue 聚合 GET /api/team/issues?lean=1（列表不带描述，展开行按需取） */
 export function getTeamIssues(signal?: AbortSignal): Promise<TeamIssuesResult> {
   return apiJson<TeamIssuesResult>('/api/team/issues', {
+    query: { lean: 1 },
     signal,
     parse: 'json-safe',
     validate: statusOnly('加载问题列表失败'),
   });
+}
+
+/** 单条 issue 描述 GET /api/team/issues/detail?repo_name=&iid= */
+export async function getTeamIssueDetail(
+  repoName: string,
+  iid: number,
+  signal?: AbortSignal,
+): Promise<TeamIssueDetail> {
+  const result = await apiJson<{ description?: string }>('/api/team/issues/detail', {
+    query: { repo_name: repoName, iid },
+    signal,
+    parse: 'json-safe',
+    validate: statusOnly('加载 Issue 描述失败'),
+  });
+  return { description: typeof result?.description === 'string' ? result.description : '' };
 }
 
 /** 强制同步全部 issue 仓库 POST /api/team/issues/sync */
@@ -174,7 +197,7 @@ export function getTeamSettings(signal?: AbortSignal): Promise<TeamSettings> {
   });
 }
 
-/** 保存问题管理设置 PUT /api/team/settings（仅管理员） */
+/** 保存问题管理设置 PUT /api/team/settings（任意登录用户） */
 export function saveTeamSettings(payload: TeamSettingsPayload): Promise<TeamSettings> {
   return apiJson<TeamSettings>('/api/team/settings', {
     method: 'PUT',

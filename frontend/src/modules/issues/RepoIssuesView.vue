@@ -3,19 +3,18 @@
  * 仓库视图：实时拉取单个 GitLab 仓库的 issue（问题管理 · 仓库视图）。
  *
  * 数据：GET /api/gitlab/issues?project=，列表来自仓库配置（/api/team/settings 的 repos）。
- * Token：先按仓库域名取服务端已保存的凭据（独立于表单，不含明文回传），
- *        取不到时由后端按 YAML token 尝试；仍失败则展示后端 skipped 提示。
+ * Token：由后端按仓库域名解析当前登录人凭据（个人 > 共享）与仓库配置 token，前端不额外取凭据；
+ *        仍失败则展示后端 skipped 提示。
  * 交互：切换仓库即拉取；「重新拉取」强制刷新；查看跳 GitLab；同步抛出事件。
  */
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { NAlert, NButton, NEmpty, NFlex, NSelect, NTag } from 'naive-ui';
 import IssueTable from './IssueTable.vue';
-import { getRepoIssues, resolveIssueGitlabToken, type IssueRepo } from '../../api/issues';
+import { getRepoIssues, type IssueRepo } from '../../api/issues';
 import { repoIssueToRow, type IssueRow } from './issueModel';
 
 const props = defineProps<{
   repos: IssueRepo[];
-  baseUrl?: string;
 }>();
 
 const emit = defineEmits<{
@@ -30,6 +29,12 @@ const error = ref('');
 const skipped = ref('');
 const total = ref(0);
 let requestSeq = 0;
+let alive = true;
+
+onBeforeUnmount(() => {
+  alive = false;
+  requestSeq++;
+});
 
 const repoOptions = computed(() =>
   props.repos.map((repo) => ({
@@ -50,21 +55,20 @@ watch(
   { immediate: true },
 );
 
-watch(selectedProject, (project) => {
-  if (project) void loadRepoIssues(project);
-  else {
-    rows.value = [];
-    total.value = 0;
-    error.value = '';
-    skipped.value = '';
-  }
-});
-
-async function resolveToken(project: string): Promise<string | undefined> {
-  const base = project.startsWith('http') ? project : props.baseUrl || '';
-  if (!base) return undefined;
-  return (await resolveIssueGitlabToken(base)) || undefined;
-}
+// immediate：首次挂载时 repos watcher 已选定第一个仓库，这里立即拉取该仓库 issue
+watch(
+  selectedProject,
+  (project) => {
+    if (project) void loadRepoIssues(project);
+    else {
+      rows.value = [];
+      total.value = 0;
+      error.value = '';
+      skipped.value = '';
+    }
+  },
+  { immediate: true },
+);
 
 async function loadRepoIssues(project: string) {
   const seq = ++requestSeq;
@@ -72,10 +76,8 @@ async function loadRepoIssues(project: string) {
   error.value = '';
   skipped.value = '';
   try {
-    const token = await resolveToken(project);
-    if (seq !== requestSeq) return;
-    const result = await getRepoIssues(project, { token });
-    if (seq !== requestSeq) return;
+    const result = await getRepoIssues(project);
+    if (!alive || seq !== requestSeq) return;
     const repo = props.repos.find((item) => item.project === project);
     rows.value = result.data.map((issue) =>
       repoIssueToRow(issue, repo?.name || '', repo?.project || project),
@@ -83,12 +85,12 @@ async function loadRepoIssues(project: string) {
     total.value = result.total ?? rows.value.length;
     skipped.value = result.skipped || '';
   } catch (e) {
-    if (seq !== requestSeq) return;
+    if (!alive || seq !== requestSeq) return;
     rows.value = [];
     total.value = 0;
     error.value = e instanceof Error ? e.message : '拉取仓库问题失败';
   } finally {
-    if (seq === requestSeq) loading.value = false;
+    if (alive && seq === requestSeq) loading.value = false;
   }
 }
 
@@ -132,7 +134,7 @@ function reload() {
       v-else
       :rows="rows"
       :loading="loading"
-      :empty-text="selectedProject ? '该仓库暂无 Issue' : '请先选择仓库'"
+      :empty-text="loading ? '正在加载仓库 Issue…' : selectedProject ? '该仓库暂无 Issue' : '请先选择仓库'"
       :show-repo="false"
       @view="(row: IssueRow) => emit('view', row)"
       @sync="(row: IssueRow) => emit('sync', row)"

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeAll } from 'vitest';
+import { describe, expect, it, vi, beforeAll, afterAll } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 // @ts-expect-error legacy CommonJS，无类型声明
 import { SmartTable } from '../../../../Web_UI/common/smart-table.js';
@@ -352,4 +352,9 @@ describe('人员管理页 · 恶意人名转义与事件委托', () => {
     expect(onOpenSuites).toHaveBeenCalledWith(img);
     cleanup(w);
   });
+});
+
+afterAll(async () => {
+  // 等 legacy smart-table 的 100ms 定时器在 jsdom 销毁前跑完
+  await new Promise((resolve) => setTimeout(resolve, 150));
 });

@@ -44,29 +44,35 @@ function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+let loadSeq = 0;
+
 async function load(): Promise<void> {
   const cid = props.cid;
   if (!cid) return;
+  const seq = ++loadSeq; // 本次请求标识，过期响应直接丢弃
   records.value = [];
   errorText.value = '';
   hintText.value = '';
   loading.value = true;
   try {
     const data = await getSessionPermissions(cid, props.workspaceAgentId);
+    if (seq !== loadSeq || cid !== props.cid) return;
     const list = data.permissions || [];
     records.value = list;
     if (list.length) hintText.value = `共 ${list.length} 条；删除会话时会一并删除`;
   } catch (err) {
+    if (seq !== loadSeq || cid !== props.cid) return;
     errorText.value = `加载失败：${errText(err)}`;
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
 watch(
-  () => props.show,
-  (show) => {
+  [() => props.show, () => props.cid],
+  ([show]) => {
     if (show) void load();
+    else loadSeq += 1; // 关闭弹窗使在途请求失效
   },
   { immediate: true },
 );

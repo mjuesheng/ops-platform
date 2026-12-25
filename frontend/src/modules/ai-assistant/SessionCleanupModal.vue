@@ -42,6 +42,8 @@ const residualStatus = ref<{ visible: boolean; text: string; cls: string; title:
 const residualEmpty = ref<{ visible: boolean; text: string }>({ visible: true, text: '还没有检查。' });
 const checking = ref(false);
 const cleaning = ref(false);
+let checkSeq = 0;
+let statusSeq = 0;
 
 const userName = computed(() => props.workspaces[0]?.employee_name || '');
 
@@ -62,9 +64,11 @@ function resetDays(): void {
 }
 
 async function loadCleanupStatus(): Promise<void> {
+  const seq = ++statusSeq;
   cleanupStatus.value = { dotOn: false, text: '平台配置读取中…', lock: false, title: '' };
   try {
     const data = await getCleanupStatus();
+    if (seq !== statusSeq) return; // 过期响应丢弃
     const c = data.data || {};
     const intervalMs = Number(c.interval_ms || 0);
     const freq = intervalMs % 60000 === 0
@@ -84,11 +88,13 @@ async function loadCleanupStatus(): Promise<void> {
     }
     cleanupStatus.value = { dotOn: !!c.enabled, text: parts.join(' · '), lock: true, title };
   } catch (err) {
+    if (seq !== statusSeq) return;
     cleanupStatus.value = { dotOn: false, text: `平台配置读取失败：${errText(err)}`, lock: false, title: '' };
   }
 }
 
 function resetResidual(): void {
+  checkSeq += 1; // 使在途检查失效
   residualItems.value = [];
   residualStatus.value = { visible: false, text: '', cls: 'ai-residual-status', title: '' };
   residualEmpty.value = { visible: true, text: '还没有检查。' };
@@ -102,12 +108,14 @@ function formatResidualTime(value: number | string | undefined): string {
 }
 
 async function checkResidual(): Promise<void> {
+  const seq = ++checkSeq;
   residualItems.value = [];
   residualStatus.value = { visible: false, text: '', cls: 'ai-residual-status', title: '' };
   residualEmpty.value = { visible: true, text: '正在检查执行机…' };
   checking.value = true;
   try {
     const data = await getResidualSessions();
+    if (seq !== checkSeq) return; // 弹窗已重开/重新检查，丢弃旧响应
     const items = data.data?.residual || [];
     const errors = data.data?.errors || [];
     if (items.length) {
@@ -131,12 +139,13 @@ async function checkResidual(): Promise<void> {
       residualEmpty.value = { visible: true, text: '未发现残留会话' };
     }
   } catch (err) {
+    if (seq !== checkSeq) return;
     residualStatus.value = {
       visible: true, text: '检查失败', cls: 'ai-residual-status is-error', title: '',
     };
     residualEmpty.value = { visible: true, text: errText(err) };
   } finally {
-    checking.value = false;
+    if (seq === checkSeq) checking.value = false;
   }
 }
 

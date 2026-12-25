@@ -90,6 +90,8 @@ async function load(force = false): Promise<void> {
         getSceneTimedTasksSummary().catch(() => null),
       ]);
       if (disposed || seq !== requestSeq) return;
+      const scenesError = legacyErrorText(scenesRes);
+      if (scenesError) throw new Error(scenesError);
       scenes.value = normalizeScenes(scenesRes);
       execEntries.value = normalizeExecEntries(statsRes);
       summaryEntries.value = normalizeTimedSummaries(summaryRes);

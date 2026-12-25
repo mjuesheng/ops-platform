@@ -25,7 +25,7 @@ const suggestVisible = ref(false);
 const matches = ref<string[]>([]);
 const highlightIdx = ref(-1);
 const processes = ref<string[] | null>(null);
-let processesPending: Promise<string[]> | null = null;
+let processesPending: Promise<string[] | null> | null = null;
 let inputSeq = 0;
 
 const items = ref<LeakExcludedItem[]>([]);
@@ -46,11 +46,20 @@ async function ensureProcesses(): Promise<void> {
   if (processes.value !== null) return;
   if (!processesPending) {
     processesPending = getAllPrometheusProcesses()
-      .then((res) => (res.code === 0 && res.data ? res.data : []))
-      .catch(() => [] as string[])
-      .then((list) => {
-        processes.value = list;
-        return list;
+      .then((res) => {
+        if (res.code !== 0 || !res.data) {
+          message.error(`进程清单加载失败: ${res.msg || '接口返回异常'}`);
+          return null;
+        }
+        processes.value = res.data;
+        return res.data;
+      })
+      .catch((err) => {
+        message.error(`进程清单加载失败: ${errorMessage(err)}`);
+        return null;
+      })
+      .finally(() => {
+        processesPending = null;
       });
   }
   await processesPending;

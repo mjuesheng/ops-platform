@@ -1,7 +1,7 @@
 /**
  * 运行时会话消息的代码高亮与 Mermaid 渲染（对已渲染 Markdown DOM 做增强）。
  *
- * 依赖按需从 /vendor 加载（highlight.min.js、mermaid.min.js），加载失败保持原始代码块。
+ * 依赖按需从 <base>/vendor 加载（highlight.min.js、mermaid.min.js），加载失败保持原始代码块。
  * Mermaid 配色在 initialize 时烘进 SVG，所以监听 documentElement 的 data-theme 变化后重新初始化并重画。
  */
 import { escapeHtml } from './aiAssistantModel';
@@ -36,12 +36,18 @@ let lastTheme: string | null = null;
 let themeObserver: MutationObserver | null = null;
 let themeChangeHandler: (() => void) | null = null;
 
+/** vendor 资源地址：带路径前缀部署时同样走 <base>/vendor */
+function vendorUrl(name: string): string {
+  const base = (window.__OPS_BASE__ || '').replace(/\/+$/, '');
+  return `${base}/vendor/${name}`;
+}
+
 export function loadHljs(): Promise<void> {
   if (getHljs()) return Promise.resolve();
   if (!hljsPromise) {
     hljsPromise = new Promise<void>((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/vendor/highlight.min.js';
+      script.src = vendorUrl('highlight.min.js');
       script.onload = () => resolve();
       script.onerror = () => reject(new Error('highlight 加载失败'));
       document.head.appendChild(script);
@@ -114,7 +120,7 @@ export function loadMermaid(): Promise<void> {
   if (!mermaidPromise) {
     mermaidPromise = new Promise<void>((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/vendor/mermaid.min.js';
+      script.src = vendorUrl('mermaid.min.js');
       script.onload = () => {
         initMermaid();
         resolve();

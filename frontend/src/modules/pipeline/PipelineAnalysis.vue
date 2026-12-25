@@ -673,7 +673,11 @@ function onDateRangeChange(event: Event): void {
 async function switchFailView(mode: FailViewMode): Promise<void> {
   if (!isFailViewMode(mode)) return;
   failView.value = mode;
-  if (mode === 'similar') await loadSimilarList();
+  if (mode === 'similar') {
+    await loadSimilarList();
+    return;
+  }
+  await loadFailureList();
 }
 
 // ==================== 批量分类 ====================

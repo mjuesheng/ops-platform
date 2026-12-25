@@ -427,6 +427,89 @@ describe('LogServerModal', () => {
     wrapper.unmount();
   });
 
+  it('关闭弹窗并重开期间，旧部署成功响应不写回新会话也不 emit saved', async () => {
+    let resolveDeploy: (value: BatchOpResponse) => void = () => {};
+    const deployDeferred = new Promise<BatchOpResponse>((resolve) => {
+      resolveDeploy = resolve;
+    });
+    executeBatchOpsMock
+      .mockResolvedValueOnce(ok(''))
+      .mockImplementationOnce(() => deployDeferred)
+      .mockResolvedValue(ok(''));
+    const wrapper = mountModal();
+    await flushPromises();
+
+    await wrapper.find('#log-server-ip').setValue('10.2.3.4');
+    await wrapper.find('#log-server-deploy-btn').trigger('click');
+    await flushPromises();
+    expect(resultText(wrapper)).toContain('正在部署日志服务器...');
+
+    await wrapper.find('.env-dialog-close').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('close')).toBeTruthy();
+    await wrapper.setProps({ open: false });
+    await flushPromises();
+    await wrapper.setProps({ open: true });
+    await flushPromises();
+
+    resolveDeploy(ok('deploy ok'));
+    await flushPromises();
+
+    expect(envOpsTasks.value).toHaveLength(1);
+    expect(envOpsTasks.value[0].status).toBe('failed');
+    expect(envOpsTasks.value[0].message).toBe('弹窗已关闭，执行结果未知');
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(String(showToast.mock.calls[0][0])).toContain('弹窗已关闭，执行结果未知');
+    expect(showToast).not.toHaveBeenCalledWith('日志服务器部署成功', 'success');
+    expect(showToast).not.toHaveBeenCalledWith('部署失败', 'error');
+    expect(resultVisible(wrapper)).toBe(false);
+    expect(resultText(wrapper)).not.toContain('部署命令执行成功');
+    expect(updateLogServerIpMock).not.toHaveBeenCalled();
+    expect(wrapper.emitted('saved')).toBeFalsy();
+
+    wrapper.unmount();
+  });
+
+  it('关闭弹窗并重开期间，旧部署失败响应不向新会话 toast', async () => {
+    let rejectDeploy: (reason?: unknown) => void = () => {};
+    const deployDeferred = new Promise<BatchOpResponse>((_, reject) => {
+      rejectDeploy = reject;
+    });
+    executeBatchOpsMock
+      .mockResolvedValueOnce(ok(''))
+      .mockImplementationOnce(() => deployDeferred)
+      .mockResolvedValue(ok(''));
+    const wrapper = mountModal();
+    await flushPromises();
+
+    await wrapper.find('#log-server-ip').setValue('10.2.3.4');
+    await wrapper.find('#log-server-deploy-btn').trigger('click');
+    await flushPromises();
+
+    await wrapper.find('.env-dialog-close').trigger('click');
+    await flushPromises();
+    await wrapper.setProps({ open: false });
+    await flushPromises();
+    await wrapper.setProps({ open: true });
+    await flushPromises();
+
+    rejectDeploy(new Error('部署超时'));
+    await flushPromises();
+
+    expect(envOpsTasks.value).toHaveLength(1);
+    expect(envOpsTasks.value[0].status).toBe('failed');
+    expect(envOpsTasks.value[0].message).toBe('部署失败');
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(String(showToast.mock.calls[0][0])).toContain('部署日志服务器失败：部署失败');
+    expect(showToast).not.toHaveBeenCalledWith('部署失败', 'error');
+    expect(resultVisible(wrapper)).toBe(false);
+    expect(resultText(wrapper)).not.toContain('请求异常');
+    expect(updateLogServerIpMock).not.toHaveBeenCalled();
+    expect(wrapper.emitted('saved')).toBeFalsy();
+
+    wrapper.unmount();
+  });
+
   it('关闭时重置状态，再次打开重新探测；取消按钮 emit close', async () => {
     executeBatchOpsMock.mockResolvedValue(ok(''));
     const wrapper = mountModal();

@@ -492,6 +492,50 @@ describe('PipelineInspectionPage · AI 分析进度与轮询', () => {
     await flushPromises();
     expect(api.getInspectionAnalyzeStatus).toHaveBeenCalledTimes(1);
   });
+
+  it('切换巡检后忽略上一巡检的过期 AI 轮询结果', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    api.getInspectionAnalyzeStatus
+      .mockResolvedValueOnce({
+        running: true,
+        progress: {
+          analyzed: 0,
+          skipped: 0,
+          failed: 0,
+          total: 2,
+          startedAt: new Date().toISOString(),
+          currentGroups: [],
+        },
+      })
+      .mockResolvedValueOnce({ running: false });
+    let resolveAi!: (value: unknown) => void;
+    const aiPromise = new Promise((resolve) => {
+      resolveAi = resolve;
+    });
+    api.getInspectionAiAnalysis.mockReturnValueOnce(aiPromise);
+    const w = await mountAndActivate();
+    await w.find('#pipeline-insp-tab-ai').trigger('click');
+    await flushPromises();
+    await flushPromises();
+    vi.advanceTimersByTime(2000);
+    await flushPromises();
+    await flushPromises();
+    expect(api.getInspectionAiAnalysis).toHaveBeenCalledWith('42');
+
+    window.dispatchEvent(new Event('pipeline-inspection-deactivate'));
+    await flushPromises();
+    setPageParams({ id: '77' });
+    api.getInspection.mockResolvedValueOnce({ ...INSPECTION, id: 77 });
+    window.dispatchEvent(new Event('pipeline-inspection-activate'));
+    await flushPromises();
+    await flushPromises();
+
+    resolveAi({ data: [AI_ROW] });
+    await flushPromises();
+    await flushPromises();
+    expect(toastMock).not.toHaveBeenCalledWith('AI 分析完成', 'success');
+    expect(w.find('#pipeline-insp-ai-container').text()).not.toContain('用例AI');
+  });
 });
 
 describe('PipelineInspectionPage · 生命周期与清理', () => {

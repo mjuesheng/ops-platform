@@ -480,6 +480,45 @@ describe('ProcessTemplateModal · 进程模板管理弹窗', () => {
     w.unmount();
   });
 
+  it('切换环境重新扫描后清空上一环境的进程选中，避免误提交旧环境进程', async () => {
+    api.getMonitorList.mockResolvedValue({
+      code: 0,
+      data: [
+        { cluster_ip: '10.0.0.1', product: 'hci' },
+        { cluster_ip: '10.0.0.2', product: 'hci' },
+      ],
+    });
+    const w = await mountWithScan();
+    const selectAll = w
+      .findAll('.tmpl-scan-actions button')
+      .find((b) => b.text().startsWith('☑ 全选 ('));
+    expect(selectAll).toBeTruthy();
+    await selectAll!.trigger('click');
+    expect(w.find('.tmpl-scan-actions').text()).toContain('已选 2 个');
+
+    api.getMonitorProcessesConfig.mockResolvedValue({
+      code: 0,
+      data: { processes: [PROCESSES[0]], totalProcesses: 1 },
+    });
+    await w.find('#tmpl-env-select').setValue('10.0.0.2');
+    const scanButton = w.findAll('button').find((b) => b.text() === '扫描进程');
+    await scanButton!.trigger('click');
+    await flushPromises();
+    expect(api.getMonitorProcessesConfig).toHaveBeenLastCalledWith('10.0.0.2', {
+      discovery: 1,
+      pageSize: 500,
+    });
+    expect(w.find('.tmpl-scan-actions').text()).toContain('已选 0 个');
+
+    await w.find('#tmpl-new-version').setValue('6.12.0');
+    const createButton = w.findAll('button').find((b) => b.text() === '从扫描结果创建');
+    await createButton!.trigger('click');
+    await flushPromises();
+    expect(messageMock.warning).toHaveBeenLastCalledWith('请先扫描环境并选择进程');
+    expect(api.saveProcessTemplate).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
   it('创建空模板：校验版本，成功保存空描述与空进程列表，失败提示', async () => {
     const w = mountModal();
     await flushPromises();

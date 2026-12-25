@@ -817,7 +817,7 @@ describe('PipelineSuiteList 批量动作提交', () => {
     await modalButton(modal, '移动流水线路径').trigger('click');
     await flushPromises();
     expect(apiMocks.getCrhProductTree).toHaveBeenCalledTimes(1);
-    expect(apiMocks.getCrhPipelineTree).toHaveBeenCalledWith('HCI', '1.0');
+    expect(apiMocks.getCrhPipelineTree).toHaveBeenCalledWith('HCI', '1.0', expect.any(AbortSignal));
     const tree = modal.find('.batch-move-tree');
     expect(tree.text()).toContain('目录A');
     expect(tree.text()).toContain('(叶子)');

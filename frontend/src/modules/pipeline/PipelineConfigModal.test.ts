@@ -162,9 +162,14 @@ const CONFIG: Record<string, unknown> = {
   cron: '0 5 * * *',
   rules: [
     { product: 'HCI', version: '7.0.0', paths: ['/sf/a'] },
-    { product: 'SCP', version: '5.0.0', paths: ['/scp/x'] },
+    { product: 'ACG', version: '5.0.0', paths: ['/acg/x'] },
   ],
   versions_by_product: { HCI: ['7.0.0'] },
+  products: [
+    { code: 'hci', name: 'HCI' },
+    { code: 'scp', name: 'SCP' },
+    { code: 'acg', name: 'ACG' },
+  ],
 };
 
 const PRODUCT_TREE: Record<string, unknown> = {
@@ -258,7 +263,7 @@ describe('PipelineConfigModal · 打开与加载', () => {
 
     expect(optionLabels(wrapper, 0)).toEqual(['7.0.0', '7.1.0']);
     expect(optionLabels(wrapper, 1)).toEqual(['/sf/稳定', '/sf/目录', '/sf/a']);
-    expect(wrapper.text()).not.toContain('/scp/x');
+    expect(wrapper.text()).not.toContain('/acg/x');
     expect(wrapper.findAll('.pc-rule')).toHaveLength(1);
     expect(wrapper.find('.pc-rule-version').text()).toBe('7.0.0');
   });
@@ -336,17 +341,63 @@ describe('PipelineConfigModal · 打开与加载', () => {
     expect(wrapper.find('.pc-form').exists()).toBe(true);
   });
 
-  it('当前工作区产品为 SCP 时只展示 SCP 规则', async () => {
-    globalWindow.PlatformProduct = { current: () => 'scp' };
+  it('当前工作区产品为 ACG 时只展示 ACG 规则', async () => {
+    globalWindow.PlatformProduct = { current: () => 'acg' };
     const wrapper = await mountOpenModal();
 
-    expect(wrapper.find('.pc-scope').text()).toBe('SCP');
+    expect(wrapper.find('.pc-scope').text()).toBe('ACG');
     expect(wrapper.find('#sync-version-count').text()).toBe('1 个版本');
     expect(wrapper.find('.pc-rule-version').text()).toBe('5.0.0');
-    expect(mockGetPathOptions).toHaveBeenCalledWith('SCP', '5.0.0', expect.any(AbortSignal));
+    expect(mockGetPathOptions).toHaveBeenCalledWith('ACG', '5.0.0', expect.any(AbortSignal));
     expect(optionLabels(wrapper, 0)).toEqual(['5.0.0']);
-    expect(optionLabels(wrapper, 1)).toEqual(['/sf/稳定', '/sf/目录', '/scp/x']);
+    expect(optionLabels(wrapper, 1)).toEqual(['/sf/稳定', '/sf/目录', '/acg/x']);
     expect(wrapper.text()).not.toContain('/sf/a');
+  });
+
+  it('配置响应结构异常（非 JSON/空对象）时禁用保存并提示格式异常', async () => {
+    mockGetConfig.mockResolvedValueOnce({});
+    const wrapper = await mountOpenModal();
+    expect(wrapper.find('.pc-error-text').text()).toBe('读取同步配置失败：响应格式异常');
+    expect(wrapper.find('.pc-form').exists()).toBe(false);
+    expect(button(wrapper, '保存').attributes('disabled')).toBeDefined();
+
+    mockGetConfig.mockResolvedValueOnce([] as unknown as Record<string, unknown>);
+    await button(wrapper, '重试').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.pc-error-text').text()).toBe('读取同步配置失败：响应格式异常');
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  it('当前产品不在后端支持清单时提示不支持并禁止保存', async () => {
+    globalWindow.PlatformProduct = { current: () => 'hosted_cloud' };
+    const wrapper = await mountOpenModal();
+
+    expect(wrapper.find('.pc-error-text').text()).toBe(
+      '读取同步配置失败：当前产品（hosted_cloud）不支持流水线同步配置',
+    );
+    expect(wrapper.find('.pc-form').exists()).toBe(false);
+    expect(button(wrapper, '保存').attributes('disabled')).toBeDefined();
+  });
+
+  it('历史 SCP 规则按别名归入 HCI 规则展示并保存', async () => {
+    mockGetConfig.mockResolvedValueOnce({
+      ...CONFIG,
+      rules: [{ product: 'SCP', version: '5.0.0', paths: ['/scp/x'] }],
+      versions_by_product: {},
+    });
+    const wrapper = await mountOpenModal();
+
+    expect(wrapper.find('.pc-scope').text()).toBe('HCI');
+    expect(wrapper.find('#sync-version-count').text()).toBe('1 个版本');
+    expect(wrapper.find('.pc-rule-version').text()).toBe('5.0.0');
+    expect(wrapper.text()).not.toContain('/acg/x');
+    await button(wrapper, '保存').trigger('click');
+    await flushPromises();
+    expect(mockSave).toHaveBeenCalledWith({
+      enabled: true,
+      cron: '0 5 * * *',
+      rules: [{ product: 'HCI', version: '5.0.0', paths: ['/scp/x'] }],
+    });
   });
 });
 
@@ -457,7 +508,7 @@ describe('PipelineConfigModal · 保存', () => {
       enabled: false,
       cron: '0 6 * * *',
       rules: [
-        { product: 'SCP', version: '5.0.0', paths: ['/scp/x'] },
+        { product: 'ACG', version: '5.0.0', paths: ['/acg/x'] },
         { product: 'HCI', version: '7.0.0', paths: ['/sf/稳定', '/sf/a'] },
       ],
     });

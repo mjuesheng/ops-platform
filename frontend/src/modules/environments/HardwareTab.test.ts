@@ -261,7 +261,7 @@ describe('HardwareTab', () => {
     wrapper.unmount();
   });
 
-  it('环境名链接跳转 env-detail，无 IP 的节点不跳转', async () => {
+  it('环境名链接跳转 environments 页并携带 envIp', async () => {
     const router = stubRouter();
     fetchEnvMock.mockResolvedValue(ENVS);
     fetchSummaryMock.mockResolvedValue(SUMMARY);
@@ -271,13 +271,13 @@ describe('HardwareTab', () => {
     link.click();
     await flushPromises();
     expect(router.go).toHaveBeenCalledTimes(1);
-    expect(router.go).toHaveBeenCalledWith('env-detail', { clusterIp: '10.0.0.1' });
+    expect(router.go).toHaveBeenCalledWith('environments', { envIp: '10.0.0.1' });
 
     router.go.mockClear();
-    const noIpLink = [...document.querySelectorAll('.env-link')][1] as HTMLElement;
-    noIpLink.click();
+    const secondLink = [...document.querySelectorAll('.env-link')][1] as HTMLElement;
+    secondLink.click();
     await flushPromises();
-    expect(router.go).toHaveBeenCalledWith('env-detail', { clusterIp: '10.0.0.2' });
+    expect(router.go).toHaveBeenCalledWith('environments', { envIp: '10.0.0.2' });
     router.restore();
     wrapper.unmount();
   });

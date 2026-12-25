@@ -212,6 +212,8 @@ async function submitCreate() {
     batchPage.value = 1;
     await loadBatches();
     closeJob();
+    detailSeq++;
+    detailLoading.value = false;
     detailOpen.value = true;
     detail.value = created;
   } catch (error) {
@@ -224,18 +226,30 @@ async function submitCreate() {
 const detailOpen = ref(false);
 const detail = ref<BatchDetail | null>(null);
 const detailLoading = ref(false);
+let detailSeq = 0;
 async function openDetail(batch: BatchRow) {
+  const seq = ++detailSeq;
   closeJob();
   detailOpen.value = true;
   detailLoading.value = true;
   detail.value = null;
-  try { detail.value = await acgUpgradeApi<BatchDetail>(product, `/acg-upgrade/batches/${encodeURIComponent(batch.id)}`); }
-  catch (error) { errorText.value = apiMessage(error); }
-  finally { detailLoading.value = false; }
+  try {
+    const data = await acgUpgradeApi<BatchDetail>(product, `/acg-upgrade/batches/${encodeURIComponent(batch.id)}`);
+    if (seq !== detailSeq) return;
+    detail.value = data;
+  } catch (error) {
+    if (seq === detailSeq) errorText.value = apiMessage(error);
+  } finally {
+    if (seq === detailSeq) detailLoading.value = false;
+  }
 }
 async function refreshDetail() {
   if (!detail.value) return;
-  detail.value = await acgUpgradeApi<BatchDetail>(product, `/acg-upgrade/batches/${encodeURIComponent(detail.value.id)}`);
+  const seq = detailSeq;
+  const id = detail.value.id;
+  const data = await acgUpgradeApi<BatchDetail>(product, `/acg-upgrade/batches/${encodeURIComponent(id)}`);
+  if (seq !== detailSeq || !detailOpen.value || detail.value?.id !== id) return;
+  detail.value = data;
 }
 function cancelBatch(batch: BatchRow) {
   dialog.warning({
@@ -257,24 +271,37 @@ function cancelBatch(batch: BatchRow) {
 const expandedJobId = ref('');
 const job = ref<JobRow | null>(null);
 const jobError = ref('');
+let jobSeq = 0;
 function closeJob() {
+  jobSeq++;
   expandedJobId.value = '';
   job.value = null;
   jobError.value = '';
 }
 async function toggleJob(id: string) {
   if (expandedJobId.value === id) { closeJob(); return; }
+  const seq = ++jobSeq;
   expandedJobId.value = id;
   job.value = null;
   jobError.value = '';
-  try { job.value = await acgUpgradeApi<JobRow>(product, `/acg-upgrade/jobs/${encodeURIComponent(id)}`); }
-  catch (error) { jobError.value = apiMessage(error); }
+  try {
+    const data = await acgUpgradeApi<JobRow>(product, `/acg-upgrade/jobs/${encodeURIComponent(id)}`);
+    if (seq !== jobSeq || expandedJobId.value !== id) return;
+    job.value = data;
+  } catch (error) {
+    if (seq === jobSeq && expandedJobId.value === id) jobError.value = apiMessage(error);
+  }
 }
 async function refreshJob() {
   if (!job.value) return;
-  job.value = await acgUpgradeApi<JobRow>(product, `/acg-upgrade/jobs/${encodeURIComponent(job.value.id)}`);
+  const seq = ++jobSeq;
+  const id = job.value.id;
+  const data = await acgUpgradeApi<JobRow>(product, `/acg-upgrade/jobs/${encodeURIComponent(id)}`);
+  if (seq !== jobSeq || expandedJobId.value !== id) return;
+  job.value = data;
   await nextTick();
-  const pane = document.querySelector<HTMLElement>(`.acg-log[data-job-id="${job.value.id}"]`);
+  if (expandedJobId.value !== id || job.value?.id !== id) return;
+  const pane = document.querySelector<HTMLElement>(`.acg-log[data-job-id="${id}"]`);
   if (pane) pane.scrollTop = pane.scrollHeight;
 }
 function stepOf(item: JobRow | null): string {
@@ -462,7 +489,12 @@ async function poll() {
   if (tab.value === 'packages' && runningDownloads.value) await loadOverview().catch(() => undefined);
 }
 
-watch(detailOpen, (open) => { if (!open) closeJob(); });
+watch(detailOpen, (open) => {
+  if (open) return;
+  detailSeq++;
+  detailLoading.value = false;
+  closeJob();
+});
 watch(tab, () => closeJob());
 
 onMounted(async () => {
@@ -475,6 +507,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
+  detailSeq++;
+  jobSeq++;
 });
 </script>
 <template>

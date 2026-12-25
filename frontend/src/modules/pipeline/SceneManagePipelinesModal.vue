@@ -60,11 +60,14 @@ interface PendingRemove {
   timer: ReturnType<typeof setTimeout>;
   pipelineId: number | string;
   pipelineName: string;
-  originalPipelines: ScenePipeline[];
+  pipeline: ScenePipeline;
+  index: number;
 }
 const pendingRemoves = new Map<string, PendingRemove>();
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let listSeq = 0;
+let addSeq = 0;
 
 const sceneName = computed(() => props.scene?.name || '');
 const sceneId = computed(() => props.scene?.id);
@@ -96,23 +99,32 @@ function clearPendingRemoves(): void {
   pendingRemoves.clear();
 }
 
+function isCurrentListView(seq: number, targetSceneId: number | string): boolean {
+  return (
+    seq === listSeq &&
+    show.value &&
+    view.value === 'list' &&
+    sceneId.value === targetSceneId
+  );
+}
+
 async function refreshPipelinesView(): Promise<void> {
-  if (sceneId.value === undefined) return;
+  const targetSceneId = sceneId.value;
+  if (targetSceneId === undefined) return;
+  const seq = ++listSeq;
   listLoading.value = true;
   listError.value = '';
   try {
-    const result = await getTestScene(sceneId.value);
-    if (show.value && view.value === 'list') {
-      if (result && result.success !== false && result.data && Array.isArray(result.data.pipelines)) {
-        pipelines.value = [...((result.data.pipelines as ScenePipeline[]) || [])];
-      }
+    const result = await getTestScene(targetSceneId);
+    if (!isCurrentListView(seq, targetSceneId)) return;
+    if (result && result.success !== false && result.data && Array.isArray(result.data.pipelines)) {
+      pipelines.value = [...((result.data.pipelines as ScenePipeline[]) || [])];
     }
   } catch (e: unknown) {
-    if (show.value && view.value === 'list') {
-      listError.value = `获取场景流水线失败: ${errorText(e)}`;
-    }
+    if (!isCurrentListView(seq, targetSceneId)) return;
+    listError.value = `获取场景流水线失败: ${errorText(e)}`;
   } finally {
-    listLoading.value = false;
+    if (seq === listSeq) listLoading.value = false;
   }
 }
 
@@ -144,34 +156,57 @@ function openDetail(pipelineId: number | string): void {
   window.open(url, '_blank');
 }
 
+function restorePipeline(pending: PendingRemove): void {
+  if (pipelines.value.some((p) => p.pipeline_id === pending.pipelineId)) return;
+  const index = Math.max(0, Math.min(pending.index, pipelines.value.length));
+  const next = pipelines.value.slice();
+  next.splice(index, 0, pending.pipeline);
+  pipelines.value = next;
+}
+
+async function expireRemove(
+  id: number | string,
+  pipelineId: number | string,
+  pending: PendingRemove,
+): Promise<void> {
+  try {
+    const result = await removeScenePipeline(id, pipelineId);
+    if (!result || !result.success) {
+      notify(
+        `移除 ${pending.pipelineName} 失败: ${legacyErrorText(result) || ''}`,
+        'error',
+      );
+      restorePipeline(pending);
+      return;
+    }
+    emit('changed');
+  } catch (e: unknown) {
+    notify(`移除失败: ${errorText(e)}`, 'error');
+    restorePipeline(pending);
+  }
+}
+
 async function removePipeline(pipeline: ScenePipeline): Promise<void> {
   const id = sceneId.value;
   if (id === undefined) return;
   const pipelineId = pipeline.pipeline_id;
   if (pipelineId === undefined) return;
   const key = `${id}:${pipelineId}`;
-  const originalPipelines = pipelines.value.slice();
+  if (pendingRemoves.has(key)) return;
+  const index = pipelines.value.findIndex((p) => p.pipeline_id === pipelineId);
   pipelines.value = pipelines.value.filter((p) => p.pipeline_id !== pipelineId);
   const pipelineName = pipeline.name || String(pipelineId);
-  const timer = setTimeout(() => {
-    pendingRemoves.delete(key);
-    void (async () => {
-      try {
-        const result = await removeScenePipeline(id, pipelineId);
-        if (!result || !result.success) {
-          notify(`移除 ${pipelineName} 失败: ${legacyErrorText(result) || ''}`, 'error');
-          pipelines.value = originalPipelines;
-          return;
-        }
-        pendingRemoves.delete(key);
-        emit('changed');
-      } catch (e: unknown) {
-        notify(`移除失败: ${errorText(e)}`, 'error');
-        pipelines.value = originalPipelines;
-      }
-    })();
-  }, 3000);
-  pendingRemoves.set(key, { timer, pipelineId, pipelineName, originalPipelines });
+  const pending: PendingRemove = {
+    timer: setTimeout(() => {
+      pendingRemoves.delete(key);
+      void expireRemove(id, pipelineId, pending);
+    }, 3000),
+    pipelineId,
+    pipelineName,
+    pipeline,
+    index: index < 0 ? 0 : index,
+  };
+  pendingRemoves.set(key, pending);
   notify(`已移除 ${pipelineName}（3 秒内可撤销）`, 'info');
 }
 
@@ -183,7 +218,7 @@ function undoRemove(pathKey: string): void {
   }
   clearTimeout(pending.timer);
   pendingRemoves.delete(pathKey);
-  pipelines.value = pending.originalPipelines;
+  restorePipeline(pending);
   notify(`已撤销移除 ${pending.pipelineName}`, 'success');
 }
 
@@ -195,6 +230,8 @@ function undoLast(): void {
 
 async function switchToAdd(): Promise<void> {
   if (!props.scene) return;
+  const requestScene = props.scene;
+  const seq = ++addSeq;
   view.value = 'add';
   addError.value = '';
   addLoading.value = true;
@@ -207,11 +244,18 @@ async function switchToAdd(): Promise<void> {
   tree.value = buildAddPipelineTree([], new Set<string>());
   try {
     const result = await getPipelines({ page: 1, limit: 1000 });
-    if (view.value !== 'add') return;
+    if (
+      seq !== addSeq ||
+      view.value !== 'add' ||
+      !show.value ||
+      props.scene !== requestScene
+    ) {
+      return;
+    }
     const rows: PipelineRow[] = Array.isArray(result?.data) ? (result.data as PipelineRow[]) : [];
     totalPipelineCount.value = rows.length;
     const existingIds = new Set(
-      (props.scene.pipelines || [])
+      (requestScene.pipelines || [])
         .map((p) => String(p.pipeline_id ?? ''))
         .filter(Boolean),
     );
@@ -222,9 +266,17 @@ async function switchToAdd(): Promise<void> {
       for (const t of v.types) expandedTypes.add(`${v.version}::${t.type}`);
     }
   } catch (e: unknown) {
-    if (view.value === 'add') addError.value = `${SCENE_PIPELINE_LOAD_ERROR_PREFIX}${errorText(e)}`;
+    if (
+      seq !== addSeq ||
+      view.value !== 'add' ||
+      !show.value ||
+      props.scene !== requestScene
+    ) {
+      return;
+    }
+    addError.value = `${SCENE_PIPELINE_LOAD_ERROR_PREFIX}${errorText(e)}`;
   } finally {
-    addLoading.value = false;
+    if (seq === addSeq) addLoading.value = false;
   }
 }
 
@@ -291,8 +343,8 @@ async function submitAdd(): Promise<void> {
       notify(`已添加 ${pipelineIds.length} 条流水线`, 'success');
       staging.value = new Set();
       emit('changed');
-      await refreshPipelinesView();
       view.value = 'list';
+      await refreshPipelinesView();
       return;
     }
     notify(`添加失败: ${legacyErrorText(result) || '未知错误'}`, 'error');
@@ -304,6 +356,8 @@ async function submitAdd(): Promise<void> {
 }
 
 onBeforeUnmount(() => {
+  listSeq += 1;
+  addSeq += 1;
   clearSearchTimer();
   clearPendingRemoves();
 });

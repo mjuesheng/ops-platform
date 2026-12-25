@@ -86,10 +86,8 @@ const tableRows = computed<HardwareTableRow[]>(() => {
 function openEnvDetail(clusterIp: string) {
   const ip = clusterIp.trim();
   if (!ip) return;
-  const router = window.ConsoleRouter;
-  if (router && typeof router.go === 'function') {
-    router.go('env-detail', { clusterIp: encodeURIComponent(ip) });
-  }
+  // 路由 env-detail 已不存在；复用环境管理页的 envIp 参数自动打开详情抽屉
+  window.ConsoleRouter?.go('environments', { envIp: ip });
 }
 
 function renderEnvCell(row: HardwareTableRow) {

@@ -16,11 +16,13 @@ import {
   DEFAULT_SYNC_SCOPE,
   buildLoadedConfig,
   errorText,
+  isLoadedConfig,
   parsePathOptions,
   pathCacheKey,
   pathCandidates,
   productVersionsFromTree,
   replaceRulePaths,
+  resolveSupportedScope,
   responseErrorText,
   rulesOf,
   syncVersions,
@@ -121,7 +123,12 @@ async function openConfig(): Promise<void> {
     const cfg = await getPipelineSyncConfig(controller.signal);
     if (seq !== loadSeq) return;
     const cfgError = responseErrorText(cfg);
-    if (!cfg || typeof cfg !== 'object' || cfgError) throw new Error(cfgError || '读取失败');
+    if (!isLoadedConfig(cfg)) throw new Error(cfgError || '响应格式异常');
+    if (cfgError) throw new Error(cfgError);
+    const supported = resolveSupportedScope(productCode, cfg.products);
+    if (!supported.supported) {
+      throw new Error(`当前产品（${productCode}）不支持流水线同步配置`);
+    }
     const treeResult = await treeRequest;
     if (seq !== loadSeq) return;
     if (treeResult.failure) {
@@ -131,7 +138,7 @@ async function openConfig(): Promise<void> {
       productVersions.value = parsedTree.productVersions;
       productVersionsError.value = parsedTree.error;
     }
-    const loaded = buildLoadedConfig(cfg, productCode, productVersions.value);
+    const loaded = buildLoadedConfig(cfg, supported.scope, productVersions.value);
     scope.value = loaded.scope;
     draft.value = loaded.draft;
     loading.value = false;

@@ -257,14 +257,21 @@ const summaryTone = computed<SummaryTone>(() => {
   return cleaned > 0 ? 'ok' : 'muted';
 });
 
-function enterProgress(taskId: string, items: unknown[], task: EnvOpsTask | null): void {
+function enterProgress(
+  taskId: string,
+  items: unknown[],
+  task: EnvOpsTask | null,
+  clusterIp = props.clusterIp,
+): void {
   phase.value = 'progress';
   progressTaskId.value = taskId;
-  startGcPolling(props.clusterIp, taskId, items, task);
+  startGcPolling(clusterIp, taskId, items, task);
 }
 
 async function startScan(): Promise<void> {
   if (scanning.value) return;
+  const token = loadToken;
+  const clusterIp = props.clusterIp;
   const ids = storages.value
     .map(storageId)
     .filter((id) => id !== '' && selectedIds.value.includes(id));
@@ -272,31 +279,40 @@ async function startScan(): Promise<void> {
     toast('请至少选择一个存储', 'warn');
     return;
   }
+  const selected = storages.value
+    .filter((item) => ids.includes(storageId(item)))
+    .map((item) => ({ id: storageId(item), name: storageName(item) }));
   scanning.value = true;
   try {
-    const data = await startGcScan(props.clusterIp, ids);
-    if (data.code !== 0) {
-      toast(`启动失败: ${data.msg}`, 'error');
+    const data = await startGcScan(clusterIp, ids);
+    const sameView = token === loadToken && props.open && props.clusterIp === clusterIp;
+    if (data.code !== 0 || !data.data?.taskId) {
+      if (sameView) {
+        toast(
+          data.code !== 0 ? `启动失败: ${data.msg}` : '启动失败: 未返回任务 ID',
+          'error',
+        );
+      }
       return;
     }
-    const taskId = data.data?.taskId;
-    if (!taskId) {
-      toast('启动失败: 未返回任务 ID', 'error');
-      return;
-    }
-    const selected = storages.value
-      .filter((item) => ids.includes(storageId(item)))
-      .map((item) => ({ id: storageId(item), name: storageName(item) }));
-    const task = envOpsStart('gc', props.clusterIp, {
+    const taskId = data.data.taskId;
+    const task = envOpsStart('gc', clusterIp, {
       taskId,
       total: selected.length,
       items: selected,
     });
-    enterProgress(taskId, selected, task);
+    if (!sameView) {
+      // 弹窗已关闭或已切换环境：后台继续同步该任务，但不得改写当前弹窗状态
+      startGcPolling(clusterIp, taskId, selected, task);
+      return;
+    }
+    enterProgress(taskId, selected, task, clusterIp);
   } catch (err) {
-    toast(`请求失败: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    if (token === loadToken && props.open && props.clusterIp === clusterIp) {
+      toast(`请求失败: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    }
   } finally {
-    scanning.value = false;
+    if (token === loadToken) scanning.value = false;
   }
 }
 

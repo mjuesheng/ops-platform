@@ -19,6 +19,7 @@ const {
   selection, editing, editingText,
 } = grid;
 const initialized = ref(false);
+const loadFailed = ref(false);
 
 const selectionText = computed(() => {
   const s = normalizeSelection(selection.value);
@@ -27,13 +28,18 @@ const selectionText = computed(() => {
 });
 
 async function onMountedLoad() {
-  await grid.load(year.value, { force: true });
-  initialized.value = true;
+  const ok = await grid.load(year.value, { force: true });
+  loadFailed.value = !ok;
+  initialized.value = ok;
 }
 
 /** 供页面头部「刷新」调用；有未保存修改时先确认。 */
 async function refresh() {
-  await grid.load(year.value);
+  const ok = await grid.load(year.value);
+  if (ok) {
+    loadFailed.value = false;
+    initialized.value = true;
+  }
 }
 
 defineExpose({ refresh });
@@ -110,7 +116,10 @@ onBeforeUnmount(() => {
       @close="grid.clearError()"
     >{{ error }}</NAlert>
 
-    <div v-if="!initialized || loading" class="tp-grid-loading" role="status">
+    <div v-if="loadFailed" class="tp-grid-loading" role="alert">
+      <span>表格加载失败，请点击右上角「刷新」重试。</span>
+    </div>
+    <div v-else-if="!initialized || loading" class="tp-grid-loading" role="status">
       <NSpin size="small" />
       <span>正在加载 DFX计划…</span>
     </div>

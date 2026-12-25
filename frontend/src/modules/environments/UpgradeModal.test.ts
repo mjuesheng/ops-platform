@@ -1045,6 +1045,55 @@ describe('UpgradeModal 确认升级', () => {
     expect(wrapper.emitted('started')).toBeFalsy();
     expect(statusMock).not.toHaveBeenCalled();
   });
+
+  it('确认升级：预检进行中取消关闭后不再发起升级', async () => {
+    const wrapper = await setupReadyToUpgrade();
+    await wrapper.find('#btn-confirm-upgrade').trigger('click');
+    await flushPromises();
+    expect(MockPrecheckStream.instances).toHaveLength(1);
+    expect(buttonText(wrapper, '#btn-confirm-upgrade')).toBe('升级中');
+
+    await wrapper.find('#btn-cancel-upgrade').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('close')).toHaveLength(1);
+
+    MockPrecheckStream.instances[0].emit(
+      'done',
+      JSON.stringify({ hasVms: false, fixed: false, vms: [] }),
+    );
+    await flushPromises();
+
+    expect(startUpgradeMock).not.toHaveBeenCalled();
+    expect(wrapper.emitted('started')).toBeFalsy();
+    expect(showToast).not.toHaveBeenCalledWith(
+      '升级已启动 (记录ID: rec-1)，可点击最小化隐藏窗口',
+      'success',
+    );
+    expect(logTexts(wrapper)).not.toContain('升级已启动 (记录ID: rec-1)');
+    wrapper.unmount();
+  });
+
+  it('确认升级：预检进行中切换环境后旧预检结果不再发起升级', async () => {
+    const wrapper = await setupReadyToUpgrade();
+    await wrapper.find('#btn-confirm-upgrade').trigger('click');
+    await flushPromises();
+    expect(MockPrecheckStream.instances).toHaveLength(1);
+
+    await wrapper.setProps({ clusterIp: '192.168.1.200' });
+    await flushPromises();
+    expect(buttonText(wrapper, '#btn-confirm-upgrade')).toBe('确认升级');
+
+    MockPrecheckStream.instances[0].emit(
+      'done',
+      JSON.stringify({ hasVms: false, fixed: false, vms: [] }),
+    );
+    await flushPromises();
+
+    expect(startUpgradeMock).not.toHaveBeenCalled();
+    expect(wrapper.emitted('started')).toBeFalsy();
+    expect(logTexts(wrapper)).not.toContain('开始升级...');
+    wrapper.unmount();
+  });
 });
 
 describe('UpgradeModal 恢复视图、轮询与中断', () => {

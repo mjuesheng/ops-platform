@@ -87,12 +87,15 @@ export function useCscExecutor(
   let timer: ReturnType<typeof setInterval> | null = null;
   let setupPwd = '';
   let disposed = false;
+  let pollSeq = 0;
+  let pollInFlight = false;
 
   function stopTimer(): void {
     if (timer !== null) {
       clearInterval(timer);
       timer = null;
     }
+    pollSeq++;
   }
 
   /** 用已加载的 AI 配置与 cookie 回填基础配置（等价旧 renderCscSection 的初始值）。 */
@@ -259,10 +262,12 @@ export function useCscExecutor(
   }
 
   async function pollSetup(sid: string): Promise<void> {
-    if (disposed) return;
+    if (disposed || pollInFlight) return;
+    pollInFlight = true;
+    const seq = ++pollSeq;
     try {
       const result = await getCscSetup(sid);
-      if (disposed) return;
+      if (disposed || seq !== pollSeq) return;
       if (!result.ok || !result.session) {
         stopTimer();
         setup.value = {
@@ -288,6 +293,7 @@ export function useCscExecutor(
         );
       }
     } catch (error) {
+      if (disposed || seq !== pollSeq) return;
       // 网络抖动时下一轮再试；会话失效（404 / 会话不存在）则停止轮询并说明原因
       const message = errorText(error, '');
       if (/会话|404/.test(message)) {
@@ -297,6 +303,8 @@ export function useCscExecutor(
           pollStop: `轮询已停止：${message}（会话已失效，请重新点击「⬇ 安装 cs-bridge + codex」，已完成的步骤会自动跳过）`,
         };
       }
+    } finally {
+      pollInFlight = false;
     }
   }
 
@@ -316,13 +324,14 @@ export function useCscExecutor(
         model,
         cloud_password: setupPwd,
       });
+      if (disposed || String(setup.value.session?.id) !== String(session.id)) return;
       if (!result.ok || !result.session) {
         fb.notify(`设置模型失败：${result.error || 'HTTP 500'}`, 'error');
         return;
       }
       const next = result.session;
       setup.value = {
-        ...state,
+        ...setup.value,
         phase: 'session',
         session: next,
         model: next.current_model || model,

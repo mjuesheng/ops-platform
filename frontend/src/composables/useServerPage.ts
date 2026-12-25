@@ -7,7 +7,7 @@
  * useApiRequest 统一处理（过期响应不写回）。
  */
 import type { Ref } from 'vue';
-import { setDataServerRows, type Row, type TableState } from './tableState';
+import { persistState, setDataServerRows, totalPages, type Row, type TableState } from './tableState';
 import {
   serverPageParams,
   type ServerPageParams,
@@ -40,7 +40,14 @@ export function useServerPage<T extends Row = Row>(
   });
 
   async function load(): Promise<void> {
-    await request.run((signal) => loader(serverPageParams(state), signal));
+    const result = await request.run((signal) => loader(serverPageParams(state), signal));
+    if (!result) return;
+    // 响应写回后 serverTotal 已更新；越界页码归位并重新取第 1 页
+    if (state.currentPage > totalPages(state)) {
+      state.currentPage = 1;
+      persistState(state);
+      await request.run((signal) => loader(serverPageParams(state), signal));
+    }
   }
 
   return {

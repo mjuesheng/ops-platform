@@ -4,8 +4,11 @@ import {
   DEFAULT_SYNC_SCOPE,
   buildLoadedConfig,
   errorText,
+  isLoadedConfig,
   isScopeProduct,
   normalizeRules,
+  normalizeSyncProduct,
+  resolveSupportedScope,
   normalizeVersionsByProduct,
   parsePathOptions,
   pathCacheKey,
@@ -48,6 +51,19 @@ describe('pipelineConfigModel · 错误文案与响应归一', () => {
     expect(responseErrorText('str')).toBe('');
     expect(responseErrorText(null)).toBe('');
   });
+
+  it('isLoadedConfig 要求对象且带 rules/cron/products，拒绝数组与缺字段响应', () => {
+    const ok = { enabled: true, cron: '0 4 * * *', rules: [], products: [] };
+    expect(isLoadedConfig(ok)).toBe(true);
+    expect(isLoadedConfig({})).toBe(false);
+    expect(isLoadedConfig([])).toBe(false);
+    expect(isLoadedConfig(null)).toBe(false);
+    expect(isLoadedConfig({ cron: '0 4 * * *', rules: [], products: [] })).toBe(true);
+    expect(isLoadedConfig({ cron: '0 4 * * *', rules: [], products: {} })).toBe(false);
+    expect(isLoadedConfig({ cron: 4, rules: [], products: [] })).toBe(false);
+    expect(isLoadedConfig({ cron: '0 4 * * *', rules: null, products: [] })).toBe(false);
+    expect(isLoadedConfig({ cron: '0 4 * * *', products: [] })).toBe(false);
+  });
 });
 
 describe('pipelineConfigModel · 产品范围', () => {
@@ -60,15 +76,42 @@ describe('pipelineConfigModel · 产品范围', () => {
     expect(resolvePipelineSyncScope('scp', [], {})).toBe('SCP');
   });
 
-  it('isScopeProduct 忽略大小写比较产品名', () => {
+  it('isScopeProduct 忽略大小写并按后端别名归一比较产品名', () => {
     expect(isScopeProduct('hci', 'HCI')).toBe(true);
     expect(isScopeProduct('SCP', 'scp')).toBe(true);
+    expect(isScopeProduct('SCP', 'HCI')).toBe(true);
+    expect(isScopeProduct('ske', 'hci')).toBe(true);
     expect(isScopeProduct('ACG', 'HCI')).toBe(false);
+    expect(isScopeProduct('unknown', 'HCI')).toBe(false);
+  });
+
+  it('normalizeSyncProduct 把后端别名归一为 SYNC_RULE_PRODUCTS，未知产品返回空串', () => {
+    expect(normalizeSyncProduct('scp')).toBe('HCI');
+    expect(normalizeSyncProduct('hci_sec')).toBe('HCI');
+    expect(normalizeSyncProduct('acg')).toBe('ACG');
+    expect(normalizeSyncProduct('hosted_cloud')).toBe('');
+    expect(normalizeSyncProduct('')).toBe('');
+  });
+
+  it('resolveSupportedScope 按后端产品清单映射 scope，不在清单内视为不支持', () => {
+    const products = [
+      { code: 'hci', name: 'HCI' },
+      { code: 'scp', name: 'SCP' },
+      { code: 'acg', name: 'ACG' },
+    ];
+    expect(resolveSupportedScope('hci', products)).toEqual({ scope: 'HCI', supported: true });
+    expect(resolveSupportedScope('ACG', products)).toEqual({ scope: 'ACG', supported: true });
+    expect(resolveSupportedScope('hosted_cloud', products)).toEqual({
+      scope: '',
+      supported: false,
+    });
+    expect(resolveSupportedScope('hci', null)).toEqual({ scope: '', supported: false });
+    expect(resolveSupportedScope('', products)).toEqual({ scope: '', supported: false });
   });
 
   it('rulesOf 只返回当前产品规则并保持原对象引用', () => {
     const first: PipelineSyncRule = { product: 'hci', version: '7.0.0', paths: ['/a'] };
-    const other: PipelineSyncRule = { product: 'SCP', version: '5.0.0', paths: ['/b'] };
+    const other: PipelineSyncRule = { product: 'ACG', version: '5.0.0', paths: ['/b'] };
     const result = rulesOf([first, other], 'HCI');
     expect(result).toHaveLength(1);
     expect(result[0]).toBe(first);
@@ -79,7 +122,7 @@ describe('pipelineConfigModel · 版本与路径候选', () => {
   it('versionOptions 按 CRH 目录、已同步版本、当前规则、手动新增的顺序去重', () => {
     const rules: PipelineSyncRule[] = [
       { product: 'HCI', version: '7.1.0', paths: [] },
-      { product: 'SCP', version: '5.0.0', paths: [] },
+      { product: 'ACG', version: '5.0.0', paths: [] },
       { product: 'HCI', version: '7.2.0', paths: [] },
     ];
     const options = versionOptions(
@@ -126,7 +169,7 @@ describe('pipelineConfigModel · 配置读取归一', () => {
     ).toEqual([
       { product: 'HCI', version: '7.0.0', paths: ['/a', '1'] },
       { product: '123', version: '', paths: [] },
-      { product: 'SCP', version: '5.0.0', paths: [] },
+      { product: 'HCI', version: '5.0.0', paths: [] },
     ]);
   });
 
@@ -203,7 +246,7 @@ describe('pipelineConfigModel · 配置读取归一', () => {
 describe('pipelineConfigModel · 规则编辑', () => {
   it('syncVersions 保留已有版本规则引用、新版本从空路径开始，并移除取消的版本', () => {
     const existing: PipelineSyncRule = { product: 'HCI', version: '7.0.0', paths: ['/sf/a'] };
-    const other: PipelineSyncRule = { product: 'SCP', version: '5.0.0', paths: ['/scp/x'] };
+    const other: PipelineSyncRule = { product: 'ACG', version: '5.0.0', paths: ['/acg/x'] };
     const next = syncVersions([existing, other], 'HCI', ['7.0.0', '8.0.0']);
     expect(next).toHaveLength(3);
     expect(next[0]).toBe(other);
@@ -271,7 +314,7 @@ describe('pipelineConfigModel · 保存校验与请求体', () => {
       cron: ' 0 6 * * * ',
       rules: [
         { product: 'HCI', version: '7.0.0', paths: [' /sf/a ', '', ' /sf/b'] },
-        { product: 'SCP', version: '5.0.0', paths: ['/scp/x'] },
+        { product: 'ACG', version: '5.0.0', paths: ['/acg/x'] },
       ],
     });
     expect(validateSyncDraft(draft, 'HCI')).toEqual({
@@ -280,20 +323,45 @@ describe('pipelineConfigModel · 保存校验与请求体', () => {
         enabled: false,
         cron: '0 6 * * *',
         rules: [
-          { product: 'SCP', version: '5.0.0', paths: ['/scp/x'] },
+          { product: 'ACG', version: '5.0.0', paths: ['/acg/x'] },
           { product: 'HCI', version: '7.0.0', paths: ['/sf/a', '/sf/b'] },
         ],
       },
     });
 
-    const noRules = validateSyncDraft(draftOf({ rules: [{ product: 'SCP', version: '5.0.0', paths: ['/x'] }] }), 'HCI');
+    const noRules = validateSyncDraft(draftOf({ rules: [{ product: 'ACG', version: '5.0.0', paths: ['/x'] }] }), 'HCI');
     expect(noRules).toEqual({
       error: '',
       payload: {
         enabled: true,
         cron: '0 4 * * *',
-        rules: [{ product: 'SCP', version: '5.0.0', paths: ['/x'] }],
+        rules: [{ product: 'ACG', version: '5.0.0', paths: ['/x'] }],
       },
+    });
+  });
+
+  it('历史 SCP 规则按别名归一为当前 scope，且与 HCI 同版本重复时拒绝保存', () => {
+    const draft = draftOf({
+      rules: [{ product: 'SCP', version: '5.0.0', paths: ['/sf/a'] }],
+    });
+    expect(validateSyncDraft(draft, 'HCI')).toEqual({
+      error: '',
+      payload: {
+        enabled: true,
+        cron: '0 4 * * *',
+        rules: [{ product: 'HCI', version: '5.0.0', paths: ['/sf/a'] }],
+      },
+    });
+
+    const dup = draftOf({
+      rules: [
+        { product: 'HCI', version: '7.0.0', paths: ['/sf/a'] },
+        { product: 'SCP', version: '7.0.0', paths: ['/sf/b'] },
+      ],
+    });
+    expect(validateSyncDraft(dup, 'HCI')).toEqual({
+      error: 'HCI 7.0.0 重复配置',
+      payload: null,
     });
   });
 

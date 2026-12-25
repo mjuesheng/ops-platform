@@ -134,8 +134,16 @@ function openRow(row: IssueRow) {
   window.open(row.webUrl, '_blank', 'noopener');
 }
 
-function openSyncToRepo(row: IssueRow) {
-  syncSource.value = row;
+let syncSourceSeq = 0;
+
+/** 列表接口 lean 模式不带正文，打开同步弹窗前按需补齐描述 */
+async function openSyncToRepo(row: IssueRow) {
+  const seq = ++syncSourceSeq;
+  const source = row.description
+    ? row
+    : { ...row, description: await loadIssueDescription(row).catch(() => '') };
+  if (seq !== syncSourceSeq) return;
+  syncSource.value = source;
   syncToRepoOpen.value = true;
 }
 
@@ -165,6 +173,7 @@ onBeforeUnmount(() => {
   alive = false;
   listSeq++;
   settingsSeq++;
+  syncSourceSeq++;
 });
 </script>
 

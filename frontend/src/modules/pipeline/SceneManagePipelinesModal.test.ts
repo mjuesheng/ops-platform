@@ -253,12 +253,30 @@ describe('SceneManagePipelinesModal 管理流水线弹窗', () => {
     expect(submitBtn.text()).toBe('添加（2）');
     expect(submitBtn.attributes('disabled')).toBeUndefined();
 
+    api.getTestScene.mockResolvedValue({
+      success: true,
+      data: {
+        id: 1,
+        name: '验收测试场景',
+        pipelines: [
+          ...scene.pipelines,
+          { pipeline_id: 103, pipeline_info_id: 1003, name: '流水线C' },
+          { pipeline_id: 104, pipeline_info_id: 1004, name: '流水线D' },
+        ],
+      },
+    });
     await submitBtn.trigger('click');
     await flushPromises();
     expect(api.addScenePipelines).toHaveBeenCalledWith(1, ['103', '104']);
     expect(toastSpy).toHaveBeenCalledWith('已添加 2 条流水线', 'success');
     expect(w.emitted('changed')).toBeTruthy();
-    expect(w.find('#manage-pipelines-count-badge').exists()).toBe(true);
+    expect(w.find('#manage-pipelines-count-badge').text()).toBe('(4)');
+    expect(w.findAll('.scene-pl-name').map((n) => n.text())).toEqual([
+      '流水线A',
+      '流水线B',
+      '流水线C',
+      '流水线D',
+    ]);
     expect(w.find('#pipeline-search').exists()).toBe(false);
   });
 
@@ -296,5 +314,94 @@ describe('SceneManagePipelinesModal 管理流水线弹窗', () => {
     await addBtn.trigger('click');
     await flushPromises();
     expect(w.find('[role="alert"]').text()).toBe('获取流水线列表失败: 网关不可用');
+  });
+
+  it('并发移除时单条回滚不复活另一条已删除的流水线', async () => {
+    vi.useFakeTimers();
+    api.removeScenePipeline.mockImplementation((_id: number, pipelineId: number) =>
+      Promise.resolve(
+        pipelineId === 101 ? { error: '删除冲突' } : { success: true },
+      ),
+    );
+    const w = mountModal();
+    await flushPromises();
+    await w.findAll('.scene-pl-remove')[0].trigger('click');
+    await w.findAll('.scene-pl-remove')[0].trigger('click');
+    expect(w.findAll('.scene-pl-name')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    await flushPromises();
+    expect(toastSpy).toHaveBeenCalledWith('移除 流水线A 失败: 删除冲突', 'error');
+    expect(w.findAll('.scene-pl-name').map((n) => n.text())).toEqual(['流水线A']);
+    expect(w.emitted('changed')).toBeTruthy();
+  });
+
+  it('切换场景后忽略先前场景的过期刷新响应', async () => {
+    let resolveFirst!: (value: unknown) => void;
+    const firstPromise = new Promise((resolve) => {
+      resolveFirst = resolve;
+    });
+    api.getTestScene.mockImplementation((id: number) =>
+      id === 1
+        ? firstPromise
+        : Promise.resolve({
+            success: true,
+            data: { id: 2, name: '场景2', pipelines: [{ pipeline_id: 201, name: '流水线X' }] },
+          }),
+    );
+    const w = mount(SceneManagePipelinesModal, {
+      props: { show: true, scene: JSON.parse(JSON.stringify(scene)) },
+    });
+    wrapper = w;
+    await flushPromises();
+    await w.setProps({ show: false });
+    await w.setProps({
+      show: true,
+      scene: { id: 2, name: '场景2', pipelines: [{ pipeline_id: 201, name: '流水线X' }] },
+    });
+    await flushPromises();
+    expect(w.findAll('.scene-pl-name').map((n) => n.text())).toEqual(['流水线X']);
+
+    resolveFirst({
+      success: true,
+      data: { id: 1, name: '验收测试场景', pipelines: [{ pipeline_id: 101, name: '流水线A' }] },
+    });
+    await flushPromises();
+    expect(w.findAll('.scene-pl-name').map((n) => n.text())).toEqual(['流水线X']);
+  });
+
+  it('关闭并重新打开后忽略过期的添加视图加载结果', async () => {
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    const firstPromise = new Promise((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise((resolve) => {
+      resolveSecond = resolve;
+    });
+    api.getPipelines
+      .mockImplementationOnce(() => firstPromise)
+      .mockImplementationOnce(() => secondPromise);
+    const w = mountModal();
+    await flushPromises();
+    const findAdd = () => w.findAll('button').find((b) => b.text().includes('+ 添加流水线'))!;
+    await findAdd().trigger('click');
+    await flushPromises();
+    await w.setProps({ show: false });
+    await w.setProps({ show: true });
+    await flushPromises();
+    await findAdd().trigger('click');
+    await flushPromises();
+
+    resolveSecond({ success: true, data: allPipelines });
+    await flushPromises();
+    expect(w.find('#pipeline-tree-container').text()).toContain('流水线C');
+
+    resolveFirst({
+      success: true,
+      data: [{ pipeline_id: 999, name: '旧流水线', version: 'v0', suite_type: 'stability' }],
+    });
+    await flushPromises();
+    expect(w.find('#pipeline-tree-container').text()).not.toContain('旧流水线');
+    expect(w.find('#pipeline-tree-container').text()).toContain('流水线C');
   });
 });

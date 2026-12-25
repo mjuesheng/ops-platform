@@ -225,16 +225,28 @@ describe('planGridModel · 插入/删除行与合并迁移', () => {
     expect(getCellText(next, 2, 2)).toBe('anchor');
   });
 
-  it('删除两行高合并区域中的任一行：合并塌缩成单格并被移除；内容仍保留', () => {
+  it('删除两行高合并区域中的任一行：保留剩余一行的横向合并；内容仍保留', () => {
     let doc = makeDoc(4, 4);
     doc = setCellText(doc, 0, 0, 'A');
     doc = mergeSelection(doc, { r1: 0, c1: 0, r2: 1, c2: 1 });
     const delTop = deleteRow(doc, 0);
-    expect(delTop.merges).toEqual([]);
+    expect(delTop.merges).toEqual([{ r1: 0, c1: 0, r2: 0, c2: 1 }]);
     expect(delTop.cells[cellKey(0, 0)]).toBe('A');
     const delBottom = deleteRow(doc, 1);
-    expect(delBottom.merges).toEqual([]);
+    expect(delBottom.merges).toEqual([{ r1: 0, c1: 0, r2: 0, c2: 1 }]);
     expect(delBottom.cells[cellKey(0, 0)]).toBe('A');
+  });
+
+  it('删除两行两列合并区域的一列：保留纵向合并；内容仍保留', () => {
+    let doc = makeDoc(4, 4);
+    doc = setCellText(doc, 0, 1, 'A');
+    doc = mergeSelection(doc, { r1: 0, c1: 1, r2: 1, c2: 2 });
+    const delLeft = deleteColumn(doc, 1);
+    expect(delLeft.merges).toEqual([{ r1: 0, c1: 1, r2: 1, c2: 1 }]);
+    expect(delLeft.cells[cellKey(0, 1)]).toBe('A');
+    const delRight = deleteColumn(doc, 2);
+    expect(delRight.merges).toEqual([{ r1: 0, c1: 1, r2: 1, c2: 1 }]);
+    expect(delRight.cells[cellKey(0, 1)]).toBe('A');
   });
 
   it('删除单行高合并区域所在行：该区域与内容一起删除', () => {

@@ -30,17 +30,18 @@ const agents = useWorkspaceAgents({
   }),
 });
 
+let cscDirty = false;
 const cloudIp = computed({
   get: () => csc.cloudIp.value,
-  set: (v: string) => { csc.cloudIp.value = v; },
+  set: (v: string) => { cscDirty = true; csc.cloudIp.value = v; },
 });
 const cloudPassword = computed({
   get: () => csc.cloudPassword.value,
-  set: (v: string) => { csc.cloudPassword.value = v; },
+  set: (v: string) => { cscDirty = true; csc.cloudPassword.value = v; },
 });
 const pluginDir = computed({
   get: () => csc.pluginDir.value,
-  set: (v: string) => { csc.pluginDir.value = v; },
+  set: (v: string) => { cscDirty = true; csc.pluginDir.value = v; },
 });
 const secretPlaceholder = computed(() =>
   (props.ai.aiConfigData.value?.csc?.cloud_password || cloudPassword.value)
@@ -147,10 +148,16 @@ function onModelUpdate(value: string): void {
   csc.setup.value.model = value;
 }
 
-function onQuickGlobal(index: number, next: boolean): void {
+async function onQuickGlobal(index: number, next: boolean, event: Event): Promise<void> {
   const row = props.ai.quickActions.value[index];
   if (!row) return;
-  props.ai.onGlobalChange(row, next);
+  try {
+    await props.ai.onGlobalChange(row, next);
+  } catch {
+    // 确认弹窗失败按取消处理，继续按当前状态回写复选框
+  }
+  const input = event.target as HTMLInputElement | null;
+  if (input && row.isGlobal !== next) input.checked = row.isGlobal;
 }
 
 function onQuickRemove(index: number): void {
@@ -167,7 +174,7 @@ onMounted(() => {
 watch(
   () => props.ai.aiConfigData.value,
   () => {
-    csc.applyFromConfig();
+    if (!cscDirty) csc.applyFromConfig();
   },
 );
 
@@ -589,7 +596,7 @@ onBeforeUnmount(() => {
                 :checked="row.isGlobal"
                 :disabled="row.isGlobal"
                 :title="row.isGlobal ? '全局配置，不可更改' : '勾选=所有用户使用(全局)，不勾选=仅自己使用(本地)'"
-                @change="onQuickGlobal(index, ($event.target as HTMLInputElement).checked)"
+                @change="onQuickGlobal(index, ($event.target as HTMLInputElement).checked, $event)"
               >
               <input
                 :id="`qa-icon-${index}`"

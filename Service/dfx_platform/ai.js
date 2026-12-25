@@ -781,8 +781,9 @@ router.get('/api/ai/config', async (req, res) => {
       return res.status(404).json({ error: 'AI 配置未加载' });
     }
 
-    // 从 user_config 读取当前用户的 CSC 配置
+    // 从 user_config 读取当前用户的 CSC 配置与默认 Agent
     let cscConfig = { cloud_ip: '', cloud_password: '', plugin_dir: '' };
+    let userDefaultAgent = '';
     try {
       const currentUser = getCurrentUser(req);
       // 工号是 userid；name 是显示名，不能当标识用
@@ -796,6 +797,7 @@ router.get('/api/ai/config', async (req, res) => {
             cloud_password: parsed.csc_cloud_password || '',
             plugin_dir: parsed.csc_plugin_dir || ''
           };
+          if (typeof parsed.default_agent === 'string') userDefaultAgent = parsed.default_agent;
         }
       }
     } catch (_) {}
@@ -831,7 +833,7 @@ router.get('/api/ai/config', async (req, res) => {
       openclaw: {
         base_url: config.openclaw?.base_url || '',
         hook_token: config.openclaw?.hook_token || '',
-        default_agent: config.openclaw?.default_agent || ''
+        default_agent: userDefaultAgent || config.openclaw?.default_agent || ''
       },
       csc: cscConfig,
       csc_runtime: cscRuntimes,

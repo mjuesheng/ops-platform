@@ -6,7 +6,7 @@
  */
 import { computed, ref } from 'vue';
 import { NButton, NCheckbox, NInput } from 'naive-ui';
-import { WEEKDAY_LABELS, type TimedTaskEntry, type TimedTaskVariable } from './sceneWorkspaceModel';
+import { WEEKDAY_LABELS, isValidHhmmss, type TimedTaskEntry, type TimedTaskVariable } from './sceneWorkspaceModel';
 
 const props = defineProps<{ task: TimedTaskEntry; index: number }>();
 const emit = defineEmits<{ copy: []; remove: [] }>();
@@ -44,7 +44,7 @@ function removeTime(timeIndex: number): void {
 
 function confirmAddTime(): void {
   const t = newTime.value.trim();
-  if (!t || !/^\d{2}:\d{2}:\d{2}$/.test(t)) {
+  if (!t || !isValidHhmmss(t)) {
     notify('触发时间格式错误，应为 HH:MM:SS', 'error');
     return;
   }
@@ -58,6 +58,19 @@ function confirmAddTime(): void {
   setTriggerTimes(times);
   showAddTime.value = false;
   newTime.value = '';
+}
+
+function validateSingleTime(value: string): void {
+  const times = String(value || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  for (const time of times) {
+    if (!isValidHhmmss(time)) {
+      notify(`触发时间 "${time}" 格式错误，应为 HH:MM:SS`, 'error');
+      return;
+    }
+  }
 }
 
 function isDayChecked(day: number): boolean {
@@ -131,6 +144,7 @@ function removeVariable(varIndex: number): void {
         placeholder="HH:MM:SS"
         class="tt-time"
         @update:value="(v: string) => (task.trigger_time = v)"
+        @blur="validateSingleTime(task.trigger_time || '')"
       />
     </div>
 

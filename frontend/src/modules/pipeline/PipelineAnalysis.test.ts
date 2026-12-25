@@ -572,6 +572,35 @@ describe('PipelineAnalysis 相似原因视图', () => {
 
     expect(wrapper.find('#fail-similar-list').text()).toContain('加载失败: 服务不可用');
   });
+  it('相似原因视图切回失败列表时按当前日期重新加载失败列表', async () => {
+    const { wrapper, vm } = mountAnalysis();
+    await vm.loadView('failure', false);
+    await flushPromises();
+    expect(getFailures).toHaveBeenCalledTimes(1);
+
+    await wrapper.find('#fail-view-similar-btn').trigger('click');
+    await flushPromises();
+    expect(getFailuresGroupedByReason).toHaveBeenCalledWith(
+      { group_similar: '1', min_count: '1', limit: '200', date_range: 'today' },
+      expect.any(AbortSignal),
+    );
+    await wrapper.find('#fail-date-range').setValue('yesterday');
+    await flushPromises();
+    expect(getFailuresGroupedByReason).toHaveBeenLastCalledWith(
+      { group_similar: '1', min_count: '1', limit: '200', date_range: 'yesterday' },
+      expect.any(AbortSignal),
+    );
+
+    await wrapper.find('#fail-view-list-btn').trigger('click');
+    await flushPromises();
+    expect(getFailures).toHaveBeenCalledTimes(2);
+    expect(getFailures).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, date_range: 'yesterday' }),
+      expect.any(AbortSignal),
+    );
+    expect(wrapper.find('#test-suite-count').text()).toBe('共 1 条');
+    expect(wrapper.find('#test-suite-table-container').text()).toContain('验收失败用例');
+  });
 });
 
 describe('PipelineAnalysis 执行统计视图', () => {

@@ -40,14 +40,31 @@ const shortcuts = buildShortcuts();
 // naive-ui 的 datetimerange 用毫秒时间戳数组
 const value = ref<[number, number]>(initialRange(props.start, props.end, props.preset));
 
+let syncingFromProps = false;
+
 watch(value, (r) => {
   if (!r) return;
+  if (syncingFromProps) {
+    syncingFromProps = false;
+    return;
+  }
   emit('change', {
     start: toLocalInput(r[0]),
     end: toLocalInput(r[1]),
     preset: presetOf(r),
   });
 });
+
+// 宿主异步写入 data-start/end/preset 时同步内部区间，但不回发 change
+watch(
+  () => [props.start, props.end, props.preset] as const,
+  ([start, end, preset]) => {
+    const next = initialRange(start, end, preset);
+    if (value.value[0] === next[0] && value.value[1] === next[1]) return;
+    syncingFromProps = true;
+    value.value = next;
+  },
+);
 </script>
 
 <template>

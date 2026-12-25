@@ -453,3 +453,115 @@ describe('析构后的异步结果不写回', () => {
     expect(localStorage.getItem(WA_DEBUG_UI_KEY)).toBeNull();
   });
 });
+
+
+describe('竞态：旧响应不覆盖新请求', () => {
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => {};
+    const promise = new Promise<T>((r) => { resolve = r; });
+    return { promise, resolve };
+  }
+
+  it('refreshSkillStatus 旧响应迟到不覆盖新状态', async () => {
+    const first = deferred<{ success: boolean; error?: string }>();
+    const second = { success: true, ready: true, expected: 1, items: [{ slug: 'new-skill', state: 'missing' }] };
+    const state = makeState();
+    await state.load();
+    api.getWorkspaceSkillStatus.mockClear();
+    api.getWorkspaceSkillStatus
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce(second);
+    const p1 = state.refreshSkillStatus(1);
+    const p2 = state.refreshSkillStatus(1);
+    await p2;
+    first.resolve({ success: false, error: 'old-error' });
+    await p1;
+    await flushPromises();
+    expect(state.skillStatusOf(1).text).toContain('未安装');
+    expect(state.skillStatusOf(1).text).not.toContain('old-error');
+  });
+
+  it('refreshDebug 旧响应迟到不覆盖新调试状态', async () => {
+    const first = deferred<unknown>();
+    const fresh = { success: true, state: { 'new-skill': { branch: 'b2', commit: 'c2' } }, results: {}, candidates: [], items: [] };
+    const state = makeState();
+    await state.load();
+    api.getWorkspaceSkillsDebug.mockClear();
+    api.getWorkspaceSkillsDebug
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce(fresh);
+    const p1 = state.debugRefresh(1);
+    const p2 = state.debugRefresh(1);
+    await p2;
+    first.resolve({ success: false, error: 'old-error' });
+    await p1;
+    await flushPromises();
+    expect(state.debugOf(1).state).not.toContain('old-error');
+  });
+
+  it('openAutoUpdate 旧响应迟到不覆盖新弹窗数据', async () => {
+    const first = deferred<unknown>();
+    const fresh = {
+      success: true,
+      auto_update: { enabled: true, interval_hours: 5 },
+      limits: {},
+      debug: {},
+      resolved_items: [],
+    };
+    api.getAutoUpdate
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce(fresh);
+    const state = makeState();
+    const p1 = state.openAutoUpdate(1);
+    const p2 = state.openAutoUpdate(2);
+    await p2;
+    first.resolve({
+      success: true,
+      auto_update: { enabled: false, interval_hours: 99 },
+      limits: {},
+      debug: {},
+      resolved_items: [],
+    });
+    await p1;
+    expect(state.autoDialog.agentId).toBe(2);
+    expect(state.autoDialog.interval).toBe('5');
+    expect(state.autoDialog.loading).toBe(false);
+  });
+
+  it('closeAutoUpdate 后旧响应不重新打开弹窗', async () => {
+    const first = deferred<unknown>();
+    api.getAutoUpdate.mockImplementationOnce(() => first.promise);
+    const state = makeState();
+    const pending = state.openAutoUpdate(1);
+    state.closeAutoUpdate();
+    first.resolve({
+      success: true,
+      auto_update: { enabled: true, interval_hours: 12 },
+      limits: {},
+      debug: {},
+      resolved_items: [],
+    });
+    await pending;
+    expect(state.autoDialog.open).toBe(false);
+    expect(state.autoDialog.loading).toBe(false);
+  });
+
+  it('loadKnowledge 旧响应迟到不覆盖新判定', async () => {
+    const first = deferred<unknown>();
+    const fresh = { knowledge_inject: { code: 'NO_REQUIREMENT', entries: [], injected: false } };
+    const state = makeState();
+    await state.load();
+    api.getKnowledgeStatus.mockClear();
+    api.getKnowledgeStatus
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce(fresh);
+    const p1 = state.loadKnowledge(1);
+    const p2 = state.loadKnowledge(1);
+    await p2;
+    first.resolve({ knowledge_inject: { code: 'DUPLICATE_BLOCK', message: 'old-error' } });
+    await p1;
+    await flushPromises();
+    expect(state.knowledgeVerdictOf(1).text).not.toContain('配置损坏');
+    expect(state.knowledgeVerdictOf(1).text).not.toContain('old-error');
+  });
+});

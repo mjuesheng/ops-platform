@@ -306,3 +306,38 @@ describe('AI 助手页面搜索与跳转', () => {
     expect(w.find('.mock-permissions-modal').attributes('data-ws')).toBe('6');
   });
 });
+
+describe('AI 助手页面输入法组合态', () => {
+  it('运行时会话输入：输入法组合中按 Enter 不发送，组合结束后 Enter 正常发送', async () => {
+    const w = await mountPage();
+    const input = w.get('#aichat-input');
+    await input.setValue('你好');
+    const composing = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+    input.element.dispatchEvent(composing);
+    await flushPromises();
+    expect(composing.defaultPrevented).toBe(false);
+    expect(alertMock).not.toHaveBeenCalled();
+    expect((input.element as HTMLTextAreaElement).value).toBe('你好');
+
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(alertMock).toHaveBeenCalledWith('请先选择或新建一个会话');
+  });
+
+  it('助手输入：输入法组合中按 Enter 不发送，组合结束后 Enter 正常发送', async () => {
+    api.postAiChatStream.mockRejectedValue(new Error('stream stopped'));
+    const w = await mountPage();
+    await w.get('[data-ai-tab="assistant"]').trigger('click');
+    const input = w.get('#ai-chat-input');
+    await input.setValue('你好');
+    const composing = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+    input.element.dispatchEvent(composing);
+    await flushPromises();
+    expect(composing.defaultPrevented).toBe(false);
+    expect(api.postAiChatStream).not.toHaveBeenCalled();
+
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(api.postAiChatStream).toHaveBeenCalledTimes(1);
+  });
+});

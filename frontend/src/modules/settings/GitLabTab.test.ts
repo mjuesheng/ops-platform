@@ -136,6 +136,33 @@ describe('凭据列表表格', () => {
     expect(rowEls[2].findAll('.mock-td')[3].text()).toBe('未测（缺仓库）');
   });
 
+  it('服务列标签使用语义色类名而非 CSS 变量原值', async () => {
+    const extra = {
+      id: 4, provider: 'gitlab', host: 'http://gitea.internal', label: 'legacy',
+      scope: 'read', write_check: 'git_probe', mine: true, is_default: true, enabled: false,
+    };
+    api.listCredentials.mockResolvedValue({ success: true, credentials: [rows[0], rows[2], extra] });
+    wrapper = mount(GitLabTab);
+    await reload();
+    const rowEls = wrapper.findAll('.mock-row');
+    const toneOf = (i: number) =>
+      rowEls[i]
+        .findAll('.mock-td')[2]
+        .findAll('.cred-service span')
+        .filter((n) => !n.classes().includes('cred-sep'))
+        .map((n) => n.classes().find((c) => c.startsWith('cred-tone-')));
+    expect(toneOf(0)).toEqual(['cred-tone-green', 'cred-tone-muted']);
+    expect(toneOf(1)).toEqual(['cred-tone-green', 'cred-tone-yellow']);
+    expect(toneOf(2)).toEqual([
+      'cred-tone-green',
+      'cred-tone-muted',
+      'cred-tone-green',
+      'cred-tone-yellow',
+      'cred-tone-red',
+    ]);
+    expect(wrapper.html()).not.toContain('cred-tone-var');
+  });
+
   it('添加区位于表格上方，且仍在凭据卡片内', async () => {
     wrapper = mount(GitLabTab);
     await reload();

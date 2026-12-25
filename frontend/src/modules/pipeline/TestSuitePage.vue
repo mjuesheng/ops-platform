@@ -96,7 +96,7 @@ async function switchTab(tabInput: string, force = false): Promise<void> {
   } else if (tab === 'env-pipeline-matrix') {
     await managementRef.value?.loadView('env-pipeline-matrix', force);
   } else if (tab === 'scene') {
-    await sceneRef.value?.load();
+    await sceneRef.value?.load(force);
   } else {
     await managementRef.value?.loadView('suite', force);
   }

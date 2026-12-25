@@ -91,7 +91,7 @@ export function useAiConfig() {
     const cfg = aiConfigData.value || {};
     defaultAgent.value = cfg.openclaw?.default_agent || 'personal';
     const settings = cfg.settings || {};
-    temperature.value = settings.temperature || 0.7;
+    temperature.value = typeof settings.temperature === 'number' ? settings.temperature : 0.7;
     maxTokens.value = settings.max_tokens || 2000;
     stream.value = settings.stream !== false;
     connectionStatus.value = {
@@ -181,7 +181,7 @@ export function useAiConfig() {
     const settings = {
       stream: stream.value,
       max_tokens: Number(maxTokens.value) || 2000,
-      temperature: Number(temperature.value) || 0.7,
+      temperature: typeof temperature.value === 'number' ? temperature.value : 0.7,
     };
     const config = {
       openclaw: {

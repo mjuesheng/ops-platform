@@ -158,6 +158,7 @@ async function doDeploy(): Promise<void> {
   }
 
   const clusterIp = props.clusterIp;
+  const token = session;
   const needCleanup = detectedIps.value.length > 1;
   const task = envOpsStart('log_server', clusterIp);
   deploying.value = true;
@@ -169,6 +170,10 @@ async function doDeploy(): Promise<void> {
     if (needCleanup) {
       appendResult('\n[1/3] 清理残留配置...\n');
       const cleanupData = await executeBatchOps(clusterIp, CLEANUP_CMD);
+      if (token !== session) {
+        envOpsFinish(task.id, 'failed', '弹窗已关闭，执行结果未知');
+        return;
+      }
       if (toolSuccess(cleanupData)) {
         appendResult(`残留配置已清理 (${detectedIps.value.join(', ')})\n`);
       } else {
@@ -178,11 +183,15 @@ async function doDeploy(): Promise<void> {
 
     appendResult(`\n[${needCleanup ? '2/3' : '1/2'}] 执行部署命令...\n`);
     const deployData = await executeBatchOps(clusterIp, deployCommand(ip));
+    if (token !== session) {
+      envOpsFinish(task.id, 'failed', '弹窗已关闭，执行结果未知');
+      return;
+    }
     if (!toolSuccess(deployData)) {
       const err = deployData.results?.[0]?.error || deployData.error || '未知错误';
+      envOpsFinish(task.id, 'failed', '部署失败');
       resultTone.value = 'error';
       appendResult(`部署失败: ${err}\n`);
-      envOpsFinish(task.id, 'failed', '部署失败');
       toast('部署失败', 'error');
       return;
     }
@@ -190,6 +199,10 @@ async function doDeploy(): Promise<void> {
 
     appendResult(`\n[${needCleanup ? '3/3' : '2/2'}] 验证部署结果...\n`);
     const verifyData = await executeBatchOps(clusterIp, VERIFY_CMD);
+    if (token !== session) {
+      envOpsFinish(task.id, 'failed', '弹窗已关闭，执行结果未知');
+      return;
+    }
     let verified = false;
     if (toolSuccess(verifyData)) {
       const output = firstOutput(verifyData);
@@ -213,6 +226,7 @@ async function doDeploy(): Promise<void> {
         throw new Error(updated?.error || '更新失败');
       }
     } catch (err) {
+      if (token !== session) return;
       resultTone.value = 'warn';
       appendResult(
         `\n⚠ 数据库记录未更新: ${err instanceof Error ? err.message : String(err)}（节点已生效，刷新后状态可能回退）\n`,
@@ -220,14 +234,15 @@ async function doDeploy(): Promise<void> {
       toast('节点已生效，但数据库记录更新失败', 'warning');
     }
 
-    if (verified) emit('saved');
+    if (verified && token === session) emit('saved');
   } catch (err) {
+    envOpsFinish(task.id, 'failed', '部署失败');
+    if (token !== session) return;
     resultTone.value = 'error';
     appendResult(`请求异常: ${err instanceof Error ? err.message : String(err)}`);
-    envOpsFinish(task.id, 'failed', '部署失败');
     toast('部署失败', 'error');
   } finally {
-    deploying.value = false;
+    if (token === session) deploying.value = false;
   }
 }
 

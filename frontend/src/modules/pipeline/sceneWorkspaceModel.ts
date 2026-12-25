@@ -157,10 +157,11 @@ export function formatRelativeTime(timeStr: string | undefined | null, now: numb
 
 /** 环境 IP 输入解析（旧 parseEnvIpsInput 等价） */
 export function parseEnvIpsInput(text: string | undefined | null): string[] {
-  return String(text || '')
+  const parts = String(text || '')
     .split(/[\s,，;；\n\r]+/)
     .map((s) => s.trim())
     .filter(Boolean);
+  return [...new Set(parts)];
 }
 
 function readCookie(cookieString: string, name: string): string {
@@ -789,6 +790,16 @@ export interface QuickGenerateOutcome {
   countHint?: string;
 }
 
+/** 触发时间 HH:MM:SS 格式与取值范围（00:00:00 ~ 23:59:59） */
+export function isValidHhmmss(value: string): boolean {
+  const m = /^(\d{2}):(\d{2}):(\d{2})$/.exec(value);
+  if (!m) return false;
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  const second = Number(m[3]);
+  return hour <= 23 && minute <= 59 && second <= 59;
+}
+
 /** 环境自定义区一键生成：校验时间/日期、与现有 trigger_time 冲突跳过（旧 onEnvQuickGenerate 等价） */
 export function quickGenerateCustomTasks(
   env: string,
@@ -809,7 +820,7 @@ export function quickGenerateCustomTasks(
     return parts.map((p) => p.padStart(2, '0')).join(':');
   });
   for (const ft of formattedTimes) {
-    if (!/^\d{2}:\d{2}:\d{2}$/.test(ft)) {
+    if (!isValidHhmmss(ft)) {
       return { ok: false, error: `触发时间 "${ft}" 格式错误，应为 HH:MM 或 HH:MM:SS` };
     }
   }
@@ -911,7 +922,7 @@ export function validateCustomScheduleTasks(env: string, tasks: TimedTaskEntry[]
       .map((x) => x.trim())
       .filter(Boolean);
     for (const time of times) {
-      if (!/^\d{2}:\d{2}:\d{2}$/.test(time)) return `环境 ${env}: #${i + 1}: 触发时间 "${time}" 格式错误`;
+      if (!isValidHhmmss(time)) return `环境 ${env}: #${i + 1}: 触发时间 "${time}" 格式错误`;
     }
     if (!t.trigger_date || t.trigger_date.length === 0) return `环境 ${env}: #${i + 1}: 请至少选择一天`;
   }
@@ -945,6 +956,15 @@ export interface CyclePreviewModel {
   dots: CyclePreviewDot[];
 }
 
+function isValidStartTime(value: string): boolean {
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value);
+  if (!m) return false;
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  const second = m[3] === undefined ? 0 : Number(m[3]);
+  return hour <= 23 && minute <= 59 && second <= 59;
+}
+
 /** 单环境周期预览（旧 renderEnvCyclePreview 等价） */
 export function buildCyclePreview(
   pipelines: TimedPipelineRef[],
@@ -952,7 +972,7 @@ export function buildCyclePreview(
   env: string,
 ): CyclePreviewModel {
   const startTime = schedule.startTime || '00:00:00';
-  if (!/^\d{1,2}:\d{2}(:\d{2})?$/.test(startTime)) {
+  if (!isValidStartTime(startTime)) {
     return {
       ok: false,
       error: '起始时间格式应为 HH:MM 或 HH:MM:SS',

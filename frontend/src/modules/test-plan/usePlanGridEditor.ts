@@ -67,6 +67,8 @@ export function usePlanGridEditor(initialYear = new Date().getFullYear()) {
   const error = ref('');
   const savedAt = ref('');
   const savedSnapshot = ref(JSON.stringify(doc.value));
+  let loaded = false;
+  let loadSeq = 0;
 
   const historyPast = shallowRef<GridDoc[]>([]);
   const historyFuture = shallowRef<GridDoc[]>([]);
@@ -132,10 +134,12 @@ export function usePlanGridEditor(initialYear = new Date().getFullYear()) {
         : true;
       if (!confirmed) return false;
     }
+    const seq = ++loadSeq;
     loading.value = true;
     error.value = '';
     try {
       const data = await getPlanGrid(targetYear);
+      if (seq !== loadSeq) return false;
       const next = data.grid != null ? normalizeGridDoc(data.grid) : createDefaultGridDoc();
       doc.value = next;
       savedSnapshot.value = JSON.stringify(next);
@@ -148,17 +152,19 @@ export function usePlanGridEditor(initialYear = new Date().getFullYear()) {
       savedAt.value = formatTime(data.updated_at);
       selectionAnchor.value = { r: 0, c: 0 };
       selection.value = { r1: 0, c1: 0, r2: 0, c2: 0 };
+      loaded = true;
       return true;
     } catch (e) {
+      if (seq !== loadSeq) return false;
       error.value = `加载整体表格失败：${e instanceof Error ? e.message : String(e)}`;
       return false;
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) loading.value = false;
     }
   }
 
   async function save(): Promise<boolean> {
-    if (saving.value) return false;
+    if (!loaded || saving.value) return false;
     saving.value = true;
     error.value = '';
     try {

@@ -557,8 +557,8 @@ export function buildEnvTimeline(
   const envRows = Array.isArray(rows) ? rows : [];
   const { start, end } = resolveEnvRangeBounds(range, now);
   const span = end.getTime() - start.getTime();
+  const spanHours = span / HOUR_MS;
   const tickStepHours = range === '7days' ? 24 : 4;
-  const tickPct = 100 / TIMELINE_TICKS;
   const ticks: EnvTimelineTick[] = [];
   for (let i = 0; i <= TIMELINE_TICKS; i += 1) {
     const hours = i * tickStepHours;
@@ -569,7 +569,7 @@ export function buildEnvTimeline(
     } else {
       label = `${pad2(hours)}:00`;
     }
-    ticks.push({ index: i, label, leftPct: i * tickPct });
+    ticks.push({ index: i, label, leftPct: (hours / spanHours) * 100 });
   }
   const heatBinCount = range === '7days' ? HEAT_BINS_7DAYS : HEAT_BINS_24H;
   const heatCounts = new Array<number>(heatBinCount).fill(0);

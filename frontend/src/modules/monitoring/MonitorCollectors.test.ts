@@ -33,6 +33,7 @@ const dialogMock = vi.hoisted(() => ({
 const api = vi.hoisted(() => ({
   getMonitorList: vi.fn(),
   getMonitorCapacity: vi.fn(),
+  getLeakList: vi.fn(),
   restartMonitor: vi.fn(),
   disableMonitor: vi.fn(),
 }));
@@ -172,6 +173,7 @@ beforeEach(() => {
   window.ConsoleRouter = { go: routerGo, replaceTab: vi.fn() };
   api.getMonitorList.mockResolvedValue({ code: 0, data: [] });
   api.getMonitorCapacity.mockResolvedValue({ code: 0, data: null });
+  api.getLeakList.mockResolvedValue({ code: 0, data: [] });
 });
 
 afterEach(() => {
@@ -361,6 +363,39 @@ describe('MonitorCollectors · 采集器运维', () => {
     w.unmount();
   });
 
+  it('泄露列展示 leak-list 统计的数量，接口失败时仍渲染列表并显示占位', async () => {
+    api.getMonitorList.mockResolvedValue({
+      code: 0,
+      data: [env({ cluster_ip: '10.0.0.1' }), env({ cluster_ip: '10.0.0.2', collect_ips: '10.0.0.2' })],
+    });
+    api.getLeakList.mockResolvedValue({
+      code: 0,
+      data: [
+        { cluster_ip: '10.0.0.1', leak_count: 3 },
+        { cluster_ip: '10.0.0.2', leak_count: 0 },
+      ],
+    });
+    const w = mount(MonitorCollectors, { props: { reloadToken: 0 } });
+    await flushPromises();
+
+    expect(api.getLeakList).toHaveBeenCalledWith({ clusterIp: '', type: 'all' });
+    const leakIndex = w.findAll('thead th').findIndex((th) => th.text() === '泄露');
+    expect(leakIndex).toBeGreaterThanOrEqual(0);
+    const rows = w.findAll('tbody tr');
+    expect(rows[0].findAll('td')[leakIndex].text()).toBe('3');
+    expect(rows[1].findAll('td')[leakIndex].text()).toBe('—');
+    w.unmount();
+
+    api.getLeakList.mockRejectedValueOnce(new Error('leak fail'));
+    const w2 = mount(MonitorCollectors, { props: { reloadToken: 0 } });
+    await flushPromises();
+    expect(w2.find('.n-data-table-stub').exists()).toBe(true);
+    expect(w2.find('[role="alert"]').exists()).toBe(false);
+    const rows2 = w2.findAll('tbody tr');
+    expect(rows2[0].findAll('td')[leakIndex].text()).toBe('—');
+    w2.unmount();
+  });
+
   it('reloadToken 变化时重新拉取采集器与容量', async () => {
     const w = mount(MonitorCollectors, { props: { reloadToken: 0 } });
     await flushPromises();
@@ -371,6 +406,7 @@ describe('MonitorCollectors · 采集器运维', () => {
     await flushPromises();
     expect(api.getMonitorList).toHaveBeenCalledTimes(2);
     expect(api.getMonitorCapacity).toHaveBeenCalledTimes(2);
+    expect(api.getLeakList).toHaveBeenCalledTimes(2);
     w.unmount();
   });
 });

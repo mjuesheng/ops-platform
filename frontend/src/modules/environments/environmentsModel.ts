@@ -262,7 +262,7 @@ export function envGroupText(env: Record<string, unknown>, acg: boolean): string
 }
 
 /** 汇总统计：本地环境。 */
-export function summarizeLocalEnvs(envs: Record<string, unknown>[], _capacity: {
+export function summarizeLocalEnvs(envs: Record<string, unknown>[], capacity: {
   used: number;
   max: number;
   remaining: number;
@@ -287,15 +287,19 @@ export function summarizeLocalEnvs(envs: Record<string, unknown>[], _capacity: {
     else if (env.status === '异常' || env.status === '离线') error += 1;
     if (Number(env.monitor_node_count) > 0) monitored += 1;
   }
+  const percent =
+    capacity.max > 0
+      ? Math.max(0, Math.min(100, Number.isFinite(capacity.percent) ? capacity.percent : 0))
+      : 0;
   return {
     total: envs.length,
     running,
     idle,
     error,
     monitored,
-    capPercent: 0,
-    capTone: 'ok',
-    capWidth: 0,
+    capPercent: percent,
+    capTone: capacityTone(capacity),
+    capWidth: Math.round(percent),
   };
 }
 

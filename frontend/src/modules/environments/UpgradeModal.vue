@@ -131,6 +131,7 @@ const logContentRef = ref<HTMLDivElement | null>(null);
 
 let openToken = 0;
 let pollToken = 0;
+let confirmToken = 0;
 let downloadToken = 0;
 let uploadGeneration = 0;
 let pollTimer: number | null = null;
@@ -742,6 +743,7 @@ function runVmPrecheck(clusterIp: string, user: string, pass: string): Promise<P
 
 async function confirmStartUpgrade(): Promise<void> {
   if (confirmDisabled.value || confirmStarting.value) return;
+  const token = ++confirmToken;
   const clusterIp = props.clusterIp;
   if (!clusterIp) return;
 
@@ -751,7 +753,7 @@ async function confirmStartUpgrade(): Promise<void> {
   } catch {
     hasGitLabToken = false;
   }
-  if (disposed) return;
+  if (disposed || token !== confirmToken || !props.open) return;
   if (!hasGitLabToken) {
     const confirmed = window.confirm(
       '尚未配置 GitLab Token，升级结果将无法发送 DIM 通知。\n\n是否前往「设置」页面配置？',
@@ -786,7 +788,7 @@ async function confirmStartUpgrade(): Promise<void> {
 
   try {
     const checkRes = await runVmPrecheck(clusterIp, user, pass);
-    if (disposed) return;
+    if (disposed || token !== confirmToken || !props.open) return;
     if (checkRes.code !== 0) {
       appendLog(`预检测失败: ${checkRes.msg || '未知错误'}，继续升级...`, 'warn');
     } else {
@@ -811,7 +813,7 @@ async function confirmStartUpgrade(): Promise<void> {
       password: pass,
       platform_url: platform,
     });
-    if (disposed) return;
+    if (disposed || token !== confirmToken || !props.open) return;
     if (res.code === 0 || res.success) {
       const extra = res as { record_id?: unknown };
       const rawId = extra.record_id ?? res.data?.id;
@@ -828,18 +830,19 @@ async function confirmStartUpgrade(): Promise<void> {
       toast(res.msg || '启动升级失败', 'error');
     }
   } catch (err) {
-    if (disposed) return;
+    if (disposed || token !== confirmToken || !props.open) return;
     const msg = errorMessage(err);
     appendLog(`启动失败: ${msg}`, 'error');
     toast('启动升级失败: ' + msg, 'error');
   } finally {
-    confirmStarting.value = false;
+    if (token === confirmToken) confirmStarting.value = false;
   }
 }
 
 // ==================== 打开 / 恢复 / 最小化 / 清理 ====================
 
 function resetForFreshOpen(): void {
+  confirmToken += 1;
   logVisible.value = false;
   logs.value = [];
   recordId.value = null;
@@ -951,6 +954,7 @@ function minimize(): void {
 }
 
 function requestClose(): void {
+  confirmToken += 1;
   emit('close');
 }
 
@@ -976,6 +980,7 @@ watch(
 onBeforeUnmount(() => {
   disposed = true;
   openToken += 1;
+  confirmToken += 1;
   stopPolling();
   stopDownloadTimer();
   uploadGeneration += 1;

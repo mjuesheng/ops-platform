@@ -227,3 +227,44 @@ describe('查看与换新凭据弹窗', () => {
     await vi.waitFor(() => expect(api.verifyCredential).toHaveBeenCalled());
   });
 });
+
+
+describe('凭据查看请求竞态', () => {
+  it('查看请求返回前关闭弹窗：不写回明文且 loading 归零', async () => {
+    let resolveSecret: (value: { success: boolean; secret?: string }) => void = () => {};
+    api.getCredentialSecret.mockImplementation(
+      () => new Promise<{ success: boolean; secret?: string }>((resolve) => { resolveSecret = resolve; }),
+    );
+    state.rows.value = [{ provider: 'gitlab', host: GITEA, label: 'default', mine: true }];
+    const pending = state.openDialog(0, 'view');
+    state.closeDialog();
+    resolveSecret({ success: true, secret: 'old-secret' });
+    await pending;
+    await flushPromises();
+    expect(state.dialog.value.open).toBe(false);
+    expect(state.dialog.value.secret).toBe('');
+    expect(state.dialog.value.loading).toBe(false);
+  });
+
+  it('先看 A 再看 B：A 的迟到响应不覆盖 B 的明文', async () => {
+    const resolvers: Array<(value: { success: boolean; secret?: string }) => void> = [];
+    api.getCredentialSecret.mockImplementation(
+      () => new Promise<{ success: boolean; secret?: string }>((resolve) => { resolvers.push(resolve); }),
+    );
+    state.rows.value = [
+      { provider: 'gitlab', host: GITEA, label: 'default', mine: true },
+      { provider: 'gitlab', host: TROUBLE, label: 'other', mine: true },
+    ];
+    const pendingA = state.openDialog(0, 'view');
+    const pendingB = state.openDialog(1, 'view');
+    resolvers[1]({ success: true, secret: 'B-secret' });
+    await pendingB;
+    expect(state.dialog.value.secret).toBe('B-secret');
+    resolvers[0]({ success: true, secret: 'A-secret' });
+    await pendingA;
+    await flushPromises();
+    expect(state.dialog.value.secret).toBe('B-secret');
+    expect(state.dialog.value.index).toBe(1);
+    expect(state.dialog.value.loading).toBe(false);
+  });
+});

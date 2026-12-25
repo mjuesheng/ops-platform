@@ -487,7 +487,7 @@ describe('触发时间轴模型', () => {
       '12/19',
       '12/20',
     ]);
-    expect(model.ticks[6].leftPct).toBe(100);
+    expect(model.ticks[6].leftPct).toBeCloseTo((144 / 168) * 100);
     expect(model.heatBins[0].title).toMatch(/^12\/14 00:00 ~ 12\/14 03:00 · 触发 0 次$/);
     expect(model.lanes[0].totalRun).toBe(4);
   });

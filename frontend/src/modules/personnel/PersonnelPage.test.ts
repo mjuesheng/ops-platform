@@ -111,12 +111,16 @@ describe('人员管理页 · 取数', () => {
     expect(txt.length).toBeGreaterThan(4);
   });
 
-  it('接口返回 null 时不崩，人员为空', async () => {
+  it('接口返回 null 时按加载失败处理并显示可见错误', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const w = mount(PersonnelPage, {
       props: { fetcher: async () => null },
     });
     await flushPromises();
+    expect(w.find('[role="alert"]').text()).toContain('测试套列表加载失败');
+    expect(w.find('[role="alert"]').text()).toContain('加载失败');
     expect(w.findAll('.summary-item .value')[0].text()).toBe('0');
+    errSpy.mockRestore();
   });
 
   it('接口抛错时显示可见错误', async () => {

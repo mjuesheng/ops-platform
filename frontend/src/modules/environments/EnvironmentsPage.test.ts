@@ -1094,6 +1094,46 @@ describe('EnvironmentsPage', () => {
     envOpsTasks.value = [];
   });
 
+  it('刷新与上一次 reload 竞态时，过期 fetchLocalMatched 响应不会覆盖 registeredIps', async () => {
+    const poolEnv = makeEnv({
+      cluster_ip: '192.0.2.50',
+      env_key: 'cluster-192.0.2.50',
+      env_name: '环境池',
+    });
+    fetchEnvListMock.mockResolvedValue([poolEnv]);
+    let resolveStale: (rows: ResourcePoolRecord[]) => void = () => {};
+    const stale = new Promise<ResourcePoolRecord[]>((resolve) => {
+      resolveStale = resolve;
+    });
+    fetchLocalMatchedMock
+      .mockReset()
+      .mockImplementationOnce(() => stale)
+      .mockImplementation((product) => Promise.resolve(product === 'hci' ? [] : []));
+
+    const wrapper = mountPage();
+    await flushPromises();
+    expect(fetchLocalMatchedMock).toHaveBeenCalledTimes(1);
+
+    const refresh = wrapper.findAll('button').find((b) => b.text().includes('刷新'));
+    expect(refresh).toBeTruthy();
+    await refresh!.trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect(fetchLocalMatchedMock).toHaveBeenCalledTimes(3);
+
+    resolveStale(POOL_ROWS);
+    await flushPromises();
+    await flushPromises();
+
+    await openMoreMenu(wrapper, 0);
+    const labels = [...document.querySelectorAll<HTMLElement>('.env-action-item')].map((el) =>
+      (el.textContent || '').trim(),
+    );
+    expect(labels).toContain('注册到资源池');
+    expect(labels).not.toContain('更新资源池');
+    expect(labels).not.toContain('查看资源池详情');
+  });
+
   it('页头按钮调用 legacy 弹窗与切换标签页', async () => {
     const wrapper = mountPage();
     await flushPromises();

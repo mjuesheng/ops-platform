@@ -222,12 +222,14 @@ function onSearchKeydown(event: KeyboardEvent): void {
   }
 }
 function onAssistantKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return;
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
     void sendMessage();
   }
 }
 function onRuntimeKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return;
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
     void sendRuntime();

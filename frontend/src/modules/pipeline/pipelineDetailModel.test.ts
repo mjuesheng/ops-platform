@@ -141,17 +141,15 @@ describe('pipelineDetailModel · 日期范围与时间解析', () => {
 
     const today = buildDateRange('today');
     expect(today?.start).toEqual(new Date(2026, 5, 15, 0, 0, 0));
-    expect(today?.end).toEqual(
-      new Date(new Date(2026, 5, 15, 12, 0, 0).getTime() + 24 * 3600 * 1000),
-    );
+    expect(today?.end).toEqual(new Date(2026, 5, 16, 0, 0, 0));
 
     const yesterday = buildDateRange('yesterday');
     expect(yesterday?.start).toEqual(new Date(2026, 5, 14, 0, 0, 0));
     expect(yesterday?.end).toEqual(new Date(2026, 5, 15, 0, 0, 0));
 
     const week = buildDateRange('7D');
-    expect(week?.start).toEqual(new Date(2026, 5, 8, 12, 0, 0));
-    expect(week?.end).toEqual(new Date(2026, 5, 16, 12, 0, 0));
+    expect(week?.start).toEqual(new Date(2026, 5, 9, 0, 0, 0));
+    expect(week?.end).toEqual(new Date(2026, 5, 16, 0, 0, 0));
   });
 
   it('parsePipelineDetailTime 支持 ISO、MySQL DATETIME 与非法值', () => {

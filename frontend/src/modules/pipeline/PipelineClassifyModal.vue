@@ -61,6 +61,7 @@ const blockedBugInput = ref('');
 let cachedOptions: CrhOptions | null = null;
 let optionsRequest = 0;
 let saveRequest = 0;
+let openSession = 0;
 
 onBeforeUnmount(() => {
   optionsRequest += 1;
@@ -72,10 +73,18 @@ function notify(message: string, type: 'success' | 'error'): void {
 }
 
 function close(): void {
+  openSession += 1;
+  saveRequest += 1;
+  saving.value = false;
   emit('update:show', false);
 }
 
 function onShowChange(value: boolean): void {
+  if (!value) {
+    openSession += 1;
+    saveRequest += 1;
+    saving.value = false;
+  }
   emit('update:show', value);
 }
 
@@ -104,6 +113,9 @@ async function ensureOptions(): Promise<void> {
 }
 
 async function open(): Promise<void> {
+  openSession += 1;
+  saveRequest += 1;
+  saving.value = false;
   form.value = buildClassifyForm(props.failureId, props.row, props.failureType);
   bugInput.value = '';
   blockedBugInput.value = '';
@@ -223,6 +235,7 @@ async function save(): Promise<void> {
     notify(validation, 'error');
     return;
   }
+  const session = openSession;
   const seq = ++saveRequest;
   saving.value = true;
   try {
@@ -230,10 +243,11 @@ async function save(): Promise<void> {
     if (seq !== saveRequest) return;
     const failure = apiErrorText(result);
     if (failure) throw new Error(failure);
-    saving.value = false;
     notify('分类已更新', 'success');
     emit('saved');
     window.dispatchEvent(new CustomEvent('pipeline-classify-saved'));
+    if (session !== openSession) return;
+    saving.value = false;
     close();
   } catch (error) {
     if (seq !== saveRequest) return;

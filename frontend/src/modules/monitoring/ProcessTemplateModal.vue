@@ -265,6 +265,7 @@ async function scan(): Promise<void> {
       return;
     }
     const processes = res.data?.processes || [];
+    selected.clear();
     scanResults.value = processes;
     scanInfo.value = {
       totalProcesses: res.data?.totalProcesses ?? 0,

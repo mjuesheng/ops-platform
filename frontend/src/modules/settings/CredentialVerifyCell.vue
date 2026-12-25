@@ -22,7 +22,7 @@ const kind = computed(() => {
   <span class="verify-cell">
     <template v-if="kind === 'none'">未验证</template>
     <template v-else-if="kind === 'pending'">验证中…</template>
-    <template v-else-if="kind === 'error'">✗ {{ entry?.error }}</template>
+    <template v-else-if="kind === 'error'">✗ {{ entry?.error || entry?.display?.error || '验证失败' }}</template>
     <template v-else-if="kind === 'note'">
       <span class="verify-ok">✓ {{ entry?.display?.label || '' }}</span>
       <span v-if="whoText" class="verify-who">{{ whoText }}</span>

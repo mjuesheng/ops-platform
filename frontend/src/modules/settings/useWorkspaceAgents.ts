@@ -229,6 +229,10 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
   const createStatus = ref('');
   const knownProducts = shallowRef<string[] | null>(null);
   const sources = new Map<number, EventSource>();
+  const skillStatusSeq = new Map<number, number>();
+  const debugSeq = new Map<number, number>();
+  const knowledgeSeq = new Map<number, number>();
+  let autoDialogReq = 0;
   let disposed = false;
 
   const me = computed<string | null>(() => {
@@ -462,9 +466,11 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     const a = agentById(id);
     if (!a) return;
     const tags = scopeTagsOf(id);
+    const seq = (skillStatusSeq.get(id) || 0) + 1;
+    skillStatusSeq.set(id, seq);
     try {
       const d = await getWorkspaceSkillStatus(id, tags);
-      if (disposed) return;
+      if (disposed || skillStatusSeq.get(id) !== seq) return;
       if (!d.success) {
         skillStatus[id] = { text: `能力状态：查询失败（${d.error || '未知错误'}）`, tone: 'var(--y)', items: [], note: '', noteTone: 'var(--t3)' };
         return;
@@ -518,7 +524,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
         noteTone: 'var(--t3)',
       };
     } catch {
-      if (disposed) return;
+      if (disposed || skillStatusSeq.get(id) !== seq) return;
       skillStatus[id] = { text: '能力状态：查询失败（网络错误）', tone: 'var(--y)', items: [], note: '', noteTone: 'var(--t3)' };
     }
   }
@@ -691,9 +697,11 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
   async function refreshDebug(id: number, opts: { collapseWhenIdle?: boolean } = {}): Promise<void> {
     const dbg = debugOf(id);
     const branch = dbg.branch.trim();
+    const seq = (debugSeq.get(id) || 0) + 1;
+    debugSeq.set(id, seq);
     try {
       const d = await getWorkspaceSkillsDebug(id, { branch: branch || undefined, tags: scopeTagsOf(id) });
-      if (disposed) return;
+      if (disposed || debugSeq.get(id) !== seq) return;
       if (d.success === false) throw new Error(d.message || d.error || '查询失败');
       const st = debugStateText(d);
       dbg.state = st.text;
@@ -707,7 +715,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       }
       if (branch && d.results) applyDebugListPayload(id, d);
     } catch (error) {
-      if (disposed) return;
+      if (disposed || debugSeq.get(id) !== seq) return;
       dbg.state = `查询调试状态失败：${errorText(error)}`;
       dbg.stateTone = 'var(--r)';
     }
@@ -747,9 +755,11 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
   }
 
   async function openAutoUpdate(id: number): Promise<void> {
+    const req = ++autoDialogReq;
     Object.assign(autoDialog, { open: true, agentId: id, loading: true, loadError: '' });
     try {
       const d = await getAutoUpdate(id);
+      if (req !== autoDialogReq || autoDialog.agentId !== id) return;
       if (d.success === false) throw new Error(d.message || d.error || '加载失败');
       const a = d.auto_update || {};
       const lim = d.limits || {};
@@ -782,13 +792,16 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
         enableLocked: debugActive && !enables,
       });
     } catch (error) {
+      if (req !== autoDialogReq || autoDialog.agentId !== id) return;
       autoDialog.loading = false;
       autoDialog.loadError = errorText(error);
     }
   }
 
   function closeAutoUpdate(): void {
+    autoDialogReq++;
     autoDialog.open = false;
+    autoDialog.loading = false;
   }
 
   async function saveAutoUpdateDialog(): Promise<void> {
@@ -1201,12 +1214,14 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
   async function loadKnowledge(id: number): Promise<void> {
     const a = agentById(id);
     if (!a) return;
+    const seq = (knowledgeSeq.get(id) || 0) + 1;
+    knowledgeSeq.set(id, seq);
     try {
       const d: KnowledgeStatusResponse = await getKnowledgeStatus(id);
-      if (disposed) return;
+      if (disposed || knowledgeSeq.get(id) !== seq) return;
       applyKnowledgePayload(id, d.knowledge_inject || {});
     } catch (error) {
-      if (disposed) return;
+      if (disposed || knowledgeSeq.get(id) !== seq) return;
       const k = knowledgeOf(id);
       k.verdict = { text: `状态查询失败：${errorText(error)}`, tone: 'var(--r)', title: '' };
     }

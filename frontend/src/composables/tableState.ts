@@ -258,8 +258,13 @@ export function totalPages(s: TableState): number {
 export function pageRows(s: TableState): Row[] {
     if (s.serverSide) return s.data;
     const filtered = getFilteredData(s);
-    const page = Math.min(s.currentPage, Math.max(1, Math.ceil(filtered.length / s.pageSize)));
-    const start = (page - 1) * s.pageSize;
+    // 对齐旧 SmartTable render：越界页码就地归位并落盘，避免状态与展示不一致
+    const max = Math.max(1, Math.ceil(filtered.length / s.pageSize));
+    if (s.currentPage > max) {
+        s.currentPage = 1;
+        persistState(s);
+    }
+    const start = (s.currentPage - 1) * s.pageSize;
     return filtered.slice(start, start + s.pageSize);
 }
 

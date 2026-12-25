@@ -8,7 +8,7 @@
  * 「批量改环境」转交父级以 #detail-modal 展示（emit('batch-env')）；
  * 提示统一走 window.showToast，文案与旧实现保持一致。
  */
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { NButton, NInput, NInputNumber, NModal, NRadio, NRadioGroup, NSelect } from 'naive-ui';
 import {
   batchEditPipelines,
@@ -117,6 +117,10 @@ const moveTreeLoading = ref(false);
 const moveTreeError = ref('');
 const moveExpanded = ref<Set<string>>(new Set());
 const moveSelected = ref<{ id: string; path: string } | null>(null);
+
+let timedTasksSeq = 0;
+let moveTreeSeq = 0;
+let moveTreeController: AbortController | null = null;
 
 const selectedCount = computed(() => props.selectedIds.length);
 const title = computed(() => (currentAction.value ? ACTION_TITLES[currentAction.value] : '批量编辑'));
@@ -458,6 +462,7 @@ function extractCrhTimedTasks(response: Record<string, unknown>): unknown[] {
 }
 
 async function initTimedTasks(): Promise<void> {
+  const seq = ++timedTasksSeq;
   timedTasks.value = [deepCopyTask(defaultTimedTask())];
   if (props.selectedIds.length !== 1 || !props.rows.length) return;
   const row = props.rows.find(
@@ -476,12 +481,14 @@ async function initTimedTasks(): Promise<void> {
       'x-crh-token': crhToken,
       'x-crh-auth': crhAuth,
     });
+    if (seq !== timedTasksSeq) return;
     const tasks = extractCrhTimedTasks(asRecord(response));
     if (tasks.length > 0) {
       timedTasks.value = groupTimedTasks(tasks.map((task) => crhTimedTaskToLocal(task)));
     }
-  } catch {
-    // 定时任务加载失败时保留本地缓存/默认任务，提交前仍会校验
+  } catch (error) {
+    if (seq !== timedTasksSeq) return;
+    notify(`定时任务加载失败，当前显示本地缓存/默认任务：${errorMessage(error)}`, 'error');
   }
 }
 
@@ -615,10 +622,15 @@ async function onMoveVersionChange(value: string | null): Promise<void> {
 }
 
 async function loadMoveTree(): Promise<void> {
+  const seq = ++moveTreeSeq;
+  moveTreeController?.abort();
+  const controller = new AbortController();
+  moveTreeController = controller;
   moveTreeLoading.value = true;
   moveTreeError.value = '';
   try {
-    const result = await getCrhPipelineTree(moveProduct.value, moveVersion.value);
+    const result = await getCrhPipelineTree(moveProduct.value, moveVersion.value, controller.signal);
+    if (seq !== moveTreeSeq) return;
     if (typeof result.error === 'string' && result.error) {
       moveTreeError.value = `加载失败: ${result.error}`;
       moveNodes.value = [];
@@ -629,12 +641,19 @@ async function loadMoveTree(): Promise<void> {
       .map((node) => parseMoveNode(node))
       .filter((node): node is MoveNode => node !== null);
   } catch (error) {
+    if (seq !== moveTreeSeq) return;
     moveTreeError.value = `加载失败: ${errorMessage(error)}`;
     moveNodes.value = [];
   } finally {
-    moveTreeLoading.value = false;
+    if (seq === moveTreeSeq) moveTreeLoading.value = false;
   }
 }
+
+onBeforeUnmount(() => {
+  timedTasksSeq += 1;
+  moveTreeSeq += 1;
+  moveTreeController?.abort();
+});
 
 function toggleMoveNode(id: string): void {
   const next = new Set(moveExpanded.value);

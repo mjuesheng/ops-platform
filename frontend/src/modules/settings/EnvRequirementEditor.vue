@@ -3,7 +3,7 @@
  * 环境变量需求声明编辑器（原 settings.js 的 renderEnvMapEditor / envMapRowHtml / readEnvMapEditor）。
  * 用于「公共模板 → 模板配置」和「新建工作区模板」。空列表时自动补一个空行，空行保存时会被过滤。
  */
-import { onMounted } from 'vue';
+import { onMounted, watch } from 'vue';
 import { NButton, NInput, NSelect } from 'naive-ui';
 import { ENV_INJECT_TYPES, ENV_SOURCES, PLATFORM_FIELDS, type EnvRequirement } from './settingsModel';
 
@@ -49,6 +49,7 @@ function keyOf(row: EnvRequirement): number {
 }
 
 onMounted(ensureRow);
+watch(() => rows.value.length, () => ensureRow());
 </script>
 
 <template>

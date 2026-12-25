@@ -77,7 +77,18 @@ const storages = computed<Record<string, unknown>[]>(() => {
   return value.filter(isRecord);
 });
 
-const missing = computed(() => !loading.value && !error.value && !!data.value && !isRecord(data.value.cluster));
+const resourceOnly = computed<Record<string, unknown> | null>(() => {
+  const value = data.value?.resource;
+  return isRecord(value) ? value : null;
+});
+const missing = computed(
+  () =>
+    !loading.value &&
+    !error.value &&
+    !!data.value &&
+    !isRecord(data.value.cluster) &&
+    !resourceOnly.value,
+);
 
 function nodeLabel(node: unknown): string {
   if (typeof node === 'string') return node;
@@ -133,6 +144,9 @@ onBeforeUnmount(() => {
       <div v-if="loading" class="rp-rel-state">加载中...</div>
       <div v-else-if="error" class="rp-rel-state rp-rel-error">加载失败: {{ error }}</div>
       <div v-else-if="missing" class="rp-rel-state">资源不存在或已被删除</div>
+      <div v-else-if="resourceOnly" class="rp-rel-state">
+        该资源（{{ textOr(resourceOnly.category, '未知类别') }}）暂不支持展示集群/节点/存储关联
+      </div>
       <template v-else-if="cluster">
         <div class="rp-rel-cluster">
           集群：{{ clusterIp }}

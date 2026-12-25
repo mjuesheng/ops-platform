@@ -300,6 +300,7 @@ describe('SceneTimedTasksModal 场景定时任务弹窗', () => {
     expect(api.updateTestSceneEnvIps).toHaveBeenCalledWith(1, 'e1,e2');
     expect(api.pipelinePost).toHaveBeenCalledTimes(1);
     const [path, body, headers] = api.pipelinePost.mock.calls[0] as [string, Record<string, unknown>, Record<string, string>];
+    expect(api.pipelinePost.mock.calls[0][4]).toBe(120000);
     expect(path).toBe('/api/test-scenes/timed-tasks/batch');
     expect(headers).toEqual({ 'x-crh-token': 'tok', 'x-crh-auth': 'auth' });
     expect(body.repo_url).toBe('https://git.sangfor.com/vtt/ftd/testclaw-hci.git');
@@ -329,7 +330,7 @@ describe('SceneTimedTasksModal 场景定时任务弹窗', () => {
     expect(w.emitted('saved')).toBeUndefined();
   });
 
-  it('批量同步返回失败时提示失败汇总且不通知 saved', async () => {
+  it('批量同步返回失败时提示失败汇总并通知 saved 同步已保存的环境', async () => {
     setCrhCookies('tok', 'auth');
     api.pipelinePost.mockResolvedValue({
       results: { success: [], failed: [{ name: 'A', error: 'CRH 校验失败' }] },
@@ -338,20 +339,39 @@ describe('SceneTimedTasksModal 场景定时任务弹窗', () => {
     await flushPromises();
     await submitButton(w).trigger('click');
     await flushPromises();
+    expect(api.updateTestSceneEnvIps).toHaveBeenCalledWith(1, 'e1');
     expect(toastSpy).toHaveBeenCalledWith(
       expect.stringContaining('• A: CRH 校验失败'),
       'error',
     );
-    expect(w.emitted('saved')).toBeUndefined();
+    expect(w.emitted('saved')).toBeTruthy();
+    expect(w.emitted('update:show')).toBeUndefined();
   });
 
-  it('批量同步抛异常时提示场景定时任务配置失败', async () => {
+  it('批量同步抛异常时提示场景定时任务配置失败并通知 saved 且提交状态复位', async () => {
     setCrhCookies('tok', 'auth');
-    api.pipelinePost.mockRejectedValue(new Error('超时'));
+    api.pipelinePost.mockRejectedValue(new Error('请求超时，请稍后重试'));
     const w = mountModal({ ...scene, env_ips: ['e1'], pipelines: [scenePipelines[0]] });
     await flushPromises();
     await submitButton(w).trigger('click');
     await flushPromises();
-    expect(toastSpy).toHaveBeenCalledWith('场景定时任务配置失败: 超时', 'error');
+    expect(toastSpy).toHaveBeenCalledWith('场景定时任务配置失败: 请求超时，请稍后重试', 'error');
+    expect(w.emitted('saved')).toBeTruthy();
+    expect(submitButton(w).attributes('disabled')).toBeUndefined();
+  });
+
+  it('环境输入重复 IP 时去重，仅渲染唯一环境并保存去重后的环境列表', async () => {
+    setCrhCookies('tok', 'auth');
+    const w = mountModal({ ...scene, env_ips: ['e1', 'e1', 'e2'] });
+    await flushPromises();
+    expect(w.find('#scene-tt-env-count').text()).toBe('2');
+    expect(w.findAll('.scene-tt-env-head-row')).toHaveLength(2);
+    await w.find('#scene-tt-env-input').setValue('e1\ne1\ne2');
+    await flushPromises();
+    expect(w.find('#scene-tt-env-count').text()).toBe('2');
+    expect(w.findAll('.scene-tt-env-head-row')).toHaveLength(2);
+    await submitButton(w).trigger('click');
+    await flushPromises();
+    expect(api.updateTestSceneEnvIps).toHaveBeenCalledWith(1, 'e1,e2');
   });
 });

@@ -25,6 +25,7 @@ const apiMocks = vi.hoisted(() => ({
   getPipelineTpPlans: vi.fn(),
   getPipelineEnvStats: vi.fn(),
   getPipelineCasesAggregated: vi.fn(),
+  getPipelineLatestBuild: vi.fn(),
   syncPipelineBuildsById: vi.fn(),
   createFailureRecord: vi.fn(),
   getGitlabConfig: vi.fn(),
@@ -190,10 +191,20 @@ vi.mock('../../api/pipeline', () => ({
   getPipelineTpPlans: apiMocks.getPipelineTpPlans,
   getPipelineEnvStats: apiMocks.getPipelineEnvStats,
   getPipelineCasesAggregated: apiMocks.getPipelineCasesAggregated,
+  getPipelineLatestBuild: apiMocks.getPipelineLatestBuild,
   syncPipelineBuildsById: apiMocks.syncPipelineBuildsById,
   createFailureRecord: apiMocks.createFailureRecord,
   getGitlabConfig: apiMocks.getGitlabConfig,
   getPipelineFailureIssueTemplate: apiMocks.getPipelineFailureIssueTemplate,
+  legacyErrorText: (body: unknown) => {
+    if (!body || typeof body !== 'object') return '';
+    const record = body as Record<string, unknown>;
+    for (const key of ['error', 'message', 'msg']) {
+      const value = record[key];
+      if (typeof value === 'string' && value.trim()) return value;
+    }
+    return '';
+  },
 }));
 
 import PipelineDetailPage from './PipelineDetailPage.vue';
@@ -375,6 +386,7 @@ beforeEach(() => {
     data: CASES,
     failure_reason_options: REASON_OPTIONS,
   });
+  apiMocks.getPipelineLatestBuild.mockResolvedValue({ code: 0, data: { has_build: false } });
   apiMocks.syncPipelineBuildsById.mockResolvedValue({
     success: true,
     builds: 2,
@@ -573,13 +585,56 @@ describe('PipelineDetailPage · 测试套详情', () => {
     w.unmount();
   });
 
-  it('加载流水线信息失败时提示错误并仍加载关联测试任务', async () => {
+  it('加载流水线信息失败时提示错误且不请求关联测试任务', async () => {
     apiMocks.getPipelineById.mockRejectedValue(new Error('info boom'));
     const w = await mountActivated();
 
     expect(toastCalls).toEqual([['加载流水线信息失败: info boom', 'error']]);
-    expect(apiMocks.getPipelineTpPlans).toHaveBeenCalledWith('900');
+    expect(apiMocks.getPipelineTpPlans).not.toHaveBeenCalled();
     expect(w.find('h1#pipeline-detail-title').text()).toBe('测试套详情');
+    w.unmount();
+  });
+
+  it('流水线信息响应带 error 且无 id 时提示后端错误并结束加载态', async () => {
+    apiMocks.getPipelineById.mockResolvedValue({ error: '测试套不存在' });
+    const w = await mountActivated();
+
+    expect(toastCalls).toEqual([['加载流水线信息失败: 测试套不存在', 'error']]);
+    expect(apiMocks.getPipelineTpPlans).not.toHaveBeenCalled();
+    expect(w.find('#pipeline-detail-info-name').text()).toBe('-');
+    expect(w.find('h1#pipeline-detail-title').text()).toBe('测试套详情');
+    w.unmount();
+  });
+
+  it('使用数字主键查询关联测试任务，路由传递 CRH 十六进制 ID', async () => {
+    setPageParams({ pipeline_id: '68d4a513f1a2b3c4d5e6f7a8' });
+    const w = await mountActivated();
+
+    expect(apiMocks.getPipelineById).toHaveBeenCalledWith('68d4a513f1a2b3c4d5e6f7a8');
+    expect(apiMocks.getPipelineTpPlans).toHaveBeenCalledWith('900');
+    expect(apiMocks.getPipelineCasesAggregated).toHaveBeenCalledWith(
+      '68d4a513f1a2b3c4d5e6f7a8',
+      undefined,
+    );
+    expect(w.findAll('.pd-tp-chip')).toHaveLength(2);
+    w.unmount();
+  });
+
+  it('用例聚合响应带 error 时显示加载失败而非空态', async () => {
+    apiMocks.getPipelineCasesAggregated.mockResolvedValue({ error: '服务异常' });
+    const w = await mountActivated();
+
+    expect(w.find('#pipeline-detail-case-list').text()).toContain('加载失败');
+    expect(w.find('#pipeline-detail-stat-total').text()).toBe('0');
+    w.unmount();
+  });
+
+  it('最新一次执行响应带 error 时显示加载失败而非空态', async () => {
+    apiMocks.getPipelineLatestBuild.mockResolvedValue({ error: '构建服务异常' });
+    const w = await mountActivated();
+
+    expect(w.find('#pipeline-detail-latest-build').text()).toContain('加载最近一次构建失败');
+    expect(w.find('#pipeline-detail-latest-build').text()).not.toContain('暂无执行记录');
     w.unmount();
   });
 

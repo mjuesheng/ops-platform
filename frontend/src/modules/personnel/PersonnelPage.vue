@@ -114,6 +114,7 @@ async function load() {
     ]);
     if (pipelinesResult.status === 'rejected') throw pipelinesResult.reason;
     const suitesRes = pipelinesResult.value;
+    if (suitesRes == null) throw new Error('测试套列表加载失败');
     const overviewRes = overviewResult.status === 'fulfilled' ? overviewResult.value : null;
     const list = ((suitesRes as { data?: Suite[] } | null)?.data) || [];
     suites.value = list;

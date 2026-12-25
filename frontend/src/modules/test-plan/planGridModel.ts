@@ -327,7 +327,9 @@ export function deleteRow(doc: GridDoc, at: number): GridDoc {
     const newR2 = merge.r2 - 1;
     if (newR2 < merge.r1) continue;
     if (at === merge.r1 && anchorText) cells[cellKey(merge.r1, merge.c1)] = anchorText;
-    if (newR2 > merge.r1) {
+    const keptRowSpan = newR2 - merge.r1 + 1;
+    const keptColSpan = merge.c2 - merge.c1 + 1;
+    if (keptRowSpan * keptColSpan > 1) {
       merges.push({ r1: merge.r1, c1: merge.c1, r2: newR2, c2: merge.c2 });
     }
   }
@@ -360,7 +362,9 @@ export function deleteColumn(doc: GridDoc, at: number): GridDoc {
     const newC2 = merge.c2 - 1;
     if (newC2 < merge.c1) continue;
     if (at === merge.c1 && anchorText) cells[cellKey(merge.r1, merge.c1)] = anchorText;
-    if (newC2 > merge.c1) {
+    const keptColSpan = newC2 - merge.c1 + 1;
+    const keptRowSpan = merge.r2 - merge.r1 + 1;
+    if (keptRowSpan * keptColSpan > 1) {
       merges.push({ r1: merge.r1, c1: merge.c1, r2: merge.r2, c2: newC2 });
     }
   }

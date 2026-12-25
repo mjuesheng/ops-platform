@@ -73,7 +73,10 @@ function optionsReady(): boolean {
 /** 容器 id：优先用 options 指定的（页面 CSS 与既有查询可能依赖它） */
 function resolveContainerId(): string {
   const given = getHostOptions().containerId;
-  return typeof given === 'string' && given ? given : hostId;
+  if (typeof given === 'string' && given) return given;
+  // 兜底 id 必须落到真实 DOM 上，否则 legacy render() 找不到容器
+  if (!props.host.id) props.host.id = hostId;
+  return props.host.id;
 }
 
 function clearWait() {
@@ -116,19 +119,23 @@ function rebuild() {
   try {
     error.value = '';
     const instance = new Ctor({ ...getHostOptions(), containerId });
-    table.value = instance;
-    // 页面通过 el.table 访问真实实例（含 columnFilters / _serverTotal 等字段）
-    (props.host as unknown as { table?: LegacyTableInstance }).table = instance;
     // 构造函数不渲染，必须显式调一次
     instance.render();
 
     // 找不到容器时原 class 会静默 return，这里补一道校验，
     // 避免"页面以为表格正常、其实是空的"。用同一个 containerId，别重新算。
     if (!document.getElementById(containerId)) {
-      error.value = `表格容器 #${containerId} 不存在，无法渲染`;
+      throw new Error(`表格容器 #${containerId} 不存在，无法渲染`);
     }
+
+    // 渲染成功后再暴露实例，失败时 host.table 保持 null
+    table.value = instance;
+    // 页面通过 el.table 访问真实实例（含 columnFilters / _serverTotal 等字段）
+    (props.host as unknown as { table?: LegacyTableInstance }).table = instance;
   } catch (e) {
     // render 抛错不能逃出 onMounted（会留下一个已炸掉但看起来正常的实例）
+    table.value = null;
+    (props.host as unknown as { table?: LegacyTableInstance | null }).table = null;
     error.value = `表格渲染失败：${(e as Error).message}`;
     console.error('[SmartTable] rebuild failed:', e);
   }

@@ -33,6 +33,18 @@ export interface SyncRuleRow {
   pathsText: string;
 }
 
+export function normalizeIntervalValue(unit: string, value: unknown): number {
+  const raw = parseInt(String(value), 10);
+  const parsed = Number.isFinite(raw) ? raw : 6;
+  return unit === 'minutes' ? Math.min(59, Math.max(2, parsed)) : Math.min(23, Math.max(1, parsed));
+}
+
+export function normalizeLeakDays(value: unknown): number {
+  const raw = parseInt(String(value), 10);
+  const parsed = Number.isFinite(raw) ? raw : 7;
+  return Math.min(90, Math.max(1, parsed));
+}
+
 let nextRuleKey = 1;
 
 function ruleRowOf(rule: SyncRule, readonly: boolean): SyncRuleRow {
@@ -63,12 +75,18 @@ export function useScheduleSettings() {
     return forms.value.find((item) => item.name === name);
   }
 
+  function normalizedIntervalForm(form: ScheduleTaskForm): ScheduleTaskForm {
+    if (form.type !== 'interval') return form;
+    const intervalValue = normalizeIntervalValue(form.intervalUnit, form.intervalValue);
+    return intervalValue === form.intervalValue ? form : { ...form, intervalValue };
+  }
+
   function cronOf(form: ScheduleTaskForm): string {
-    return buildScheduleCron(form);
+    return buildScheduleCron(normalizedIntervalForm(form));
   }
 
   function descOf(form: ScheduleTaskForm): string {
-    return buildScheduleDesc(form);
+    return buildScheduleDesc(normalizedIntervalForm(form));
   }
 
   function setWeekDay(form: ScheduleTaskForm, day: number, checked: boolean): void {
@@ -82,10 +100,13 @@ export function useScheduleSettings() {
     form.type = type;
   }
 
-  function collectRules(): SyncRule[] {
+  function collectRules(): SyncRule[] | null {
     const result: SyncRule[] = [];
     for (const row of rules.value) {
-      if (!row.version) continue;
+      if (!row.version) {
+        fb.notify('请为新增的同步规则选择版本，或删除该行', 'warning');
+        return null;
+      }
       const paths = row.pathsText
         ? row.pathsText.split(/[,，]/).map((item) => item.trim()).filter(Boolean)
         : [];
@@ -95,9 +116,15 @@ export function useScheduleSettings() {
   }
 
   function applyConfig(config: ScheduleConfig): void {
-    forms.value = createScheduleForms(config);
+    forms.value = createScheduleForms(config).map((form) => {
+      if (form.type === 'interval') {
+        form.intervalValue = normalizeIntervalValue(form.intervalUnit, form.intervalValue);
+      }
+      if (form.name === 'resource_leak') form.days = normalizeLeakDays(form.days);
+      return form;
+    });
     const stored = config.pipeline_sync?.sync_rules;
-    rules.value = stored && stored.length ? stored.map((rule) => ruleRowOf(rule, true)) : defaultRuleRows();
+    rules.value = Array.isArray(stored) ? stored.map((rule) => ruleRowOf(rule, true)) : defaultRuleRows();
   }
 
   async function load(): Promise<void> {
@@ -126,8 +153,12 @@ export function useScheduleSettings() {
         cron: cronOf(form),
         description: descOf(form),
       };
-      if (name === 'resource_leak') entry.days = Number(form.days) || 7;
-      if (name === 'pipeline_sync') entry.sync_rules = collectRules();
+      if (name === 'resource_leak') entry.days = normalizeLeakDays(form.days);
+      if (name === 'pipeline_sync') {
+        const collected = collectRules();
+        if (!collected) return;
+        entry.sync_rules = collected;
+      }
       config[name] = entry;
     }
     saving.value = true;

@@ -164,6 +164,20 @@ describe('SmartTable 适配层 · 真异常要报出来', () => {
     errSpy.mockRestore();
   });
 
+  it('容器不存在时 host.table 保持 null，不暴露半成品实例', async () => {
+    const { host } = await mountWith({ containerId: 'missing-xyz', columns: COLUMNS });
+    expect((host as unknown as { table?: unknown }).table).toBeNull();
+  });
+
+  it('render() 抛错时 host.table 保持 null', async () => {
+    installFakeSmartTable({ renderThrows: true });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    makeContainer('c6b');
+    const { host } = await mountWith({ containerId: 'c6b', columns: COLUMNS });
+    expect((host as unknown as { table?: unknown }).table).toBeNull();
+    errSpy.mockRestore();
+  });
+
   it('window.SmartTable 不存在时给出可见提示', async () => {
     delete (window as unknown as { SmartTable?: unknown }).SmartTable;
     const { w } = await mountWith({ containerId: 'c7', columns: COLUMNS });
@@ -214,15 +228,28 @@ describe('SmartTable 适配层 · 配置翻译', () => {
     expect(captured.options.onPageChange).toBe(onPageChange);
   });
 
-  it('没指定 containerId 时生成唯一 id，多个实例互不相同', async () => {
+  it('没指定 containerId 时生成唯一 id，多个实例互不相同，并落到宿主元素 id 上', async () => {
     const a = await mountWith({ columns: COLUMNS, data: [] });
     const idA = captured.options.containerId;
     const b = await mountWith({ columns: COLUMNS, data: [] });
     const idB = captured.options.containerId;
     expect(String(idA)).toMatch(/^dfx-smart-table-/);
     expect(idA).not.toBe(idB);
+    expect(a.host.id).toBe(idA);
+    expect(b.host.id).toBe(idB);
     a.w.unmount();
     b.w.unmount();
+  });
+
+  it('宿主已有 id 时保留并作为兜底 containerId', async () => {
+    const host = makeHost({ columns: COLUMNS, data: [] });
+    host.id = 'existing-host-id';
+    document.body.appendChild(host);
+    const w = mount(SmartTable, { props: { host }, attachTo: document.body });
+    await flushPromises();
+    expect(captured.options.containerId).toBe('existing-host-id');
+    expect(host.id).toBe('existing-host-id');
+    w.unmount();
   });
 });
 

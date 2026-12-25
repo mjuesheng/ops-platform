@@ -119,14 +119,32 @@ describe('LeakExcludeModal · 打开与列表', () => {
     w3.unmount();
   });
 
-  it('进程建议接口失败时下拉保持为空且不报错', async () => {
-    mockGetProcesses.mockRejectedValue(new Error('网络错误'));
+  it('进程清单加载失败时提示错误且不缓存空结果，后续输入自动重试成功', async () => {
+    mockGetProcesses.mockRejectedValueOnce(new Error('网络错误'));
     const w = await openModal();
-    await w.find('#leak-exclude-pattern').setValue('G2');
-    await flushPromises();
+    expect(messageMock.error).toHaveBeenCalledWith('进程清单加载失败: 网络错误');
     expect(w.findAll('.leak-suggest-item')).toHaveLength(0);
     expect(suggestDisplay(w)).toBe('none');
     expect(w.find('#leak-exclude-list').text()).toContain('暂无排除进程');
+
+    await w.find('#leak-exclude-pattern').setValue('G2');
+    await flushPromises();
+    expect(mockGetProcesses).toHaveBeenCalledTimes(2);
+    expect(w.findAll('.leak-suggest-item').map((item) => item.text())).toEqual(['G2H']);
+    expect(suggestDisplay(w)).not.toBe('none');
+    w.unmount();
+  });
+
+  it('进程清单接口返回失败码时提示错误且不缓存空结果', async () => {
+    mockGetProcesses.mockResolvedValueOnce({ code: -1, msg: '采集器不可用' });
+    const w = await openModal();
+    expect(messageMock.error).toHaveBeenCalledWith('进程清单加载失败: 采集器不可用');
+
+    await w.find('#leak-exclude-pattern').setValue('node');
+    await flushPromises();
+    expect(mockGetProcesses).toHaveBeenCalledTimes(2);
+    expect(w.findAll('.leak-suggest-item').map((item) => item.text())).toEqual(['node_exporter']);
+    w.unmount();
   });
 });
 

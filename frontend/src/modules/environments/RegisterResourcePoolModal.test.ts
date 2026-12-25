@@ -396,6 +396,83 @@ describe('RegisterResourcePoolModal', () => {
     wrapper.unmount();
   });
 
+  it('提交注册途中关闭并重开，旧成功响应只收尾任务、不再 emit registered/close', async () => {
+    let resolveRegister: (value: string) => void = () => {};
+    const pending = new Promise<string>((resolve) => {
+      resolveRegister = resolve;
+    });
+    collectMock.mockResolvedValue(HCI_COLLECT);
+    registerMock.mockImplementation(() => pending);
+    const wrapper = mountModal({ ip: '10.0.0.1', product: 'HCI' });
+    await flushPromises();
+
+    await inputByPlaceholder(wrapper, 'HCI 集群登录密码').setValue('hci-pass');
+    await buttonByText(wrapper, '收集并预览')!.trigger('click');
+    await flushPromises();
+    await buttonByText(wrapper, '确认注册')!.trigger('click');
+    await flushPromises();
+    expect(registerMock).toHaveBeenCalledTimes(1);
+
+    await wrapper.setProps({ open: false });
+    await flushPromises();
+    await wrapper.setProps({ open: true, ip: '10.0.0.2' });
+    await flushPromises();
+
+    resolveRegister('CLUSTER 注册完成');
+    await flushPromises();
+
+    const stored = storedTasks();
+    expect(stored).toHaveLength(1);
+    expect(stored[0].target).toBe('10.0.0.1');
+    expect(stored[0].status).toBe('success');
+    expect(stored[0].message).toBe('CLUSTER 注册完成');
+    expect(wrapper.emitted('registered')).toBeUndefined();
+    expect(wrapper.emitted('close')).toBeUndefined();
+    expect(wrapper.find('.rp-note-ok').exists()).toBe(false);
+    expect(buttonByText(wrapper, '收集并预览')).toBeTruthy();
+    expect(buttonByText(wrapper, '确认注册')).toBeUndefined();
+
+    wrapper.unmount();
+  });
+
+  it('提交注册途中关闭并重开，旧失败响应不再向新会话 toast', async () => {
+    let rejectRegister: (reason?: unknown) => void = () => {};
+    const pending = new Promise<string>((_, reject) => {
+      rejectRegister = reject;
+    });
+    collectMock.mockResolvedValue(HCI_COLLECT);
+    registerMock.mockImplementation(() => pending);
+    const wrapper = mountModal({ ip: '10.0.0.1', product: 'HCI' });
+    await flushPromises();
+
+    await inputByPlaceholder(wrapper, 'HCI 集群登录密码').setValue('hci-pass');
+    await buttonByText(wrapper, '收集并预览')!.trigger('click');
+    await flushPromises();
+    await buttonByText(wrapper, '确认注册')!.trigger('click');
+    await flushPromises();
+
+    await wrapper.setProps({ open: false });
+    await flushPromises();
+    await wrapper.setProps({ open: true, ip: '10.0.0.2' });
+    await flushPromises();
+
+    rejectRegister(new Error('注册超时'));
+    await flushPromises();
+
+    const stored = storedTasks();
+    expect(stored).toHaveLength(1);
+    expect(stored[0].target).toBe('10.0.0.1');
+    expect(stored[0].status).toBe('failed');
+    expect(stored[0].message).toBe('注册超时');
+    expect(showToast).not.toHaveBeenCalledWith('注册失败: 注册超时', 'error');
+    expect(wrapper.emitted('registered')).toBeUndefined();
+    expect(wrapper.emitted('close')).toBeUndefined();
+    expect(wrapper.find('.rp-note-ok').exists()).toBe(false);
+    expect(buttonByText(wrapper, '收集并预览')).toBeTruthy();
+
+    wrapper.unmount();
+  });
+
   it('关闭后再次打开回到第一步并清空已填内容', async () => {
     collectMock.mockResolvedValue(HCI_COLLECT);
     const wrapper = mountModal();

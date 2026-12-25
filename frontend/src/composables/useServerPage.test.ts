@@ -116,6 +116,48 @@ describe('useServerPage', () => {
     expect(page.loading.value).toBe(false);
   });
 
+  it('响应后页码越界（总条数变少）时自动归位并重新请求第 1 页', async () => {
+    const state = makeState({ currentPage: 5, pageSize: 20 });
+    const calls: ServerPageParams[] = [];
+    const loader: ServerPageLoader<RowData> = vi.fn((params) => {
+      calls.push(params);
+      if (params.page === 5) return Promise.resolve({ data: [], total: 30 });
+      return Promise.resolve({ data: [{ id: 'SC-1' }], total: 30 });
+    });
+    const page = useServerPage(state, loader);
+    await page.load();
+    expect(calls.map((c) => c.page)).toEqual([5, 1]);
+    expect(state.currentPage).toBe(1);
+    expect(state.data).toEqual([{ id: 'SC-1' }]);
+    expect(state.serverTotal).toBe(30);
+    expect(page.error.value).toBe('');
+    expect(page.loading.value).toBe(false);
+  });
+
+  it('页码未越界时只请求一次，不额外刷新', async () => {
+    const state = makeState({ currentPage: 2, pageSize: 20 });
+    const calls: ServerPageParams[] = [];
+    const loader: ServerPageLoader<RowData> = vi.fn((params) => {
+      calls.push(params);
+      return Promise.resolve({ data: [{ id: 'SC-21' }], total: 46 });
+    });
+    const page = useServerPage(state, loader);
+    await page.load();
+    expect(calls.map((c) => c.page)).toEqual([2]);
+    expect(state.currentPage).toBe(2);
+  });
+
+  it('越界归位时同步落盘 currentPage=1', async () => {
+    const state = makeState({ currentPage: 5, pageSize: 20, storageKey: 'sp-state', persistState: true });
+    const loader: ServerPageLoader<RowData> = vi.fn((params) => {
+      if (params.page === 5) return Promise.resolve({ data: [], total: 30 });
+      return Promise.resolve({ data: [{ id: 'SC-1' }], total: 30 });
+    });
+    const page = useServerPage(state, loader);
+    await page.load();
+    expect(JSON.parse(localStorage.getItem('sp-state_state') as string).currentPage).toBe(1);
+  });
+
   it('cancel 中止在途请求、复位 loading，迟到结果不写回', async () => {
     const state = makeState();
     const pending = deferred<ServerPageRowResult<RowData>>();

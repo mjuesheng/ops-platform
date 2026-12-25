@@ -695,14 +695,16 @@ function mpGetEnabledMetrics(): string[] | null {
 
 // ==================== 保存 ====================
 // 各产品 node_exporter 默认端口（MP_DEFAULT_MONITOR_PORT 与后端 exporter_ports 一致）
-async function mpResolveMonitorPort(): Promise<number> {
+async function mpResolveMonitorPort(seq: number): Promise<number | null> {
   const clusterIp = mpClusterIp.value;
   if (!clusterIp) return MP_DEFAULT_MONITOR_PORT.hci;
   if (!isEnableMode.value) {
     try {
       const statusRes = await getMonitorStatus(clusterIp);
+      if (seq !== requestSeq) return null;
       if (statusRes.code === 0 && statusRes.data?.monitor_port) return statusRes.data.monitor_port;
     } catch {
+      if (seq !== requestSeq) return null;
       /* 查询监控状态失败时回退产品默认端口 */
     }
   }
@@ -719,13 +721,16 @@ async function mpSave(): Promise<void> {
   const clusterIp = mpClusterIp.value;
   if (!clusterIp) return;
   const processes = Array.from(mpSelected.value).join(',');
+  const seq = requestSeq;
   saving.value = true;
   try {
-    const monitorPort = await mpResolveMonitorPort();
+    const monitorPort = await mpResolveMonitorPort(seq);
+    if (seq !== requestSeq || monitorPort === null) return;
     if (isEnableMode.value) {
       // 启用模式：先保存主机监控展示项，再启用监控
       const metrics = mpGetEnabledMetrics();
       await saveMonitorMetrics(clusterIp, metrics);
+      if (seq !== requestSeq) return;
 
       if (mpSelected.value.size === 0) {
         message.warning('请至少选择一个进程');
@@ -745,6 +750,7 @@ async function mpSave(): Promise<void> {
       } else {
         res = await enableMonitor(clusterIp, monitorPort, processes);
       }
+      if (seq !== requestSeq) return;
 
       if (res.code === 0 || res.code === 2) {
         const data = res.data ?? {};
@@ -766,6 +772,7 @@ async function mpSave(): Promise<void> {
     } else {
       // 编辑模式：只更新进程配置
       const res = await saveMonitorProcessesConfig(clusterIp, processes, monitorPort);
+      if (seq !== requestSeq) return;
       if (res.code === 0 || res.code === 2) {
         const data = res.data ?? {};
         const successCount = data.success_count || 0;
@@ -776,9 +783,10 @@ async function mpSave(): Promise<void> {
       }
     }
   } catch (err) {
+    if (seq !== requestSeq) return;
     message.error(`操作异常: ${errorText(err)}`);
   } finally {
-    saving.value = false;
+    if (seq === requestSeq) saving.value = false;
   }
 }
 

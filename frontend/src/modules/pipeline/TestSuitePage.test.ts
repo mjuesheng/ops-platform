@@ -286,6 +286,16 @@ describe('流水线页面根组件', () => {
     details.remove();
   });
 
+  it('测试场景工作区刷新时强制重新加载场景数据', async () => {
+    mountPage({ params: { tab: 'scene' } });
+    await flushPromises();
+    expect(scene.load).toHaveBeenLastCalledWith(false);
+
+    await window.refreshTestSuite?.();
+    await flushPromises();
+    expect(scene.load).toHaveBeenLastCalledWith(true);
+  });
+
   it('全局桥接函数转调子组件与接口，卸载时清理', async () => {
     mountPage();
     await flushPromises();

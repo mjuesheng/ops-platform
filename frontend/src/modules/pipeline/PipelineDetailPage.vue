@@ -19,6 +19,7 @@ import {
   getPipelineFailureIssueTemplate,
   getPipelineLatestBuild,
   getPipelineTpPlans,
+  legacyErrorText,
   syncPipelineBuildsById,
 } from '../../api/pipeline';
 import {
@@ -124,6 +125,8 @@ const EMPTY_INFO: PipelineInfo = {
 const dialog = useDialog();
 
 const pipelineId = ref('');
+/** 流水线信息主键（数值），关联测试任务接口以此为参数。 */
+const numericPipelineInfoId = ref('');
 const missingId = ref(false);
 /**
  * 可选：只查看某一次构建。
@@ -270,6 +273,7 @@ function clearScrollTimer(): void {
 function resetState(): void {
   missingId.value = false;
   titleText.value = '测试套详情';
+  numericPipelineInfoId.value = '';
   info.value = { ...EMPTY_INFO };
   tpLoading.value = true;
   tpError.value = '';
@@ -360,22 +364,24 @@ async function loadInfo(): Promise<void> {
   try {
     const p = await getPipelineById(id);
     if (seq !== infoSeq || !active) return;
-    if (p && p.id) {
-      const crhUrl = buildCrhUrl(p.pipeline_id, p.name, p.feature);
-      const pipelineName = p.name || '';
-      info.value = {
-        name: pipelineName || '-',
-        version: p.version || '-',
-        suiteType: p.suite_type || '-',
-        tester: p.tester || '-',
-        envVersion: p.env_version || '-',
-        crhUrl,
-      };
-      titleText.value = `${pipelineName || '流水线'} - 失败分析`;
-    }
+    if (!p || !p.id) throw new Error(legacyErrorText(p) || '加载流水线信息失败');
+    numericPipelineInfoId.value = String(p.id);
+    const crhUrl = buildCrhUrl(p.pipeline_id, p.name, p.feature);
+    const pipelineName = p.name || '';
+    info.value = {
+      name: pipelineName || '-',
+      version: p.version || '-',
+      suiteType: p.suite_type || '-',
+      tester: p.tester || '-',
+      envVersion: p.env_version || '-',
+      crhUrl,
+    };
+    titleText.value = `${pipelineName || '流水线'} - 失败分析`;
     void loadTpPlans();
   } catch (error) {
     if (seq !== infoSeq || !active) return;
+    numericPipelineInfoId.value = '';
+    info.value = { ...EMPTY_INFO, name: '-' };
     void loadTpPlans();
     showToast(`加载流水线信息失败: ${errorMessage(error)}`, 'error');
   }
@@ -383,9 +389,16 @@ async function loadInfo(): Promise<void> {
 
 async function loadTpPlans(): Promise<void> {
   if (!active || !pipelineId.value) return;
+  const infoId = numericPipelineInfoId.value;
+  if (!infoId) {
+    tpPlans.value = [];
+    tpError.value = '';
+    tpLoading.value = false;
+    return;
+  }
   const seq = ++tpSeq;
   try {
-    const result = await getPipelineTpPlans(pipelineId.value);
+    const result = await getPipelineTpPlans(infoId);
     if (seq !== tpSeq || !active) return;
     if (result.code !== 0) throw new Error(result.msg || '加载关联测试任务失败');
     tpPlans.value = toTpPlans(result.data);
@@ -475,6 +488,8 @@ async function loadLatestBuild(): Promise<void> {
   try {
     const result = await getPipelineLatestBuild(pipelineId.value, buildId.value || undefined);
     if (seq !== latestSeq || !active) return;
+    const resultError = legacyErrorText(result);
+    if (resultError) throw new Error(resultError);
     latestBuild.value = toLatestBuild(result.data);
     latestError.value = false;
     latestLoading.value = false;
@@ -493,6 +508,8 @@ async function loadAllCases(): Promise<void> {
   try {
     const result = await getPipelineCasesAggregated(pipelineId.value, buildId.value || undefined);
     if (seq !== casesSeq || !active) return;
+    const resultError = legacyErrorText(result);
+    if (resultError) throw new Error(resultError);
     allCases.value = Array.isArray(result.data) ? result.data : [];
     applyReasonOptions(result.failure_reason_options);
     casesError.value = false;

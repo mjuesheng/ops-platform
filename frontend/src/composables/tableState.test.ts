@@ -325,6 +325,22 @@ describe('状态层 · 分页', () => {
     expect(rows[0].ip).toBe('10.0.0.50');
   });
 
+  it('本地页码越界时 pageRows 归位到第 1 页并写回状态与存储', () => {
+    const s = createTableState({
+      columns: [{ key: 'ip', label: 'IP' }],
+      pageSize: 50,
+      storageKey: 't-pageRows',
+      persistState: true,
+    });
+    setData(s, many);
+    s.currentPage = 5;
+    const rows = pageRows(s);
+    expect(rows.length).toBe(50);
+    expect(rows[0].ip).toBe('10.0.0.0');
+    expect(s.currentPage).toBe(1);
+    expect(JSON.parse(localStorage.getItem('t-pageRows_state') as string).currentPage).toBe(1);
+  });
+
   it('越界翻页被拒绝', () => {
     const s = createTableState({ columns: [{ key: 'ip', label: 'IP' }], pageSize: 50 });
     setData(s, many);

@@ -139,6 +139,42 @@ describe('ai 模块', () => {
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('config');
     });
+
+    it('优先返回当前用户在 user_config 中保存的默认 Agent', async () => {
+      const USER_COOKIE = "idtrust_user_test_sso=" + encodeURIComponent(encodeURIComponent(
+        JSON.stringify({ username: '59032', userid: '59032', name: '59032', user_name: 'test' })
+      ));
+      const db = {
+        query: jest.fn(async (sql) => {
+          if (/SELECT config_value FROM user_config/.test(String(sql))) {
+            return [[{ config_value: JSON.stringify({ default_agent: 'reliability_helper' }) }]];
+          }
+          return [[]];
+        }),
+      };
+      ai.init(db);
+      const res = await request(app).get('/api/ai/config').set('Cookie', USER_COOKIE);
+      expect(res.status).toBe(200);
+      expect(res.body.config.openclaw.default_agent).toBe('reliability_helper');
+      expect(db.query).toHaveBeenCalledWith(expect.stringContaining('user_config'), ['59032']);
+      ai.init();
+    });
+
+    it('用户未配置或 default_agent 非字符串时回退 openclaw 默认 Agent', async () => {
+      const USER_COOKIE = "idtrust_user_test_sso=" + encodeURIComponent(encodeURIComponent(
+        JSON.stringify({ username: '59032', userid: '59032', name: '59032', user_name: 'test' })
+      ));
+      for (const userConfig of [null, { default_agent: '' }, { default_agent: 123 }]) {
+        const db = {
+          query: jest.fn(async () => (userConfig ? [[{ config_value: JSON.stringify(userConfig) }]] : [[]])),
+        };
+        ai.init(db);
+        const res = await request(app).get('/api/ai/config').set('Cookie', USER_COOKIE);
+        expect(res.status).toBe(200);
+        expect(res.body.config.openclaw.default_agent).toBe('personal');
+      }
+      ai.init();
+    });
   });
 
   describe('POST /api/ai/config', () => {

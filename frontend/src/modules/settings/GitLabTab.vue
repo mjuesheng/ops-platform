@@ -52,8 +52,17 @@ function toggleDialogShow(): void {
   dialog.value.showInput = !dialog.value.showInput;
 }
 
+const TONE_BY_VAR: Record<string, string> = {
+  'var(--g)': 'green',
+  'var(--t2)': 'muted',
+  'var(--y)': 'yellow',
+  'var(--r)': 'red',
+  'var(--c)': 'green',
+};
+
 function toneClass(tone: string): string {
-  return `cred-tone-${tone}`;
+  const name = TONE_BY_VAR[tone] || tone;
+  return `cred-tone-${name}`;
 }
 
 const tableData = computed<TableRow[]>(() =>

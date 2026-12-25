@@ -24,6 +24,7 @@ import {
   groupTimedTasks,
   inferCycleHours,
   isDefaultSchedule,
+  isValidHhmmss,
   normalizeExecEntries,
   normalizeScenes,
   normalizeTimedSummaries,
@@ -82,6 +83,10 @@ describe('sceneWorkspaceModel 基础工具', () => {
     ]);
     expect(parseEnvIpsInput('')).toEqual([]);
     expect(parseEnvIpsInput(undefined)).toEqual([]);
+  });
+
+  it('parseEnvIpsInput 按出现顺序去重，重复 IP 只保留一次', () => {
+    expect(parseEnvIpsInput('10.0.0.1, 10.0.0.1\n10.0.0.2 10.0.0.1')).toEqual(['10.0.0.1', '10.0.0.2']);
   });
 
   it('readCrhTokens 从 Cookie 字符串读取并解码令牌', () => {
@@ -482,6 +487,24 @@ describe('sceneWorkspaceModel 定时任务模型', () => {
       ok: false,
       error: '触发时间 "abc" 格式错误，应为 HH:MM 或 HH:MM:SS',
     });
+    expect(quickGenerateCustomTasks('e1', [], '25:00', [1])).toEqual({
+      ok: false,
+      error: '触发时间 "25:00:00" 格式错误，应为 HH:MM 或 HH:MM:SS',
+    });
+    expect(quickGenerateCustomTasks('e1', [], '09:99', [1])).toEqual({
+      ok: false,
+      error: '触发时间 "09:99:00" 格式错误，应为 HH:MM 或 HH:MM:SS',
+    });
+  });
+
+  it('isValidHhmmss 校验形如 HH:MM:SS 的时/分/秒取值范围', () => {
+    expect(isValidHhmmss('00:00:00')).toBe(true);
+    expect(isValidHhmmss('23:59:59')).toBe(true);
+    expect(isValidHhmmss('24:00:00')).toBe(false);
+    expect(isValidHhmmss('23:60:00')).toBe(false);
+    expect(isValidHhmmss('23:59:60')).toBe(false);
+    expect(isValidHhmmss('9:00:00')).toBe(false);
+    expect(isValidHhmmss('abc')).toBe(false);
   });
 
   it('quickGenerateCustomTasks 生成任务并与现有任务合并/跳过冲突', () => {
@@ -544,6 +567,15 @@ describe('sceneWorkspaceModel 定时任务模型', () => {
     expect(validateCustomScheduleTasks('e1', [{ ...base, trigger_time: '9:00' }])).toBe(
       '环境 e1: #1: 触发时间 "9:00" 格式错误',
     );
+    expect(validateCustomScheduleTasks('e1', [{ ...base, trigger_time: '25:00:00' }])).toBe(
+      '环境 e1: #1: 触发时间 "25:00:00" 格式错误',
+    );
+    expect(validateCustomScheduleTasks('e1', [{ ...base, trigger_time: '23:60:00' }])).toBe(
+      '环境 e1: #1: 触发时间 "23:60:00" 格式错误',
+    );
+    expect(validateCustomScheduleTasks('e1', [{ ...base, trigger_time: '23:59:60' }])).toBe(
+      '环境 e1: #1: 触发时间 "23:59:60" 格式错误',
+    );
     expect(validateCustomScheduleTasks('e1', [{ ...base, trigger_date: [] }])).toBe('环境 e1: #1: 请至少选择一天');
     expect(validateCustomScheduleTasks('e1', [base, { ...base, trigger_time: '10:00:00,11:00:00' }])).toBeNull();
     expect(validateCustomScheduleTasks('e1', [])).toBeNull();
@@ -579,6 +611,15 @@ describe('sceneWorkspaceModel 定时任务模型', () => {
 
     const bad = buildCyclePreview(pipelines, { ...createDefaultSchedule(), startTime: 'abc' }, 'e1');
     expect(bad).toMatchObject({ ok: false, error: '起始时间格式应为 HH:MM 或 HH:MM:SS', totalTasks: 0, dots: [] });
+    const outOfRange = buildCyclePreview(pipelines, { ...createDefaultSchedule(), startTime: '25:99' }, 'e1');
+    expect(outOfRange).toMatchObject({
+      ok: false,
+      error: '起始时间格式应为 HH:MM 或 HH:MM:SS',
+      totalTasks: 0,
+      dots: [],
+    });
+    const badMinute = buildCyclePreview(pipelines, { ...createDefaultSchedule(), startTime: '24:00:00' }, 'e1');
+    expect(badMinute.ok).toBe(false);
   });
 
   it('weekdayChecks 输出周标签与勾选状态', () => {

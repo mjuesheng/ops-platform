@@ -44,6 +44,22 @@ vi.mock('naive-ui', async () => {
 
 import PermissionRecordsModal from './PermissionRecordsModal.vue';
 
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe('权限审批记录弹窗', () => {
   beforeEach(() => {
     api.getSessionPermissions.mockReset();
@@ -100,6 +116,94 @@ describe('权限审批记录弹窗', () => {
     });
     await flushPromises();
     expect(w.text()).toContain('加载失败：无权限');
+    w.unmount();
+  });
+
+  it('竞态：重开弹窗后旧请求晚到不覆盖新会话记录，loading 以最新请求为准', async () => {
+    const first = deferred<{ permissions: Record<string, unknown>[] }>();
+    const second = deferred<{ permissions: Record<string, unknown>[] }>();
+    api.getSessionPermissions
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    const w = mount(PermissionRecordsModal, {
+      props: { show: true, cid: 'cid-1', workspaceAgentId: '6' },
+    });
+    await w.setProps({ show: false });
+    await w.setProps({ show: true, cid: 'cid-2' });
+    second.resolve({
+      permissions: [{ permission_id: 'p2', tool: 'edit', command: 'cat b', decision: 'always', source: 'manual', asked_at: 2 }],
+    });
+    await flushPromises();
+    expect(w.text()).toContain('cat b');
+    first.resolve({
+      permissions: [{ permission_id: 'p1', tool: 'shell', command: 'ls old', decision: 'once', source: 'manual', asked_at: 1 }],
+    });
+    await flushPromises();
+    expect(w.text()).toContain('cat b');
+    expect(w.text()).not.toContain('ls old');
+    expect(w.find('#perm-records-hint').text()).toContain('共 1 条');
+    expect(w.text()).not.toContain('加载中');
+    w.unmount();
+  });
+
+  it('竞态：新请求已返回时旧请求失败不写错误提示', async () => {
+    const first = deferred<{ permissions: Record<string, unknown>[] }>();
+    api.getSessionPermissions
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce({
+        permissions: [{ permission_id: 'p2', tool: 'edit', command: 'cat b', decision: 'once', source: 'manual', asked_at: 2 }],
+      });
+    const w = mount(PermissionRecordsModal, {
+      props: { show: true, cid: 'cid-1', workspaceAgentId: '6' },
+    });
+    await w.setProps({ show: false });
+    await w.setProps({ show: true, cid: 'cid-2' });
+    await flushPromises();
+    first.reject(new Error('旧请求失败'));
+    await flushPromises();
+    expect(w.text()).toContain('cat b');
+    expect(w.text()).not.toContain('加载失败');
+    expect(w.text()).not.toContain('加载中');
+    w.unmount();
+  });
+
+  it('show 为 true 时切换 cid 会重新查询并丢弃旧响应', async () => {
+    const first = deferred<{ permissions: Record<string, unknown>[] }>();
+    api.getSessionPermissions
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce({
+        permissions: [{ permission_id: 'p2', tool: 'edit', command: 'cat new', decision: 'reject', source: 'auto', asked_at: 2 }],
+      });
+    const w = mount(PermissionRecordsModal, {
+      props: { show: true, cid: 'cid-1', workspaceAgentId: '6' },
+    });
+    await w.setProps({ cid: 'cid-2' });
+    expect(api.getSessionPermissions).toHaveBeenLastCalledWith('cid-2', '6');
+    await flushPromises();
+    expect(w.text()).toContain('cat new');
+    first.resolve({
+      permissions: [{ permission_id: 'p1', tool: 'shell', command: 'ls old', decision: 'once', source: 'manual', asked_at: 1 }],
+    });
+    await flushPromises();
+    expect(w.text()).toContain('cat new');
+    expect(w.text()).not.toContain('ls old');
+    expect(w.text()).not.toContain('加载中');
+    w.unmount();
+  });
+
+  it('关闭弹窗使在途请求失效，迟到结果不写入', async () => {
+    const pending = deferred<{ permissions: Record<string, unknown>[] }>();
+    api.getSessionPermissions.mockImplementationOnce(() => pending.promise);
+    const w = mount(PermissionRecordsModal, {
+      props: { show: true, cid: 'cid-1', workspaceAgentId: '6' },
+    });
+    await w.setProps({ show: false });
+    pending.resolve({
+      permissions: [{ permission_id: 'p1', tool: 'shell', command: 'ls late', decision: 'once', source: 'manual', asked_at: 1 }],
+    });
+    await flushPromises();
+    expect(w.text()).not.toContain('ls late');
+    expect(w.find('#perm-records-hint').text()).toBe('');
     w.unmount();
   });
 });

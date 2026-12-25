@@ -330,6 +330,7 @@ async function submit(): Promise<void> {
     notify(SCENE_TIMED_NO_AUTH_TEXT, 'error');
     return;
   }
+  let envSaved = false;
   submitting.value = true;
   try {
     try {
@@ -342,18 +343,21 @@ async function submit(): Promise<void> {
       notify(`环境保存失败: ${errText(e)}`, 'error');
       return;
     }
+    envSaved = true;
 
     let generated;
     try {
       generated = generateSceneTimedTasksPerEnv(pipelines.value, schedules.value);
     } catch (e: unknown) {
       notify(`生成定时任务失败: ${errText(e)}`, 'error');
+      if (envSaved) emit('saved');
       return;
     }
 
     const customError = validateAllCustomSchedules(envsNow, schedules.value);
     if (customError) {
       notify(customError, 'error');
+      if (envSaved) emit('saved');
       return;
     }
 
@@ -381,15 +385,20 @@ async function submit(): Promise<void> {
       '/api/test-scenes/timed-tasks/batch',
       { items, repo_url: url, repo_branch: branch },
       { 'x-crh-token': crhToken, 'x-crh-auth': crhAuth },
+      undefined,
+      120000,
     );
     const outcome = summarizeBatchSubmit(response, startedAt, Date.now(), preFailed);
     notify(outcome.message, outcome.toastType);
     if (outcome.ok) {
       show.value = false;
       emit('saved');
+    } else if (envSaved) {
+      emit('saved');
     }
   } catch (e: unknown) {
     notify(`场景定时任务配置失败: ${errText(e)}`, 'error');
+    if (envSaved) emit('saved');
   } finally {
     submitting.value = false;
   }

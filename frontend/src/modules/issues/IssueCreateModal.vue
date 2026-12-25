@@ -78,6 +78,7 @@ const initialized = ref(false);
 let optionsSeq = 0;
 let logsSeq = 0;
 let renderSeq = 0;
+let sshSeq = 0;
 
 const repoOptions = computed(() => {
   const list: Array<{ label: string; value: string }> = [];
@@ -127,9 +128,16 @@ async function loadOptions() {
 }
 
 watch(show, (open) => {
-  if (!open) return;
+  if (!open) {
+    invalidateRender();
+    return;
+  }
   if (!initialized.value) void loadOptions();
 });
+
+function invalidateRender() {
+  renderSeq += 1;
+}
 
 async function loadLogs() {
   const envIp = selectedEnvIp.value;
@@ -159,6 +167,7 @@ async function loadLogs() {
 }
 
 async function onEnvChange(envIp: string) {
+  const seq = ++sshSeq;
   selectedEnvIp.value = envIp;
   sshInfo.value = null;
   logs.value = [];
@@ -166,12 +175,11 @@ async function onEnvChange(envIp: string) {
   currentPage.value = 1;
   selectedLogId.value = null;
   renderedMarkdown.value = '';
+  invalidateRender();
   if (!envIp) return;
-  try {
-    sshInfo.value = await fetchEnvSshInfo(envIp);
-  } catch {
-    sshInfo.value = null;
-  }
+  const info = await fetchEnvSshInfo(envIp).catch(() => null);
+  if (seq !== sshSeq || selectedEnvIp.value !== envIp) return;
+  sshInfo.value = info;
   if (selectedTemplate.value) void loadLogs();
 }
 
@@ -182,6 +190,7 @@ function onTemplateChange(value: string) {
   currentPage.value = 1;
   selectedLogId.value = null;
   renderedMarkdown.value = '';
+  invalidateRender();
   if (value && selectedEnvIp.value) void loadLogs();
 }
 
@@ -317,6 +326,7 @@ async function submit() {
     message.success(url ? `Issue 创建成功：${url}` : 'Issue 创建成功');
     emit('created', { url, title: issueTitle });
     renderedMarkdown.value = '';
+    invalidateRender();
     selectedLogId.value = null;
     title.value = '';
     show.value = false;

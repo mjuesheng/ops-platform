@@ -501,8 +501,16 @@ async function loadCards() {
     const body = await getProductLibraryCards(qs);
     if (version !== listVersion) return;
     setSyncWarning(body);
+    const nextTotal = Number(body.total) || 0;
+    const maxPage = Math.max(1, Math.ceil(nextTotal / pageSize.value));
+    if (page.value > maxPage) {
+      page.value = maxPage;
+      persistState();
+      void loadCards();
+      return;
+    }
     rows.value = Array.isArray(body.data) ? body.data : [];
-    total.value = Number(body.total) || 0;
+    total.value = nextTotal;
   } catch (e) {
     if (version !== listVersion) return;
     toast('加载产品知识卡失败：' + (e instanceof Error ? e.message : String(e)));
@@ -539,12 +547,15 @@ async function refresh() {
     await loadPage();
     return;
   }
+  const request = ++metaRequest;
   try {
     const body = await getProductLibraryOverview();
+    if (request !== metaRequest) return;
     meta.value = body as ProductLibraryMeta;
     setSyncWarning(body);
     await loadCards();
   } catch (e) {
+    if (request !== metaRequest) return;
     toast('刷新产品知识库失败：' + (e instanceof Error ? e.message : String(e)));
   }
 }

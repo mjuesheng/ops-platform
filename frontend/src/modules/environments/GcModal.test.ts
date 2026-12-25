@@ -387,6 +387,59 @@ describe('GcModal', () => {
     wrapper.unmount();
   });
 
+  it('关闭并切换环境后旧 startGcScan 响应不改写新弹窗，任务仍归属旧环境', async () => {
+    const deferred = <T,>() => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+    const oldScan = deferred<Awaited<ReturnType<typeof startGcScan>>>();
+    const newScan = deferred<Awaited<ReturnType<typeof startGcScan>>>();
+    fetchGcListMock.mockResolvedValue({ code: 0, data: STORAGES });
+    fetchGcStatusMock.mockResolvedValue({ code: 0, data: { done: false, items: [] } });
+    startGcScanMock
+      .mockImplementationOnce(() => oldScan.promise)
+      .mockImplementationOnce(() => newScan.promise);
+
+    const wrapper = mountModal();
+    await flushPromises();
+    await wrapper.find('#gc-start-btn').trigger('click');
+    await flushPromises();
+    expect(startGcScanMock).toHaveBeenCalledWith(CLUSTER_IP, ['s1', 's2']);
+
+    await wrapper.setProps({ open: false });
+    await flushPromises();
+    await wrapper.setProps({ open: true, clusterIp: '10.0.0.2' });
+    await flushPromises();
+    expect(fetchGcListMock).toHaveBeenCalledTimes(2);
+
+    await wrapper.find('#gc-start-btn').trigger('click');
+    await flushPromises();
+    expect(startGcScanMock).toHaveBeenLastCalledWith('10.0.0.2', ['s1', 's2']);
+
+    oldScan.resolve({ code: 0, data: { taskId: 't-old' } });
+    await flushPromises();
+
+    const oldTask = envOpsTasks.value.find((task) => task.taskId === 't-old');
+    expect(oldTask?.target).toBe(CLUSTER_IP);
+    expect(fetchGcStatusMock).toHaveBeenCalledWith('t-old');
+    expect(fetchGcStatusMock).not.toHaveBeenCalledWith('t-new');
+    expect(wrapper.find('#gc-start-btn').exists()).toBe(true);
+    expect(wrapper.find('#gc-start-btn').attributes('disabled')).toBeDefined();
+    expect(wrapper.findAll('.gc-progress-row')).toHaveLength(0);
+    expect(showToast).not.toHaveBeenCalled();
+
+    newScan.resolve({ code: 0, data: { taskId: 't-new' } });
+    await flushPromises();
+    const newTask = envOpsTasks.value.find((task) => task.taskId === 't-new');
+    expect(newTask?.target).toBe('10.0.0.2');
+    expect(wrapper.findAll('.gc-progress-row')).toHaveLength(2);
+
+    wrapper.unmount();
+  });
+
   it('无运行中任务时关闭后再次打开重新加载存储列表', async () => {
     fetchGcListMock.mockResolvedValue({ code: 0, data: STORAGES });
     const wrapper = mountModal();

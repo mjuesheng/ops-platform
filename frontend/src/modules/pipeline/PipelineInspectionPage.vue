@@ -499,8 +499,7 @@ function stopAiPolling(): void {
   }
 }
 
-async function checkAiRunning(): Promise<Record<string, unknown>> {
-  const id = inspectionId.value;
+async function checkAiRunning(id = inspectionId.value): Promise<Record<string, unknown>> {
   if (!id) return { running: false };
   try {
     const status = await getInspectionAnalyzeStatus(id);
@@ -558,28 +557,50 @@ function startAiPolling(): void {
       stopAiPolling();
       return;
     }
-    const status = await checkAiRunning();
-    if (!active || tab.value !== 'ai') return;
+    const pollId = inspectionId.value;
+    const pollSeq = ++aiSeq;
+    const status = await checkAiRunning(pollId);
+    if (
+      !active ||
+      tab.value !== 'ai' ||
+      inspectionId.value !== pollId ||
+      aiSeq !== pollSeq
+    ) {
+      return;
+    }
     if (status.running && status.progress && typeof status.progress === 'object') {
       aiProgress.value = status.progress as Record<string, unknown>;
       return;
     }
     stopAiPolling();
     aiAnalyzing.value = false;
-    const id = inspectionId.value;
-    if (!id) {
+    if (!pollId) {
       aiProgress.value = null;
       return;
     }
     try {
-      const result = await getInspectionAiAnalysis(id);
-      if (!active) return;
+      const result = await getInspectionAiAnalysis(pollId);
+      if (
+        !active ||
+        tab.value !== 'ai' ||
+        inspectionId.value !== pollId ||
+        aiSeq !== pollSeq
+      ) {
+        return;
+      }
       aiRows.value = normalizeAiRows(result.data);
       aiProgress.value = null;
       aiError.value = '';
       showPipelineInspToast('AI 分析完成', 'success');
     } catch {
-      if (!active) return;
+      if (
+        !active ||
+        tab.value !== 'ai' ||
+        inspectionId.value !== pollId ||
+        aiSeq !== pollSeq
+      ) {
+        return;
+      }
       aiProgress.value = null;
       aiError.value = '结果拉取失败';
       showPipelineInspToast('AI 分析已完成，但结果拉取失败，请手动刷新', 'error');
@@ -595,7 +616,7 @@ async function loadAiAnalysis(): Promise<void> {
   stopAiPolling();
   aiLoading.value = true;
   aiError.value = '';
-  const status = await checkAiRunning();
+  const status = await checkAiRunning(id);
   if (seq !== aiSeq || !active) return;
   if (status.running && status.progress && typeof status.progress === 'object') {
     aiAnalyzing.value = true;

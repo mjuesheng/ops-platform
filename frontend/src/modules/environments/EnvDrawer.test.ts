@@ -331,6 +331,48 @@ describe('EnvDrawer 非 ACG 环境', () => {
     wrapper.unmount();
   });
 
+  it('切换环境后旧请求落地不会清掉新请求的超时定时器', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const deferred = <T,>() => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+    const oldDetail = deferred<HardwareEnvDetail>();
+    const oldNodes = deferred<{ nodes?: EnvNodeRecord[] }>();
+    const oldImported = deferred<{ node_ids?: number[] }>();
+    fetchHardwareEnvMock.mockReturnValueOnce(oldDetail.promise);
+    fetchEnvironmentNodesMock.mockReturnValueOnce(oldNodes.promise);
+    fetchImportedNodesMock.mockReturnValueOnce(oldImported.promise);
+    fetchHardwareEnvMock.mockReturnValue(new Promise(() => {}));
+    fetchEnvironmentNodesMock.mockReturnValue(new Promise(() => {}));
+    fetchImportedNodesMock.mockReturnValue(new Promise(() => {}));
+
+    const wrapper = mountDrawer(hciEnv);
+    await nextTick();
+    const envB: EnvRecord = { ...hciEnv, env_key: 'hci-env-2', cluster_ip: '10.0.0.2' };
+    await wrapper.setProps({ env: envB });
+    await nextTick();
+    const newSignal = fetchHardwareEnvMock.mock.calls[1]?.[1];
+    expect(newSignal).toBeInstanceOf(AbortSignal);
+    expect(newSignal?.aborted).toBe(false);
+
+    oldDetail.resolve({});
+    oldNodes.resolve({ nodes: [] });
+    oldImported.resolve({ node_ids: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    await nextTick();
+    expect(newSignal?.aborted).toBe(false);
+
+    vi.advanceTimersByTime(10000);
+    expect(newSignal?.aborted).toBe(true);
+
+    vi.useRealTimers();
+    wrapper.unmount();
+  });
+
   it('关闭时 abort 进行中的请求并关闭 dialog', async () => {
     fetchHardwareEnvMock.mockReturnValue(new Promise(() => {}));
     fetchEnvironmentNodesMock.mockReturnValue(new Promise(() => {}));

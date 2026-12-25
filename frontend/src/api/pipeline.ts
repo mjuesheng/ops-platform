@@ -29,8 +29,9 @@ export function pipelinePost<T = unknown>(
   body: ApiBody = {},
   headers?: Record<string, string>,
   signal?: AbortSignal,
+  timeoutMs?: number,
 ): Promise<T> {
-  return legacyJson<T>(path, { method: 'POST', body, headers, signal });
+  return legacyJson<T>(path, { method: 'POST', body, headers, signal, timeoutMs });
 }
 
 /** 通用旧式 PUT（等价 api.put）。 */
@@ -419,14 +420,17 @@ export function updateLogIssueUrl(recordId: number | string, issueUrl: string): 
 
 // ==================== 凭据解析/保存（GitLab Token） ====================
 
+/**
+ * 凭据地址：保留协议/端口/路径，后端 normHost 会统一归一化；
+ * 纯域名保存时由后端返回 NO_SCHEME 提示，不能在前端截成 hostname。
+ */
+function credentialHost(baseUrl: string): string {
+  return baseUrl.trim();
+}
+
 /** 解析服务端保存的凭据 GET /api/credentials/resolve?host=... */
 export async function resolveCredentialFromServer(baseUrl: string): Promise<string | null> {
-  let host = baseUrl;
-  try {
-    host = new URL(baseUrl).hostname;
-  } catch {
-    // baseUrl 非标准 URL 时保留原字符串
-  }
+  const host = credentialHost(baseUrl);
   try {
     const result = await apiJson<ResolveCredentialResult>(
       '/api/credentials/resolve',
@@ -440,19 +444,16 @@ export async function resolveCredentialFromServer(baseUrl: string): Promise<stri
 
 /** 保存凭据到服务端 POST /api/credentials */
 export async function saveCredentialToServer(baseUrl: string, secret: string): Promise<void> {
-  let host = baseUrl;
-  try {
-    host = new URL(baseUrl).hostname;
-  } catch {
-    // 保留原字符串
-  }
-  const data = await apiJson<LegacyResponse>('/api/credentials', {
+  await apiJson<LegacyResponse>('/api/credentials', {
     method: 'POST',
-    body: { provider: 'gitlab', host, secret, label: 'default', scope: 'read', is_default: true },
+    body: { provider: 'gitlab', host: credentialHost(baseUrl), secret, label: 'default', scope: 'read', is_default: true },
     parse: 'json-safe',
-    validate: () => null,
+    validate: (body, ok, status) => {
+      const data = body as LegacyResponse | null;
+      if (ok && data && data.success === true) return null;
+      return fieldText(body, ['message', 'error', 'msg', 'detail']) || `保存失败（HTTP ${status}）`;
+    },
   });
-  if (data && typeof data === 'object' && data.error) throw new Error(String(data.error));
 }
 
 // ==================== 流水线同步 / CRH ====================

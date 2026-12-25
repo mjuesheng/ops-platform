@@ -261,6 +261,7 @@ async function next() {
 
 async function submit() {
   if (submitting.value) return;
+  const token = generation;
   submitting.value = true;
   const target = isScp.value ? scpPreview.ip.trim() : props.ip;
   const task = envOpsStart('rp_register', target || '-');
@@ -292,14 +293,16 @@ async function submit() {
       });
     }
     envOpsFinish(task.id, 'success', message || '注册成功');
+    if (token !== generation) return;
     emit('registered');
     emit('close');
   } catch (error) {
     const msg = errorText(error);
     envOpsFinish(task.id, 'failed', msg);
+    if (token !== generation) return;
     toast(`注册失败: ${msg}`, 'error');
   } finally {
-    submitting.value = false;
+    if (token === generation) submitting.value = false;
   }
 }
 

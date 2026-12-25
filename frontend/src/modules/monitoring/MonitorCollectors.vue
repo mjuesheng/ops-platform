@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 监控中心 → 接入管理 → 采集器运维内容。
- * 数据来源：GET /api/monitor/list 与 GET /api/monitor/capacity；口径与旧 monitor.js renderMonitorEnvTab 一致。
+ * 数据来源：GET /api/monitor/list、GET /api/monitor/capacity 与 GET /api/monitor/leak-list；口径与旧 monitor.js renderMonitorEnvTab 一致。
  */
 import { computed, h, onMounted, shallowRef, watch } from 'vue';
 import type { DataTableColumns } from 'naive-ui';
@@ -9,6 +9,7 @@ import { NButton, NCheckbox, NDataTable, NEmpty, NPopover, NSpin, useDialog, use
 import { SlidersHorizontal } from 'lucide-vue-next';
 import {
   disableMonitor,
+  getLeakList,
   getMonitorCapacity,
   getMonitorList,
   restartMonitor,
@@ -36,6 +37,7 @@ const loading = shallowRef(false);
 const error = shallowRef('');
 const envs = shallowRef<MonitorEnv[]>([]);
 const capacity = shallowRef<MonitorCapacity | null>(null);
+const leakTotals = shallowRef<Record<string, number>>({});
 const visibleColumns = shallowRef<string[]>(
   readVisibleColumns(
     'monitor_visible_columns',
@@ -72,7 +74,21 @@ const pagination = computed(() => ({
 }));
 
 function leakTotal(row: EnhancedMonitorEnv): number {
-  return window._leakCache?.[row.cluster_ip || '']?.total || 0;
+  return leakTotals.value[row.cluster_ip || ''] || 0;
+}
+
+async function loadLeakTotals(): Promise<void> {
+  try {
+    const res = await getLeakList({ clusterIp: '', type: 'all' });
+    if (disposed || res.code !== 0 || !Array.isArray(res.data)) return;
+    const totals: Record<string, number> = {};
+    for (const item of res.data) {
+      if (item.cluster_ip) totals[item.cluster_ip] = Number(item.leak_count || 0);
+    }
+    leakTotals.value = totals;
+  } catch {
+    /* 泄露统计加载失败不影响采集器列表 */
+  }
 }
 
 function restartFromList(row: EnhancedMonitorEnv): void {
@@ -264,6 +280,7 @@ async function load(): Promise<void> {
     const [list, capRes] = await Promise.all([
       getMonitorList(),
       getMonitorCapacity().catch(() => null),
+      loadLeakTotals(),
     ]);
     if (disposed || request !== requestSeq) return;
     if (list.code !== 0) throw new Error(list.msg || '采集状态加载失败');

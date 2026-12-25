@@ -81,6 +81,7 @@ export function useAssistantChat() {
   const draft = ref('');
   let messagesBox: HTMLElement | null = null;
   let draftBox: HTMLTextAreaElement | null = null;
+  let requestSeq = 0;
 
   const selectedAgent = computed(() => agentId.value || defaultAgent.value || BUILTIN_AGENT);
   const agentOptions = computed(() => [
@@ -161,8 +162,9 @@ export function useAssistantChat() {
     return msg;
   }
 
-  async function streamChatReply(body: Record<string, unknown>): Promise<string> {
+  async function streamChatReply(body: Record<string, unknown>, seq: number = requestSeq): Promise<string> {
     const response = await postAiChatStream(body);
+    if (seq !== requestSeq) return '';
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     loadingBubble.value = false;
     streamingContent.value = '';
@@ -176,9 +178,13 @@ export function useAssistantChat() {
     try {
       for (;;) {
         const { done, value } = await readSseChunk(reader);
-        if (done) break;
+        if (seq !== requestSeq) return '';
+        if (done) {
+          buffer += decoder.decode(); // 冲刷解码器尾部字节
+          break;
+        }
         if (!value) continue;
-        buffer += decoder.decode(value, { stream: false });
+        buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
         for (const line of lines) {
@@ -196,6 +202,20 @@ export function useAssistantChat() {
           }
           if (json.done && json.session_id) cscSessionId.value = json.session_id;
         }
+      }
+      if (buffer.trim()) {
+        const json = parseChatStreamLine(buffer);
+        if (json?.content) {
+          fullContent += json.content;
+          streamingContent.value = fullContent;
+          scrollToBottom();
+        }
+        if (json?.error) {
+          fullContent += `\n\n❌ 错误: ${json.error}`;
+          streamingContent.value = fullContent;
+          scrollToBottom();
+        }
+        if (json?.done && json.session_id) cscSessionId.value = json.session_id;
       }
       return fullContent;
     } finally {
@@ -259,6 +279,7 @@ export function useAssistantChat() {
       requestBody = { message, agent_id: selectedAgent.value, stream: true, base_url: baseUrl, hook_token: hookToken };
     }
 
+    const seq = ++requestSeq;
     pushMessage('user', message);
     saveChatHistory();
     draft.value = '';
@@ -266,15 +287,17 @@ export function useAssistantChat() {
     loadingBubble.value = true;
     isLoading.value = true;
     try {
-      const full = await streamChatReply(requestBody);
+      const full = await streamChatReply(requestBody, seq);
+      if (seq !== requestSeq) return;
       finishReply(full);
     } catch (err) {
+      if (seq !== requestSeq) return;
       loadingBubble.value = false;
       streamingContent.value = null;
       const msg = err instanceof Error ? err.message : String(err);
       pushMessage('assistant', `❌ 发送失败: ${msg}`);
     } finally {
-      isLoading.value = false;
+      if (seq === requestSeq) isLoading.value = false;
     }
   }
 
@@ -286,6 +309,7 @@ export function useAssistantChat() {
       agentId.value = switchToAgent;
     }
     const currentAgent = selectedAgent.value;
+    const runSeq = requestSeq;
 
     clearedNotice.value = false;
     try {
@@ -314,9 +338,16 @@ export function useAssistantChat() {
         || (item.agentId === 'reliability_helper' && currentAgent !== 'personal')
         || (getAgentBackend(item.agentId) === 'csc' && getAgentBackend(currentAgent) === 'csc'));
       if (matchingItems.length === 0) return;
-      localStorage.removeItem(aiProductStorageKey('ops_testclaw_messages'));
+      // 只移除本助手匹配到的队列项，其他助手的待发巡检消息保留
+      const remaining = queue.filter((item) => !matchingItems.includes(item));
+      if (remaining.length) {
+        localStorage.setItem(aiProductStorageKey('ops_testclaw_messages'), JSON.stringify(remaining));
+      } else {
+        localStorage.removeItem(aiProductStorageKey('ops_testclaw_messages'));
+      }
 
       for (const item of matchingItems) {
+        if (currentAgent !== selectedAgent.value || runSeq !== requestSeq) return; // 助手已切换/对话已清除，放弃本轮
         const lastUserMsg = item.messages?.[item.messages.length - 1];
         if (!lastUserMsg || lastUserMsg.role !== 'user') continue;
         const prompt = lastUserMsg.content;
@@ -354,16 +385,18 @@ export function useAssistantChat() {
               hook_token: openclawConfig?.hookToken || '',
             };
         try {
-          const full = await streamChatReply(requestBody);
+          const full = await streamChatReply(requestBody, runSeq);
+          if (currentAgent !== selectedAgent.value || runSeq !== requestSeq) return;
           finishReply(full);
         } catch (err) {
+          if (currentAgent !== selectedAgent.value || runSeq !== requestSeq) return;
           loadingBubble.value = false;
           streamingContent.value = null;
           const msg = err instanceof Error ? err.message : String(err);
           pushMessage('assistant', `发送失败: ${msg}`);
           saveChatHistory();
         } finally {
-          isLoading.value = false;
+          if (currentAgent === selectedAgent.value && runSeq === requestSeq) isLoading.value = false;
         }
       }
     } catch (e) {
@@ -376,6 +409,8 @@ export function useAssistantChat() {
   }
 
   function clearConversation(): void {
+    requestSeq += 1; // 使在途回复失效
+    isLoading.value = false;
     const key = getHistoryKey(agentId.value || defaultAgent.value);
     messages.value = [];
     sessionId.value = null;
@@ -396,6 +431,10 @@ export function useAssistantChat() {
   function applyAgent(value: string): void {
     agentId.value = value || defaultAgent.value || BUILTIN_AGENT;
     // 会话绑定在具体助手上，切助手必须重置
+    requestSeq += 1; // 旧助手的在途回复与队列处理全部失效
+    isLoading.value = false;
+    loadingBubble.value = false;
+    streamingContent.value = null;
     sessionId.value = null;
     cscSessionId.value = null;
     void loadChatHistory();

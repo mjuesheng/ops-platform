@@ -91,6 +91,36 @@ describe('ResourceRelationsModal', () => {
     wrapper.unmount();
   });
 
+  it('非 CLUSTER 资源展示类别说明，不误报资源不存在', async () => {
+    deleteMock.mockResolvedValue({
+      resource: { _id: 'rp-scp-1', category: 'SCP' },
+      nodes: [],
+      storages: [],
+    });
+    const wrapper = mountModal({ resourceId: 'rp-scp-1' });
+    await flushPromises();
+
+    expect(wrapper.find('.rp-rel-state').text()).toBe(
+      '该资源（SCP）暂不支持展示集群/节点/存储关联',
+    );
+    expect(wrapper.text()).not.toContain('资源不存在或已被删除');
+    expect(wrapper.find('.rp-rel-cluster').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it('resource 无 category 时显示未知类别', async () => {
+    deleteMock.mockResolvedValue({ resource: { _id: 'rp-acg-1' }, nodes: [], storages: [] });
+    const wrapper = mountModal({ resourceId: 'rp-acg-1' });
+    await flushPromises();
+
+    expect(wrapper.find('.rp-rel-state').text()).toBe(
+      '该资源（未知类别）暂不支持展示集群/节点/存储关联',
+    );
+
+    wrapper.unmount();
+  });
+
   it('查询失败时展示 加载失败: <原因>', async () => {
     deleteMock.mockRejectedValue(new Error('网络错误'));
     const wrapper = mountModal();

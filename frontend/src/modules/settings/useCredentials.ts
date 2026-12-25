@@ -206,9 +206,12 @@ export function useCredentials() {
     }
   }
 
+  let secretSeq = 0;
+
   async function openDialog(index: number, mode: 'view' | 'replace'): Promise<void> {
     const row = rows.value[index];
     if (!row) return;
+    secretSeq++;
     dialog.value = {
       open: true,
       mode,
@@ -227,13 +230,17 @@ export function useCredentials() {
   }
 
   function closeDialog(): void {
+    secretSeq++;
     dialog.value.open = false;
     dialog.value.secret = '';
+    dialog.value.loading = false;
   }
 
   async function loadSecret(index: number): Promise<void> {
     const row = rows.value[index];
     if (!row) return;
+    const seq = ++secretSeq;
+    const reqIndex = dialog.value.index;
     dialog.value.loading = true;
     dialog.value.error = '';
     try {
@@ -242,12 +249,14 @@ export function useCredentials() {
         host: row.host || '',
         label: row.label || 'default',
       });
+      if (seq !== secretSeq || reqIndex !== dialog.value.index) return;
       if (result.success === false) throw new Error(result.message || result.error || '取不到凭据');
       dialog.value.secret = String(result.secret || '');
     } catch (error) {
+      if (seq !== secretSeq || reqIndex !== dialog.value.index) return;
       dialog.value.error = errorText(error, '取不到凭据');
     } finally {
-      dialog.value.loading = false;
+      if (seq === secretSeq) dialog.value.loading = false;
     }
   }
 

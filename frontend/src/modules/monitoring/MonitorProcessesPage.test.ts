@@ -836,6 +836,69 @@ describe('MonitorProcessesPage · 编辑模式保存', () => {
     expect(messageMocks.error).toHaveBeenCalledWith('保存失败: 写入失败');
     w.unmount();
   });
+
+  it('离开页面后丢弃在途保存响应，不提示也不写入配置', async () => {
+    let resolveStatus: (value: unknown) => void = () => undefined;
+    apiMocks.getMonitorStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve;
+        }),
+    );
+    const w = await activatePage({ clusterIp: CLUSTER_IP });
+    await w.find('.mp-save-btn').trigger('click');
+    window.dispatchEvent(new Event('monitor-processes-deactivate'));
+    await flushPromises();
+    resolveStatus({ code: 0, data: { monitor_port: 9254 } });
+    await flushPromises();
+    expect(apiMocks.saveMonitorProcessesConfig).not.toHaveBeenCalled();
+    expect(messageMocks.success).not.toHaveBeenCalled();
+    expect(messageMocks.error).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it('离开页面后在途保存查询异常不提示操作异常', async () => {
+    let rejectStatus: (reason: Error) => void = () => undefined;
+    apiMocks.getMonitorStatus.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStatus = reject;
+        }),
+    );
+    const w = await activatePage({ clusterIp: CLUSTER_IP });
+    await w.find('.mp-save-btn').trigger('click');
+    window.dispatchEvent(new Event('monitor-processes-deactivate'));
+    await flushPromises();
+    rejectStatus(new Error('timeout'));
+    await flushPromises();
+    expect(apiMocks.saveMonitorProcessesConfig).not.toHaveBeenCalled();
+    expect(messageMocks.error).not.toHaveBeenCalled();
+    w.unmount();
+  });
+});
+
+describe('MonitorProcessesPage · 启用模式离开页面', () => {
+  it('离开页面后丢弃在途启用响应，不提示也不跳转', async () => {
+    let resolveEnable: (value: unknown) => void = () => undefined;
+    apiMocks.enableMonitor.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveEnable = resolve;
+        }),
+    );
+    const w = await activatePage({ clusterIp: CLUSTER_IP, isEnable: 'true' });
+    await w.find('.mp-save-btn').trigger('click');
+    await flushPromises();
+    expect(apiMocks.saveMonitorMetrics).toHaveBeenCalled();
+    expect(apiMocks.enableMonitor).toHaveBeenCalled();
+    window.dispatchEvent(new Event('monitor-processes-deactivate'));
+    await flushPromises();
+    resolveEnable({ code: 0, data: { installed_nodes: 3, total_nodes: 3 } });
+    await flushPromises();
+    expect(messageMocks.success).not.toHaveBeenCalled();
+    expect(consoleGo).not.toHaveBeenCalled();
+    w.unmount();
+  });
 });
 
 describe('MonitorProcessesPage · 自定义环境', () => {

@@ -69,6 +69,8 @@ vi.mock('../modules/ops/OpsTimeRange.vue', async () => {
       setup: (props, { emit }) => () =>
         h('button', {
           class: 'mock-time-range',
+          'data-start': props.start,
+          'data-end': props.end,
           'data-preset': props.preset,
           onClick: () => emit('change', { start: 's', end: 'e', preset: 'p' }),
         }, '时间'),
@@ -220,6 +222,32 @@ describe('LegacyWidgets · 元素分发', () => {
     (timeRange.querySelector('.mock-time-range') as HTMLElement).click();
     expect(spy).toHaveBeenCalledTimes(1);
     expect((spy.mock.calls[0][0] as CustomEvent).detail).toEqual({ start: 's', end: 'e', preset: 'p' });
+    w.unmount();
+  });
+
+  it('宿主 data-start/end/preset 变化后，时间控件 props 同步更新', async () => {
+    const timeRange = makeHost('dfx-ops-time-range', {
+      start: '2026-12-24T00:00', end: '2026-12-25T00:00', preset: 'custom',
+    });
+    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
+    await nextTick();
+    await nextTick();
+
+    const el = timeRange.querySelector('.mock-time-range') as HTMLElement;
+    expect(el.getAttribute('data-start')).toBe('2026-12-24T00:00');
+    expect(el.getAttribute('data-end')).toBe('2026-12-25T00:00');
+    expect(el.getAttribute('data-preset')).toBe('custom');
+
+    timeRange.dataset.start = '2026-12-20T00:00';
+    timeRange.dataset.end = '2026-12-21T00:00';
+    timeRange.dataset.preset = 'last24h';
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+    await nextTick();
+
+    expect(el.getAttribute('data-start')).toBe('2026-12-20T00:00');
+    expect(el.getAttribute('data-end')).toBe('2026-12-21T00:00');
+    expect(el.getAttribute('data-preset')).toBe('last24h');
     w.unmount();
   });
 

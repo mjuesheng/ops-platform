@@ -72,6 +72,47 @@ export function responseErrorText(value: unknown): string {
   return toText(value.error);
 }
 
+const SYNC_RULE_PRODUCTS = ['HCI', 'SCP', 'ACG'];
+const PRODUCT_ALIASES: Record<string, string> = {
+  hci: 'hci',
+  hci_sec: 'hci',
+  scp: 'hci',
+  ske: 'hci',
+  ske_business: 'hci',
+  hosted_cloud: 'hosted_cloud',
+  acg: 'acg',
+};
+
+/** 产品编码归一（与后端 product-codes 别名一致）；未知编码返回空串。 */
+export function canonicalProductCode(product: unknown): string {
+  const code = String(product ?? '').trim().toLowerCase();
+  return PRODUCT_ALIASES[code] || '';
+}
+
+/** 规则产品名归一到后端 SYNC_RULE_PRODUCTS 口径（HCI/SCP/ACG），不受支持返回空串。 */
+export function normalizeSyncProduct(product: unknown): string {
+  const code = canonicalProductCode(product);
+  if (!code) return '';
+  return SYNC_RULE_PRODUCTS.find((name) => name.toLowerCase() === code) || '';
+}
+
+/** 依据后端返回的产品清单解析当前产品 scope；不在清单内视为不支持。 */
+export function resolveSupportedScope(
+  productCode: string,
+  products: unknown,
+): { scope: string; supported: boolean } {
+  const code = String(productCode || '').trim().toLowerCase();
+  if (!code) return { scope: '', supported: false };
+  const list = Array.isArray(products) ? products : [];
+  const hit = list.find(
+    (item): item is Record<string, unknown> =>
+      isRecord(item) && String(item.code || '').trim().toLowerCase() === code,
+  );
+  if (!hit) return { scope: '', supported: false };
+  const name = String(hit.name || hit.code || '').trim().toUpperCase();
+  return name ? { scope: name, supported: true } : { scope: '', supported: false };
+}
+
 /** 当前产品名：优先沿用规则里的写法，其次 CRH 产品目录里的键，最后按产品编码大写兜底。 */
 export function resolvePipelineSyncScope(
   code: string,
@@ -87,7 +128,9 @@ export function resolvePipelineSyncScope(
 }
 
 export function isScopeProduct(product: string, scope: string): boolean {
-  return String(product || '').toUpperCase() === String(scope || '').toUpperCase();
+  const left = normalizeSyncProduct(product);
+  const right = normalizeSyncProduct(scope);
+  return left !== '' && left === right;
 }
 
 export function rulesOf(rules: readonly PipelineSyncRule[], scope: string): PipelineSyncRule[] {
@@ -129,8 +172,10 @@ export function normalizeRules(raw: unknown): PipelineSyncRule[] {
   const rules: PipelineSyncRule[] = [];
   for (const item of raw) {
     if (!isRecord(item)) continue;
+    const rawProduct =
+      typeof item.product === 'string' ? item.product : String(item.product ?? '');
     rules.push({
-      product: typeof item.product === 'string' ? item.product : String(item.product ?? ''),
+      product: normalizeSyncProduct(rawProduct) || rawProduct,
       version: typeof item.version === 'string' ? item.version : String(item.version ?? ''),
       paths: Array.isArray(item.paths) ? item.paths.map((path) => String(path)) : [],
     });
@@ -162,6 +207,17 @@ export function productVersionsFromTree(tree: unknown): {
     return { productVersions, error: '' };
   }
   return { productVersions: {}, error: responseErrorText(tree) || '未知错误' };
+}
+
+/** 配置响应结构校验：结构不符时不允许生成可保存草稿，避免误清空已有规则。 */
+export function isLoadedConfig(value: unknown): value is Record<string, unknown> {
+  return (
+    isRecord(value) &&
+    !Array.isArray(value) &&
+    Array.isArray(value.rules) &&
+    typeof value.cron === 'string' &&
+    Array.isArray(value.products)
+  );
 }
 
 /** 配置响应归一为弹窗草稿；scope 解析结果一并返回。 */
@@ -267,12 +323,24 @@ export function validateSyncDraft(
     return { error: `${empty.version} 至少要选一个路径前缀`, payload: null };
   }
   const others = draft.rules.filter((rule) => !isScopeProduct(rule.product, scope));
+  const merged = [...others, ...mine];
+  const seen = new Set<string>();
+  for (const rule of merged) {
+    const product =
+      normalizeSyncProduct(rule.product) || String(rule.product || '').trim().toUpperCase();
+    const version = String(rule.version || '').trim();
+    const key = `${product} ${version}`;
+    if (seen.has(key)) {
+      return { error: `${key} 重复配置`, payload: null };
+    }
+    seen.add(key);
+  }
   return {
     error: '',
     payload: {
       enabled: draft.enabled,
       cron,
-      rules: [...others, ...mine],
+      rules: merged,
     },
   };
 }

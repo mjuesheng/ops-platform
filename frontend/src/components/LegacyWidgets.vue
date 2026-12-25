@@ -4,14 +4,37 @@ import { shallowReactive } from 'vue';
 // Legacy renderers replace table bodies and move forms between tabs. Register only
 // the explicit widget hosts, preserving native Vue lifecycle during those moves.
 const hosts = shallowReactive(new Map<HTMLElement, number>());
+const hostVersions = shallowReactive(new Map<HTMLElement, number>());
+const attrObservers = new Map<HTMLElement, MutationObserver>();
 let nextKey = 0;
+
+function watchHostAttributes(host: HTMLElement) {
+  if (attrObservers.has(host) || typeof MutationObserver === 'undefined') return;
+  const obs = new MutationObserver(() => {
+    hostVersions.set(host, (hostVersions.get(host) ?? 0) + 1);
+  });
+  obs.observe(host, { attributes: true, attributeFilter: ['data-start', 'data-end', 'data-preset'] });
+  attrObservers.set(host, obs);
+}
+
+function unwatchHostAttributes(host: HTMLElement) {
+  const obs = attrObservers.get(host);
+  if (obs) {
+    obs.disconnect();
+    attrObservers.delete(host);
+  }
+  hostVersions.delete(host);
+}
+
 class WidgetHost extends HTMLElement {
   readonly widgetKey = ++nextKey;
   connectedCallback() {
     hosts.set(this, this.widgetKey);
+    watchHostAttributes(this);
   }
   disconnectedCallback() {
     hosts.delete(this);
+    unwatchHostAttributes(this);
   }
 }
 if (!customElements.get('dfx-button'))
@@ -132,6 +155,11 @@ function typeFor(host: HTMLElement) {
       ? 'error'
       : 'default';
 }
+
+function hostAttr(host: HTMLElement, key: 'start' | 'end' | 'preset'): string {
+  hostVersions.get(host); // 建立响应式依赖：宿主 data-* 变化后重新渲染
+  return host.dataset[key] || '';
+}
 </script>
 <template>
   <Teleport v-for="[host, key] in hosts" :key="key" :to="host">
@@ -179,9 +207,9 @@ function typeFor(host: HTMLElement) {
     />
     <OpsTimeRange
       v-else-if="host.localName === 'dfx-ops-time-range'"
-      :start="host.dataset.start || ''"
-      :end="host.dataset.end || ''"
-      :preset="host.dataset.preset || 'last24h'"
+      :start="hostAttr(host, 'start')"
+      :end="hostAttr(host, 'end')"
+      :preset="hostAttr(host, 'preset') || 'last24h'"
       @change="onOpsTimeRangeChange(host, $event)"
     />
     <NButton

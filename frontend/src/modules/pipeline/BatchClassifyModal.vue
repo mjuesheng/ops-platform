@@ -100,7 +100,14 @@ async function open(): Promise<void> {
 watch(
   () => props.show,
   (show) => {
-    if (show) void open();
+    if (show) {
+      void open();
+    } else {
+      // 关闭弹窗时让在途的选项/提交响应失效
+      optionsRequest += 1;
+      submitRequest += 1;
+      submitting.value = false;
+    }
   },
 );
 
@@ -130,6 +137,7 @@ async function submit(): Promise<void> {
     return;
   }
   const seq = ++submitRequest;
+  const total = props.rows.length;
   submitting.value = true;
   try {
     const result = await batchMarkFailures(buildBatchPayload(form.value, props.rows));
@@ -138,7 +146,7 @@ async function submit(): Promise<void> {
     if (failure) throw new Error(failure);
     const updated = typeof result.updated === 'number' ? result.updated : 0;
     submitting.value = false;
-    notify(batchResultToast(updated, props.rows.length), 'success');
+    notify(batchResultToast(updated, total), 'success');
     emit('submitted', updated);
     window.dispatchEvent(new CustomEvent('pipeline-classify-saved'));
     close();

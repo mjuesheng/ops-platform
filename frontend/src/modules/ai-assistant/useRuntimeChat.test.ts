@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiSessionRecord } from '../../api/aiAssistant';
+import { ApiError } from '../../api/client';
 import {
   EXPERIENCE_SESSION_TITLE,
   RT_SIDEBAR_W_KEY,
@@ -543,5 +544,208 @@ describe('删除会话 · 当前工作区参数透传', () => {
     await r.deleteSession('p2');
     expect(api.deleteAiSession).toHaveBeenCalledWith('p2', '6');
     expect(r.currentCid.value).toBe('p1');
+  });
+});
+
+
+class FakeEventSource {
+  static CLOSED = 2;
+  static instances: FakeEventSource[] = [];
+  readyState = 1;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onmessage: ((ev: MessageEvent<string>) => void) | null = null;
+  closed = false;
+  constructor(public url: string) {
+    FakeEventSource.instances.push(this);
+  }
+  close(): void {
+    this.closed = true;
+    this.readyState = 2;
+  }
+}
+
+describe('切换/删除会话复位生成态', () => {
+  it('切换会话复位 generating 与 thinking', async () => {
+    mockSessionApi([PARENT, LONE]);
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    r.generating.value = true;
+    r.thinking.value = true;
+    await r.selectSession('p1');
+    expect(r.currentCid.value).toBe('p1');
+    expect(r.generating.value).toBe(false);
+    expect(r.thinking.value).toBe(false);
+  });
+
+  it('删除当前会话复位 generating 与 thinking', async () => {
+    mockSessionApi([]);
+    api.deleteAiSession.mockResolvedValue({});
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    r.currentCid.value = 'p1';
+    r.generating.value = true;
+    r.thinking.value = true;
+    await r.deleteSession('p1');
+    expect(r.currentCid.value).toBeNull();
+    expect(r.generating.value).toBe(false);
+    expect(r.thinking.value).toBe(false);
+  });
+});
+
+describe('删除当前会话关闭事件流并丢弃过期事件', () => {
+  it('删除当前会话后关闭 EventSource，残留 SSE 帧不再写入消息/生成态', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    mockSessionApi([PARENT]);
+    api.deleteAiSession.mockResolvedValue({});
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    await r.selectSession('p1');
+    expect(FakeEventSource.instances).toHaveLength(1);
+    const es = FakeEventSource.instances[0];
+    mockSessionApi([]);
+    await r.deleteSession('p1');
+    expect(es.closed).toBe(true);
+    expect(r.currentCid.value).toBeNull();
+    es.onmessage?.({ data: JSON.stringify({
+      type: 'message.updated',
+      properties: { sessionID: 'p1', info: { id: 'm-ghost', role: 'assistant', time: { completed: 1 } } },
+    }) } as MessageEvent<string>);
+    es.onmessage?.({ data: JSON.stringify({
+      type: 'session.status',
+      properties: { sessionID: 'p1', status: { type: 'busy' } },
+    }) } as MessageEvent<string>);
+    expect(r.messages.value).toEqual([]);
+    expect(r.generating.value).toBe(false);
+  });
+
+  it('批量删除包含当前会话时同样关闭事件流并复位生成态', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    mockSessionApi([PARENT]);
+    api.batchDeleteAiSessions.mockResolvedValue({ deleted: ['p1'], failed: [] });
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    await r.selectSession('p1');
+    const es = FakeEventSource.instances[0];
+    r.generating.value = true;
+    r.thinking.value = true;
+    r.toggleBatchMode();
+    r.togglePick('p1', true);
+    mockSessionApi([]);
+    await r.batchDelete();
+    expect(es.closed).toBe(true);
+    expect(r.currentCid.value).toBeNull();
+    expect(r.generating.value).toBe(false);
+    expect(r.thinking.value).toBe(false);
+  });
+});
+
+describe('send · 失败回滚与发送互斥', () => {
+  function existingMessage() {
+    return {
+      key: 99, mid: 'm0', role: 'user' as const, text: '旧消息', shown: '旧消息',
+      md: false, phase: '' as const, pending: false, tools: [], toolsOpen: false,
+    };
+  }
+
+  it('409 THREAD_BUSY：回滚乐观消息并恢复输入，复位生成态', async () => {
+    mockSessionApi([]);
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    r.currentCid.value = 'p1';
+    r.messages.value = [existingMessage()];
+    api.postSessionPrompt.mockRejectedValue(new ApiError('会话正忙', 409, { code: 'THREAD_BUSY' }));
+    r.draft.value = '新消息';
+    await r.send();
+    expect(api.postSessionPrompt).toHaveBeenCalledWith('p1', {
+      workspace_agent_id: 6,
+      parts: [{ type: 'text', text: '新消息' }],
+      agent: 'Default',
+    });
+    expect(r.messages.value.map((m) => m.text)).toEqual(['旧消息']);
+    expect(r.draft.value).toBe('新消息');
+    expect(r.generating.value).toBe(false);
+    expect(r.thinking.value).toBe(false);
+    expect(r.codexBanner.value.visible).toBe(true);
+    expect(r.codexBanner.value.kind).toBe('warn');
+  });
+
+  it('发送异常（非业务错误）同样回滚乐观消息并恢复草稿', async () => {
+    mockSessionApi([]);
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    r.currentCid.value = 'p1';
+    r.messages.value = [];
+    api.postSessionPrompt.mockRejectedValue(new Error('boom'));
+    r.draft.value = '你好';
+    await r.send();
+    expect(r.messages.value).toEqual([]);
+    expect(r.draft.value).toBe('你好');
+    expect(alertMock).toHaveBeenCalledWith('发送异常: boom');
+    expect(r.generating.value).toBe(false);
+  });
+
+  it('生成中再次发送直接忽略，不调用接口也不清空输入', async () => {
+    mockSessionApi([]);
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    r.currentCid.value = 'p1';
+    r.generating.value = true;
+    r.draft.value = '打断消息';
+    await r.send();
+    expect(api.postSessionPrompt).not.toHaveBeenCalled();
+    expect(r.draft.value).toBe('打断消息');
+    expect(r.messages.value).toEqual([]);
+  });
+});
+
+describe('会话列表加载 · 过期响应与工作区校验', () => {
+  it('切换工作区后旧工作区的列表响应被丢弃', async () => {
+    let resolveA: ((value: unknown) => void) | undefined;
+    api.listAiSessions.mockImplementation((ws: string) => {
+      if (ws === 'A') {
+        return new Promise((resolve) => { resolveA = resolve; });
+      }
+      return Promise.resolve({ sessions: [{ id: 'b1', title: 'B 的会话', state: 'stopped' }] });
+    });
+    const r = createRuntime();
+    r.workspaceAgentId.value = 'A';
+    const pendingA = r.loadSessions();
+    await r.switchWorkspace('B');
+    expect(r.sessions.value.map((s) => s.id)).toEqual(['b1']);
+    resolveA?.({ sessions: [{ id: 'a1', title: 'A 的会话', state: 'stopped' }] });
+    await pendingA;
+    expect(r.sessions.value.map((s) => s.id)).toEqual(['b1']);
+    expect(r.currentCid.value).toBe('b1');
+  });
+
+  it('旧的标题刷新响应不覆盖新的会话列表', async () => {
+    let resolveRefresh: ((value: unknown) => void) | undefined;
+    mockSessionApi([{ id: 'p1', title: '新标题', state: 'stopped' }]);
+    api.listAiSessions.mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }));
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    const pendingRefresh = r.refreshSessionTitles();
+    await r.loadSessions();
+    expect(r.sessions.value.map((s) => s.title)).toEqual(['新标题']);
+    resolveRefresh?.({ sessions: [{ id: 'p1', title: '旧标题', state: 'stopped' }] });
+    await pendingRefresh;
+    expect(r.sessions.value.map((s) => s.title)).toEqual(['新标题']);
+  });
+
+  it('刷新失败不影响已有列表；加载失败清空列表', async () => {
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    r.sessions.value = [PARENT];
+    api.listAiSessions.mockRejectedValueOnce(new Error('network'));
+    await r.refreshSessionTitles();
+    expect(r.sessions.value.map((s) => s.id)).toEqual(['p1']);
+    api.listAiSessions.mockRejectedValueOnce(new Error('network'));
+    await r.loadSessions();
+    expect(r.sessions.value).toEqual([]);
+    expect(r.listLoading.value).toBe(false);
+    expect(r.listError.value).toContain('加载失败');
   });
 });

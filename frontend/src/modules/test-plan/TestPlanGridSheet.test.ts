@@ -558,3 +558,22 @@ describe('TestPlanGridSheet · 合并/拆分与行列操作', () => {
     wrapper.unmount();
   });
 });
+
+
+describe('TestPlanGridSheet · 首次加载失败', () => {
+  it('加载失败显示告警与重试提示，不渲染空表格；刷新成功后恢复表格', async () => {
+    failGet = true;
+    const wrapper = await mountSheet();
+    const alert = wrapper.find('.tp-grid-loading[role="alert"]');
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toContain('表格加载失败，请点击右上角「刷新」重试。');
+    expect(cell(wrapper, 0, 0).exists()).toBe(false);
+    failGet = false;
+    await (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh();
+    await flushPromises();
+    await flushPromises();
+    expect(wrapper.find('.tp-grid-loading[role="alert"]').exists()).toBe(false);
+    expect(wrapper.findAll('tbody tr')).toHaveLength(6);
+    wrapper.unmount();
+  });
+});

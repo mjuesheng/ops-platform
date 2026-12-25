@@ -115,7 +115,7 @@ const acgFields = computed<FieldRow[]>(() => {
   const probeStatus = env.probe_status;
   const rows: [string, unknown][] = [
     ['环境地址', env.cluster_ip],
-    ['产品', 'ACG'],
+    ['产品', 'ACG&SKE'],
     ['状态', env.status],
     ['版本', env.version],
     ['架构', env.arch],
@@ -337,9 +337,10 @@ async function load(env: EnvRecord) {
   const ctrl = new AbortController();
   controller = ctrl;
   const signal = ctrl.signal;
-  timeoutTimer = window.setTimeout(() => {
+  const timer = window.setTimeout(() => {
     ctrl.abort();
   }, REQUEST_TIMEOUT_MS);
+  timeoutTimer = timer;
 
   const detailPromise: Promise<HardwareEnvDetail> =
     address && envType !== 'SINGLE'
@@ -358,8 +359,8 @@ async function load(env: EnvRecord) {
     importedPromise,
   ]);
 
-  if (timeoutTimer !== undefined) {
-    window.clearTimeout(timeoutTimer);
+  if (timeoutTimer === timer) {
+    window.clearTimeout(timer);
     timeoutTimer = undefined;
   }
   if (controller === ctrl) controller = null;

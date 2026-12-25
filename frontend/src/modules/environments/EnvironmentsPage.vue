@@ -1616,17 +1616,20 @@ async function reload(): Promise<void> {
       for (const product of ['hci', 'scp']) {
         try {
           const matched = await fetchLocalMatched(product);
+          if (seq !== loadSeq) return; // 已被更新的 reload 取代，丢弃过期响应
           for (const item of matched) {
             if (item.is_registered && item.cluster_ip) ips.add(item.cluster_ip);
           }
         } catch {
-          /* 单个产品的资源池匹配失败不影响环境列表 */
+          if (seq !== loadSeq) return;
         }
       }
+      if (seq !== loadSeq) return;
       registeredIps.value = ips;
     } else {
       registeredIps.value = new Set();
     }
+    if (seq !== loadSeq) return;
     lastUpdate.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
     const linked = pendingEnvIp;
     pendingEnvIp = null;

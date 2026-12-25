@@ -295,6 +295,19 @@ describe('SceneWorkspace 测试场景工作区', () => {
     expect(wrapper!.find('.scene-card').exists()).toBe(false);
   });
 
+  it('场景接口返回业务错误时显示可读错误而非空状态', async () => {
+    api.getTestScenes.mockResolvedValue({ error: '未登录' });
+    mountWorkspace();
+    await (wrapper!.vm as unknown as { load: (force?: boolean) => Promise<void> }).load();
+    await flushPromises();
+    await nextTick();
+    const err = wrapper!.find('[role="alert"]');
+    expect(err.exists()).toBe(true);
+    expect(err.text()).toBe('加载失败: 未登录');
+    expect(wrapper!.find('.scene-empty').text()).not.toContain('暂无测试场景');
+    expect(wrapper!.find('#scene-count').text()).toBe('共 0 个场景');
+  });
+
   it('统计与摘要接口失败不阻断场景列表渲染', async () => {
     api.getSceneExecutionStats.mockRejectedValue(new Error('stats down'));
     api.getSceneTimedTasksSummary.mockRejectedValue(new Error('summary down'));

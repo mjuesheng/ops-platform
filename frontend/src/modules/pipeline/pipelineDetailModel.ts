@@ -250,14 +250,14 @@ export function buildDateRange(dateRangeKey: string): DateRange | null {
   let end: Date | undefined;
   if (key === 'today') {
     start = startOfDay(now);
-    end = new Date(now.getTime() + 24 * 3600 * 1000);
+    end = new Date(start.getTime() + 24 * 3600 * 1000);
   } else if (key === 'yesterday') {
     const yesterday = new Date(now.getTime() - 24 * 3600 * 1000);
     start = startOfDay(yesterday);
     end = startOfDay(now);
   } else if (key === '7d') {
-    start = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
-    end = new Date(now.getTime() + 24 * 3600 * 1000);
+    start = startOfDay(new Date(now.getTime() - 6 * 24 * 3600 * 1000));
+    end = new Date(startOfDay(now).getTime() + 24 * 3600 * 1000);
   }
   return start && end ? { start, end } : null;
 }

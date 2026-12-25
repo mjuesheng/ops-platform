@@ -12,7 +12,12 @@ import {
   type ScheduleMode,
   type ScheduleTaskForm,
 } from './settingsModel';
-import { useScheduleSettings, type SyncRuleRow } from './useScheduleSettings';
+import {
+  normalizeIntervalValue,
+  normalizeLeakDays,
+  useScheduleSettings,
+  type SyncRuleRow,
+} from './useScheduleSettings';
 
 const {
   forms,
@@ -49,6 +54,19 @@ function onPathsInput(row: SyncRuleRow, event: Event): void {
 
 function onTypeChange(form: ScheduleTaskForm, event: Event): void {
   form.type = (event.target as HTMLSelectElement).value as ScheduleMode;
+}
+
+function onIntervalChange(form: ScheduleTaskForm): void {
+  form.intervalValue = normalizeIntervalValue(form.intervalUnit, form.intervalValue);
+}
+
+function onIntervalUnitChange(form: ScheduleTaskForm, event: Event): void {
+  form.intervalUnit = (event.target as HTMLSelectElement).value as ScheduleTaskForm['intervalUnit'];
+  form.intervalValue = normalizeIntervalValue(form.intervalUnit, form.intervalValue);
+}
+
+function onDaysChange(form: ScheduleTaskForm): void {
+  form.days = normalizeLeakDays(form.days);
 }
 
 defineExpose({ reload: load });
@@ -112,9 +130,17 @@ defineExpose({ reload: load });
                 v-model.number="form.intervalValue"
                 type="number"
                 min="1"
+                :max="form.intervalUnit === 'minutes' ? 59 : 23"
                 class="settings-control"
+                @change="onIntervalChange(form)"
               >
-              <select :id="`${form.name}-interval-unit`" v-model="form.intervalUnit" aria-label="周期单位" class="settings-control">
+              <select
+                :id="`${form.name}-interval-unit`"
+                :value="form.intervalUnit"
+                aria-label="周期单位"
+                class="settings-control"
+                @change="onIntervalUnitChange(form, $event)"
+              >
                 <option value="minutes">分钟</option>
                 <option value="hours">小时</option>
               </select>
@@ -130,7 +156,7 @@ defineExpose({ reload: load });
 
         <div v-if="form.name === 'resource_leak'" class="settings-task-days">
           <label for="resource_leak-days">检测天数</label>
-          <input id="resource_leak-days" v-model.number="form.days" type="number" min="1" max="90" class="settings-control">
+          <input id="resource_leak-days" v-model.number="form.days" type="number" min="1" max="90" class="settings-control" @change="onDaysChange(form)">
           <span class="settings-task-days-note">天内的内存数据用于趋势分析</span>
         </div>
 

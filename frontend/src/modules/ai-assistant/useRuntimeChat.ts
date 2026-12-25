@@ -206,6 +206,8 @@ export function useRuntimeChat() {
   let runtimeInitialized = false;
   let stopThemeWatch: (() => void) | null = null;
   let msgSeq = 0;
+  let sessionsSeq = 0;
+  let sessionsLoadSeq = 0;
   let followBottom = true;
   let codexWatchTimer: ReturnType<typeof setTimeout> | null = null;
   let codexWatchCount = 0;
@@ -491,10 +493,14 @@ export function useRuntimeChat() {
   // ===== 会话列表 =====
 
   async function loadSessions(): Promise<void> {
+    const seq = ++sessionsSeq;
+    const loadSeq = ++sessionsLoadSeq;
+    const ws = workspaceAgentId.value;
     listLoading.value = true;
     listError.value = '';
     try {
-      const data = await listAiSessions(workspaceAgentId.value);
+      const data = await listAiSessions(ws);
+      if (seq !== sessionsSeq || ws !== workspaceAgentId.value) return;
       sessions.value = normalizeSessions(data);
       sessionsDirectory.value = typeof data.directory === 'string' ? data.directory : '';
       setRuntimeStatus('ok', '执行机在线');
@@ -505,15 +511,14 @@ export function useRuntimeChat() {
       }
       liveStates.value = nextLive;
       sanitizeBatchSelection();
-      listLoading.value = false;
       if (!currentCid.value && sessions.value.length && !pendingThread) {
         void selectSession(sessionCid(orderSessions(sessions.value, pinnedCid.value)[0]));
       }
       void checkCodexHealth();
     } catch (err) {
+      if (seq !== sessionsSeq || ws !== workspaceAgentId.value) return;
       sessions.value = [];
       sanitizeBatchSelection();
-      listLoading.value = false;
       if (err instanceof ApiError) {
         const payload = errPayload(err);
         if (payload.code === 'DEVICE_OFFLINE') setRuntimeStatus('error', '执行机离线');
@@ -521,12 +526,17 @@ export function useRuntimeChat() {
       } else {
         listError.value = `加载失败：${errText(err)}`;
       }
+    } finally {
+      if (loadSeq === sessionsLoadSeq) listLoading.value = false;
     }
   }
 
   async function refreshSessionTitles(): Promise<void> {
+    const seq = ++sessionsSeq;
+    const ws = workspaceAgentId.value;
     try {
-      const data = await listAiSessions(workspaceAgentId.value);
+      const data = await listAiSessions(ws);
+      if (seq !== sessionsSeq || ws !== workspaceAgentId.value) return;
       sessions.value = normalizeSessions(data);
       sanitizeBatchSelection();
     } catch {
@@ -607,6 +617,9 @@ export function useRuntimeChat() {
         showDeleteFailures(failed);
       }
       if (currentCid.value && deleted.includes(currentCid.value)) {
+        closeEvents();
+        setGenerating(false);
+        thinking.value = false;
         setCurrentCid(null);
         messages.value = [];
         placeholder.value = RUNTIME_ROWS_PLACEHOLDER;
@@ -633,6 +646,9 @@ export function useRuntimeChat() {
     try {
       await deleteAiSession(cid, workspaceAgentId.value);
       if (currentCid.value === cid) {
+        closeEvents();
+        setGenerating(false);
+        thinking.value = false;
         setCurrentCid(null);
         messages.value = [];
         placeholder.value = RUNTIME_ROWS_PLACEHOLDER;
@@ -719,7 +735,8 @@ export function useRuntimeChat() {
     const p = evt?.properties || {};
     const sessionID = typeof p.sessionID === 'string' ? p.sessionID : '';
     // 事件覆盖整个工作空间，只认当前会话
-    if (sessionID && currentCid.value && sessionID !== currentCid.value) return;
+    if (!currentCid.value) return; // 无当前会话时丢弃全部事件
+    if (sessionID && sessionID !== currentCid.value) return;
     switch (evt.type) {
       case 'message.updated': {
         const info = (p.info || {}) as { id?: string; role?: string; time?: { completed?: number } };
@@ -1321,6 +1338,7 @@ export function useRuntimeChat() {
 
   async function selectSession(cid: string): Promise<void> {
     if (window.PlatformProduct?.current()) closeEvents();
+    setGenerating(false); // 切换会话即复位上一会话的生成态
     setCurrentCid(cid);
     messages.value = [];
     boxError.value = null;
@@ -1343,6 +1361,7 @@ export function useRuntimeChat() {
       window.alert('请先选择或新建一个会话');
       return;
     }
+    if (generating.value) return; // 生成中不允许再次发送，避免与在途生成冲突
     draft.value = '';
     resetDraftHeight();
     if (messagesBox) {
@@ -1371,6 +1390,8 @@ export function useRuntimeChat() {
     } catch (err) {
       thinking.value = false;
       setGenerating(false);
+      messages.value = messages.value.filter((m) => m.mid !== local.mid); // 回滚乐观消息（按 mid 比较，messages 元素是响应式代理）
+      if (!draft.value) draft.value = text; // 恢复用户输入
       if (err instanceof ApiError) {
         const payload = errPayload(err);
         if (payload.code === 'THREAD_BUSY') {

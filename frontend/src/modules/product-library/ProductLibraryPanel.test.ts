@@ -331,6 +331,39 @@ describe('ProductLibraryPanel · 分页、排序、筛选、搜索、列设置',
     w.unmount();
   });
 
+  it('当前页超出总页数时回退到最后一页并重新请求', async () => {
+    const w = await mountPanel();
+    await activateProduct(w);
+    const page2 = [...document.querySelectorAll('.n-data-table__pagination .n-pagination-item')]
+      .find((el) => el.textContent?.trim() === '2') as HTMLElement;
+    expect(page2).toBeTruthy();
+    page2.click();
+    await flushPromises();
+    await flushPromises();
+    expect(lastCardsRequest().searchParams.get('page')).toBe('2');
+
+    cardsHandler = (url) => ({
+      success: true,
+      revision: 'r2026',
+      total: 10,
+      page: Number(url.searchParams.get('page') || '1'),
+      limit: Number(url.searchParams.get('limit') || '50'),
+      data: [CARD_1],
+    });
+    const before = cardsRequests.length;
+    (w.vm as unknown as { refresh: () => unknown }).refresh();
+    await flushPromises();
+    await flushPromises();
+    await flushPromises();
+    expect(cardsRequests.length).toBeGreaterThan(before + 1);
+    expect(lastCardsRequest().searchParams.get('page')).toBe('1');
+    const saved = JSON.parse(localStorage.getItem('product_library_columns_state') || '{}');
+    expect(saved.currentPage).toBe(1);
+    expect(document.querySelector('.n-data-table__pagination')?.textContent || '').toContain('共 10 条');
+    expect(w.findAll('.kb-card-title')).toHaveLength(1);
+    w.unmount();
+  });
+
   it('产品列不提供排序和筛选；模块/种类列不提供排序但保留筛选', async () => {
     const w = await mountPanel();
     await activateProduct(w);
@@ -688,6 +721,56 @@ describe('ProductLibraryPanel · 过期响应与并发', () => {
     expect(w.find('#pl-head').text()).not.toContain('revA');
     expect(w.findAll('.kb-card-title')).toHaveLength(2);
     w.unmount();
+  });
+
+  it('并发 refresh 时旧 overview 响应被丢弃', async () => {
+    const w = await mountPanel();
+    await activateProduct(w);
+    deferMode.overview = true;
+    const vm = w.vm as unknown as { refresh: () => Promise<void> };
+    const p1 = vm.refresh();
+    await flushPromises();
+    const p2 = vm.refresh();
+    await flushPromises();
+    const overviewCalls = pendingDeferred.filter((d) => d.url === '/api/testclaw/product-library/overview');
+    expect(overviewCalls).toHaveLength(2);
+    const cardsBefore = cardsRequests.length;
+
+    overviewCalls[1].resolve({ ...OVERVIEW, revision: 'revB' });
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('#pl-head').text()).toContain('revB');
+    const cardsAfterB = cardsRequests.length;
+    expect(cardsAfterB).toBe(cardsBefore + 1);
+
+    overviewCalls[0].resolve({ ...OVERVIEW, revision: 'revA' });
+    await Promise.all([p1, p2]);
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('#pl-head').text()).toContain('revB');
+    expect(w.find('#pl-head').text()).not.toContain('revA');
+    expect(cardsRequests.length).toBe(cardsAfterB);
+    w.unmount();
+  });
+
+  it('卸载后 refresh 的 overview 响应不写回也不继续请求列表', async () => {
+    const showToast = vi.fn();
+    (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast = showToast;
+    const w = await mountPanel();
+    await activateProduct(w);
+    deferMode.overview = true;
+    const vm = w.vm as unknown as { refresh: () => Promise<void> };
+    void vm.refresh();
+    await flushPromises();
+    const overviewCalls = pendingDeferred.filter((d) => d.url === '/api/testclaw/product-library/overview');
+    expect(overviewCalls).toHaveLength(1);
+    const cardsBefore = cardsRequests.length;
+    w.unmount();
+    overviewCalls[0].resolve({ ...OVERVIEW, revision: 'revAfterUnmount' });
+    await flushPromises();
+    await flushPromises();
+    expect(cardsRequests.length).toBe(cardsBefore);
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('快速切卡：旧详情响应晚到时不覆盖当前卡片', async () => {

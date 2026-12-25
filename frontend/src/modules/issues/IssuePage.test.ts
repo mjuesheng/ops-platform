@@ -102,7 +102,23 @@ vi.mock('./IssueTable.vue', async () => {
   return {
     default: defineComponent({
       props: ['rows', 'loading', 'emptyText', 'showRepo', 'initialState'],
-      setup: (props) => () => h('div', { class: 'mock-table', 'data-rows': props.rows?.length ?? 0 }),
+      emits: ['view', 'sync'],
+      setup: (props, { emit }) => () =>
+        h(
+          'div',
+          { class: 'mock-table', 'data-rows': props.rows?.length ?? 0 },
+          (props.rows || []).map((row: { iid: number }) =>
+            h(
+              'button',
+              {
+                class: 'mock-sync',
+                'data-iid': String(row.iid),
+                onClick: () => emit('sync', row),
+              },
+              `sync-${row.iid}`,
+            ),
+          ),
+        ),
     }),
   };
 });
@@ -163,7 +179,13 @@ vi.mock('./IssueSyncToRepoModal.vue', async () => {
     default: defineComponent({
       props: ['show', 'source'],
       emits: ['update:show', 'synced'],
-      setup: () => () => h('div', { class: 'mock-modal' }),
+      setup: (props) => () =>
+        h('div', {
+          class: 'mock-sync-to-repo',
+          'data-show': String(props.show),
+          'data-description': props.source?.description || '',
+          'data-iid': String(props.source?.iid ?? ''),
+        }),
     }),
   };
 });
@@ -282,6 +304,90 @@ describe('IssuePage 产品范围', () => {
 
     expect(mocks.getTeamIssues).toHaveBeenCalledTimes(2);
     expect(wrapper.findAll('.n-alert-stub').some((item) => item.attributes('data-type') === 'error')).toBe(false);
+    wrapper.unmount();
+  });
+});
+
+describe('IssuePage 同步到其它仓库的正文补齐', () => {
+  it('列表行无正文时先拉取详情再打开同步弹窗', async () => {
+    mocks.getTeamIssueDetail.mockResolvedValueOnce({ description: '源 Issue 正文' });
+    const wrapper = mount(IssuePage);
+    await flushPromises();
+
+    await wrapper.find('.mock-sync[data-iid="1"]').trigger('click');
+    await flushPromises();
+
+    expect(mocks.getTeamIssueDetail).toHaveBeenCalledWith('VT-issue', 1);
+    const modal = wrapper.find('.mock-sync-to-repo');
+    expect(modal.attributes('data-show')).toBe('true');
+    expect(modal.attributes('data-description')).toBe('源 Issue 正文');
+    expect(modal.attributes('data-iid')).toBe('1');
+    wrapper.unmount();
+  });
+
+  it('列表行已有正文时直接打开弹窗，不重复拉取详情', async () => {
+    mocks.getTeamIssues.mockResolvedValue({
+      ...ISSUES,
+      data: [{ ...ISSUES.data[0], description: '已有正文' }],
+    });
+    const wrapper = mount(IssuePage);
+    await flushPromises();
+
+    await wrapper.find('.mock-sync[data-iid="1"]').trigger('click');
+    await flushPromises();
+
+    expect(mocks.getTeamIssueDetail).not.toHaveBeenCalled();
+    const modal = wrapper.find('.mock-sync-to-repo');
+    expect(modal.attributes('data-show')).toBe('true');
+    expect(modal.attributes('data-description')).toBe('已有正文');
+    wrapper.unmount();
+  });
+
+  it('连续点击不同行时只保留最后一次同步的详情', async () => {
+    let resolveFirst: (value: unknown) => void = () => undefined;
+    mocks.getTeamIssues.mockResolvedValue({
+      ...ISSUES,
+      data: [
+        { ...ISSUES.data[0], iid: 1, created_at: '2026-12-23T10:00:00' },
+        { ...ISSUES.data[0], iid: 2, created_at: '2026-12-24T10:00:00' },
+      ],
+      count: 2,
+    });
+    mocks.getTeamIssueDetail
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ description: '第二条正文' });
+    const wrapper = mount(IssuePage);
+    await flushPromises();
+
+    await wrapper.find('.mock-sync[data-iid="1"]').trigger('click');
+    await wrapper.find('.mock-sync[data-iid="2"]').trigger('click');
+    await flushPromises();
+    resolveFirst({ description: '第一条正文' });
+    await flushPromises();
+
+    const modal = wrapper.find('.mock-sync-to-repo');
+    expect(modal.attributes('data-description')).toBe('第二条正文');
+    expect(modal.attributes('data-iid')).toBe('2');
+    wrapper.unmount();
+  });
+
+  it('拉取详情失败时仍打开弹窗且正文为空', async () => {
+    mocks.getTeamIssueDetail.mockRejectedValueOnce(new Error('详情不可用'));
+    const wrapper = mount(IssuePage);
+    await flushPromises();
+
+    await wrapper.find('.mock-sync[data-iid="1"]').trigger('click');
+    await flushPromises();
+
+    const modal = wrapper.find('.mock-sync-to-repo');
+    expect(modal.attributes('data-show')).toBe('true');
+    expect(modal.attributes('data-description')).toBe('');
+    expect(modal.attributes('data-iid')).toBe('1');
     wrapper.unmount();
   });
 });

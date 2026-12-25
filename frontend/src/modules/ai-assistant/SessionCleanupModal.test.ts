@@ -188,4 +188,27 @@ describe('会话清理设置弹窗', () => {
     w.unmount();
     wrapper = null;
   });
+
+  it('批量保存部分失败时把已成功项通过 saved 回传父组件', async () => {
+    const toast = vi.fn();
+    (window as unknown as { showToast?: typeof toast }).showToast = toast;
+    const twoWorkspaces = [
+      { workspace_agent_id: 6, employee_name: '张三', name: 'w1', workspace_path: '/w1', cloud_ip: '10.0.0.1', session_retention_days: 7 },
+      { workspace_agent_id: 7, employee_name: '张三', name: 'w2', workspace_path: '/w2', cloud_ip: '10.0.0.2', session_retention_days: 14 },
+    ] as never;
+    api.saveWorkspaceRetention.mockImplementation((id: string) => (
+      id === '6' ? Promise.resolve({ success: true }) : Promise.reject(new Error('保存失败'))
+    ));
+    const w = mount(SessionCleanupModal, { props: { show: true, workspaces: twoWorkspaces } });
+    await flushPromises();
+    const saveButton = w.findAll('button').find((b) => b.text() === '保存')!;
+    await saveButton.trigger('click');
+    await flushPromises();
+    expect(w.emitted('saved')).toEqual([[{ 6: 7 }]]);
+    expect(w.emitted('update:show')).toBeUndefined();
+    expect(toast).toHaveBeenCalledWith('1 项已保存，1 项保存失败：保存失败', 'error');
+    delete (window as unknown as { showToast?: unknown }).showToast;
+    w.unmount();
+    wrapper = null;
+  });
 });

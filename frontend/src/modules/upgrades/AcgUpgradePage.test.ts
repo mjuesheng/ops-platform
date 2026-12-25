@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
 const api = vi.hoisted(() => ({
@@ -273,5 +273,110 @@ describe('AcgUpgradePage · 请求竞态', () => {
     expect(wrapper.find('.acg-log').text()).toBe('B-log');
     expect(wrapper.find('.acg-log').attributes('data-job-id')).toBe('job-b');
     wrapper.unmount();
+  });
+});
+
+describe('AcgUpgradePage · 轮询保护与列表序号', () => {
+  it('批次列表慢响应不覆盖后发起的刷新结果', async () => {
+    const first = deferred<unknown>();
+    let calls = 0;
+    api.acgUpgradeApi.mockImplementation((_product: string, path: string) => {
+      if (path === '/overview') return Promise.resolve(OVERVIEW);
+      if (path.startsWith('/acg-upgrade/batches?')) {
+        calls += 1;
+        return calls === 1
+          ? first.promise
+          : Promise.resolve({ items: [batch('batch-new', '新批次')], total: 1 });
+      }
+      return Promise.resolve({});
+    });
+    const wrapper = mount(AcgUpgradePage);
+    await flushPromises();
+    await flushPromises();
+    expect(wrapper.text()).toContain('正在加载批次');
+    await (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh();
+    await flushPromises();
+    await flushPromises();
+    expect(wrapper.text()).toContain('新批次');
+    first.resolve({ items: [batch('batch-old', '旧批次')], total: 1 });
+    await flushPromises();
+    expect(wrapper.text()).toContain('新批次');
+    expect(wrapper.text()).not.toContain('旧批次');
+    wrapper.unmount();
+  });
+
+  it('升级记录慢响应不覆盖后发起的刷新结果', async () => {
+    const first = deferred<unknown>();
+    let calls = 0;
+    api.acgUpgradeApi.mockImplementation((_product: string, path: string) => {
+      if (path === '/overview') return Promise.resolve(OVERVIEW);
+      if (path.startsWith('/acg-upgrade/batches?')) return Promise.resolve({ items: [], total: 0 });
+      if (path.startsWith('/acg-upgrade/records?')) {
+        calls += 1;
+        return calls === 1
+          ? first.promise
+          : Promise.resolve({ items: [record('job-new', 'env-new')], total: 1 });
+      }
+      return Promise.resolve({});
+    });
+    const wrapper = mount(AcgUpgradePage);
+    await flushPromises();
+    await flushPromises();
+    await wrapper.findAll('.acg-tabs button')[2].trigger('click');
+    await flushPromises();
+    await (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh();
+    await flushPromises();
+    await flushPromises();
+    expect(wrapper.text()).toContain('env-new');
+    first.resolve({ items: [record('job-old', 'env-old')], total: 1 });
+    await flushPromises();
+    expect(wrapper.text()).toContain('env-new');
+    expect(wrapper.text()).not.toContain('env-old');
+    wrapper.unmount();
+  });
+
+  it('轮询请求在途时不会并发发起下一轮详情刷新', async () => {
+    vi.useFakeTimers();
+    let detailCalls = 0;
+    const pending = deferred<unknown>();
+    api.acgUpgradeApi.mockImplementation((_product: string, path: string) => {
+      if (path === '/overview') return Promise.resolve(OVERVIEW);
+      if (path.startsWith('/acg-upgrade/batches?')) {
+        return Promise.resolve({ items: [batch('batch-a', '批次 A')], total: 1 });
+      }
+      if (path === '/acg-upgrade/batches/batch-a') {
+        detailCalls += 1;
+        if (detailCalls === 1) {
+          return Promise.resolve({ ...batch('batch-a', '批次 A'), status: 'running', targets: [] });
+        }
+        if (detailCalls === 2) return pending.promise;
+        return Promise.resolve({ ...batch('batch-a', '批次 A'), status: 'succeeded', targets: [] });
+      }
+      return Promise.resolve({});
+    });
+    const wrapper = mount(AcgUpgradePage);
+    await flushMicrotasks();
+    await flushMicrotasks();
+    await wrapper.find('button.acg-name').trigger('click');
+    await flushMicrotasks();
+    expect(detailCalls).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushMicrotasks();
+    expect(detailCalls).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(4000);
+    await flushMicrotasks();
+    expect(detailCalls).toBe(2);
+
+    pending.resolve({ ...batch('batch-a', '批次 A'), status: 'running', targets: [] });
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushMicrotasks();
+    expect(detailCalls).toBe(3);
+
+    wrapper.unmount();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(detailCalls).toBe(3);
   });
 });

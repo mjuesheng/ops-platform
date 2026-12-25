@@ -60,21 +60,34 @@ function resetForm() {
   token.value = '';
 }
 
+let configSeq = 0;
+let session = 0;
+
 async function loadConfig() {
+  const seq = ++configSeq;
   loadingConfig.value = true;
   try {
-    config.value = await getIssueGitlabConfig();
+    const cfg = await getIssueGitlabConfig();
+    if (seq !== configSeq) return;
+    config.value = cfg;
   } catch (err) {
+    if (seq !== configSeq) return;
     message.error(err instanceof Error ? err.message : '读取 GitLab 仓库配置失败');
   } finally {
-    loadingConfig.value = false;
+    if (seq === configSeq) loadingConfig.value = false;
   }
 }
 
 watch(
   () => show.value,
   (visible) => {
-    if (!visible) return;
+    session += 1;
+    submitting.value = false;
+    if (!visible) {
+      configSeq += 1;
+      loadingConfig.value = false;
+      return;
+    }
     resetForm();
     void loadConfig();
   },
@@ -82,8 +95,13 @@ watch(
 
 async function submit() {
   if (submitting.value || !props.source) return;
+  const source = props.source;
   const targetProject = project.value.trim();
   const issueTitle = title.value.trim();
+  const descriptionText = description.value;
+  const labels = labelsText.value.trim();
+  const assigneeValue = assignee.value.trim();
+  const tokenValue = token.value.trim();
   if (!targetProject) {
     message.error('请选择目标仓库');
     return;
@@ -104,9 +122,11 @@ async function submit() {
     message.error(`目标仓库 URL 格式错误: ${targetProject}`);
     return;
   }
+  const sessionId = session;
   submitting.value = true;
   try {
-    const resolvedToken = token.value.trim() || (await resolveIssueGitlabToken(baseUrl)) || '';
+    const resolvedToken = tokenValue || (await resolveIssueGitlabToken(baseUrl)) || '';
+    if (sessionId !== session) return;
     if (!resolvedToken) {
       let host = baseUrl;
       try {
@@ -117,28 +137,29 @@ async function submit() {
       message.error(`请先在「设置 → GitLab Token」配置 ${host} 的 Token，或在表单中手动填写`);
       return;
     }
-    const source = props.source;
     const result = await createIssue({
       title: issueTitle,
-      description: description.value,
+      description: descriptionText,
       baseUrl,
       project: targetProject,
       token: resolvedToken,
-      assignee: assignee.value.trim(),
-      labels: labelsText.value.trim(),
+      assignee: assigneeValue,
+      labels,
       sourceIssueUrl: source.webUrl || '',
       sourceIssueIid: source.iid,
       sourceRepoName: source.repoName || source.repoProject || '',
     });
+    if (sessionId !== session) return;
     const url =
       result.url || result.issue_url || result.issue?.web_url || result.data?.web_url || '';
     message.success(url ? `同步成功：${url}` : '同步成功');
     emit('synced', result);
     show.value = false;
   } catch (err) {
+    if (sessionId !== session) return;
     message.error(err instanceof Error ? err.message : '同步 Issue 失败');
   } finally {
-    submitting.value = false;
+    if (sessionId === session) submitting.value = false;
   }
 }
 </script>
@@ -150,6 +171,8 @@ async function submit() {
     title="同步 Issue 到其它仓库"
     style="width: 680px; max-width: calc(100vw - 32px)"
     :mask-closable="!submitting"
+    :closable="!submitting"
+    :close-on-esc="!submitting"
   >
     <div id="issue-sync-to-repo-modal" class="issues-sync-repo-body">
       <div v-if="source" class="issues-sync-source">

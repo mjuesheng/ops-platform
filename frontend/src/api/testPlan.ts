@@ -17,6 +17,7 @@ export interface PlanGridPayload {
   updated_by?: string | null;
   error?: string;
   detail?: string;
+  corrupt?: boolean;
 }
 
 function validate(body: unknown, ok: boolean, status: number): string | null {

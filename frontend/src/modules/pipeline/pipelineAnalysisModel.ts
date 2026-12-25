@@ -239,10 +239,6 @@ export function isAutoFailed(value: unknown): boolean {
   return value === 'auto_failed';
 }
 
-export function isBlock(value: unknown): boolean {
-  return value === 'block';
-}
-
 // ==================== 失败总览 ====================
 
 export interface OverviewTopItem {
@@ -735,15 +731,6 @@ export function parseCrhOptions(raw: unknown): CrhOptions {
     handleResultOptions: parseCrhOptionList(record.handle_result_options),
     failReasonOptions: parseCrhOptionList(record.fail_reason_options),
     blockedReasonOptions: parseCrhOptionList(record.blocked_reason_options),
-  };
-}
-
-export function emptyCrhOptions(): CrhOptions {
-  return {
-    testResultOptions: [],
-    handleResultOptions: [],
-    failReasonOptions: [],
-    blockedReasonOptions: [],
   };
 }
 

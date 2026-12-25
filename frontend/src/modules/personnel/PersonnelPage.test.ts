@@ -111,6 +111,16 @@ describe('人员管理页 · 取数', () => {
     expect(txt.length).toBeGreaterThan(4);
   });
 
+  it('筛选结果为空时汇总卡归零，不回退到全量数据', async () => {
+    const { w } = await mountPage();
+    const options = tableOptionsOf(w)!;
+    (options.onFilterChange as (rows: unknown[]) => void)([]);
+    await flushPromises();
+    const values = w.findAll('.summary-item .value').map((v) => v.text());
+    expect(values.length).toBeGreaterThan(0);
+    expect(values.every((v) => v === '0')).toBe(true);
+  });
+
   it('接口返回 null 时按加载失败处理并显示可见错误', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const w = mount(PersonnelPage, {

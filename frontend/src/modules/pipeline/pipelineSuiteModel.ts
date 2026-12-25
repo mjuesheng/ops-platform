@@ -692,8 +692,20 @@ export function autoResolveTimeConflicts(tasks: CrhBatchTimedTask[]): CrhBatchTi
   for (const group of groups.values()) {
     group.sort((a, b) => a.second - b.second);
     const baseSecond = group[0].second;
+    const used = new Set<number>();
     group.forEach((entry, i) => {
-      const newSecond = Math.min(baseSecond + i, 59);
+      let newSecond = baseSecond + i;
+      if (newSecond > 59 || used.has(newSecond)) {
+        newSecond = -1;
+        for (let candidate = 0; candidate <= 59; candidate += 1) {
+          if (!used.has(candidate)) {
+            newSecond = candidate;
+            break;
+          }
+        }
+        if (newSecond < 0) newSecond = 59;
+      }
+      used.add(newSecond);
       const task = result[entry.index];
       const time = task.trigger_datetime.trigger_time;
       result[entry.index] = {

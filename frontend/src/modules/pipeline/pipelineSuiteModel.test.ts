@@ -462,7 +462,7 @@ describe('pipelineSuiteModel 批量动作与定时任务', () => {
     expect(payloads[1].branch).toBe('master');
   });
 
-  it('单触发时间保留 _crh_id，autoResolveTimeConflicts 秒数封顶到 59', () => {
+  it('单触发时间保留 _crh_id，autoResolveTimeConflicts 秒数溢出回绕到同分钟空闲秒', () => {
     const single = buildBatchTimedTaskPayloads([timedTask({ trigger_time: '10:00:00', _crh_id: 5 })]);
     expect(single[0].id).toBe(5);
     const resolved = autoResolveTimeConflicts([
@@ -489,7 +489,7 @@ describe('pipelineSuiteModel 批量动作与定时任务', () => {
         variables: [],
       })),
     );
-    expect(clamped.map((p) => p.trigger_datetime.trigger_time)).toEqual(['10:00:59', '10:00:59', '10:00:59']);
+    expect(clamped.map((p) => p.trigger_datetime.trigger_time)).toEqual(['10:00:59', '10:00:00', '10:00:01']);
   });
 
   it('parseEditOutcome 解析 error/success/failed', () => {

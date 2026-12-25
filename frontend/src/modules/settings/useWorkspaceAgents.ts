@@ -232,11 +232,20 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
   const skillStatusSeq = new Map<number, number>();
   const debugSeq = new Map<number, number>();
   const knowledgeSeq = new Map<number, number>();
+  const hideSyncTimers = new Map<number, number>();
   let autoDialogReq = 0;
   let disposed = false;
 
+  const currentUser = ref<{ userid?: string; name?: string; username?: string } | null>(
+    window.currentUser || null,
+  );
+  function syncCurrentUser(): void {
+    currentUser.value = window.currentUser || null;
+  }
+  window.addEventListener('dfx-user', syncCurrentUser);
+
   const me = computed<string | null>(() => {
-    const u = window.currentUser;
+    const u = currentUser.value;
     if (!u) return null;
     return String(u.userid || u.name || u.username || '') || null;
   });
@@ -533,18 +542,21 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     const cur = scopeTagsOf(id);
     const next = cur.includes(tag) ? cur.filter((t) => t !== tag) : [...cur, tag];
     scopeCache[id] = next;
-    await refreshSkillStatus(id);
     try {
       await saveScopeTags(id, next);
     } catch (error) {
+      scopeCache[id] = cur;
+      await refreshSkillStatus(id);
       fb.notify(`场景选择未保存：${errorText(error)}`, 'warning');
+      return;
     }
+    await refreshSkillStatus(id);
     const dbg = debugOf(id);
     if (dbg.open && dbg.branch) await checkDebugBranchQuietly(id);
   }
 
   async function knownProductCodes(): Promise<string[]> {
-    if (knownProducts.value) return knownProducts.value;
+    if (knownProducts.value !== null) return knownProducts.value;
     try {
       const catalog = window.PlatformProduct?.catalog;
       if (catalog) {
@@ -556,7 +568,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
         knownProducts.value = (data.items || []).map((x) => String(x.code || '').toLowerCase()).filter(Boolean);
       }
     } catch {
-      knownProducts.value = [];
+      return [];
     }
     return knownProducts.value;
   }
@@ -643,6 +655,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
 
   async function checkDebugBranch(id: number, write = true): Promise<void> {
     const dbg = debugOf(id);
+    if (dbg.busy) return;
     const branch = dbg.branch.trim();
     if (!branch) {
       dbg.listMessage = '先填分支名';
@@ -650,15 +663,20 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       return;
     }
     if (write) writeDebugUi({ branch });
+    dbg.busy = true;
     dbg.listMessage = '检查中…';
     dbg.listTone = 'var(--t3)';
     try {
       const d = await getWorkspaceSkillsDebug(id, { branch, tags: scopeTagsOf(id) });
+      if (disposed) return;
       if (d.success === false) throw new Error(d.message || d.error || '检查失败');
       applyDebugListPayload(id, d);
     } catch (error) {
+      if (disposed) return;
       dbg.listMessage = `检查失败：${errorText(error)}`;
       dbg.listTone = 'var(--r)';
+    } finally {
+      dbg.busy = false;
     }
   }
 
@@ -811,12 +829,13 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       fb.notify('间隔必须是整数小时', 'error');
       return;
     }
+    const enabled = autoDialog.enabled;
     autoDialog.saving = true;
     try {
-      const d = await saveAutoUpdate(autoDialog.agentId, { enabled: autoDialog.enabled, interval_hours: interval });
+      const d = await saveAutoUpdate(autoDialog.agentId, { enabled, interval_hours: interval });
       if (d.success === false) throw new Error(d.message || d.error || '保存失败');
       autoDialog.open = false;
-      fb.notify(autoDialog.enabled ? `已开启自动更新（每 ${interval} 小时）` : '已关闭自动更新', 'success');
+      fb.notify(enabled ? `已开启自动更新（每 ${interval} 小时）` : '已关闭自动更新', 'success');
       if (d.warning) fb.notify(d.warning, 'warning');
       await load();
     } catch (error) {
@@ -1368,10 +1387,15 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
   }
 
   function hideSyncLater(id: number): void {
-    window.setTimeout(() => {
+    const prev = hideSyncTimers.get(id);
+    if (prev !== undefined) window.clearTimeout(prev);
+    const timer = window.setTimeout(() => {
+      hideSyncTimers.delete(id);
+      if (disposed) return;
       const s = sync[id];
       if (s) s.visible = false;
     }, 1200);
+    hideSyncTimers.set(id, timer);
   }
 
   function syncSkills(id: number): void {
@@ -1511,9 +1535,9 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     for (const a of agents.value) {
       scopeCache[a.id] = normalizeScopeTags(a.my_runtime?.scope_tags);
       if (!bindingSel[a.id]) bindingSel[a.id] = {};
-      editRows[a.id] = envRequiredOf(a);
-      skillInput[a.id] = '';
-      skillHint[a.id] = { text: '', tone: 'var(--t3)', itemType: '' };
+      if (!editRows[a.id]) editRows[a.id] = envRequiredOf(a);
+      if (skillInput[a.id] === undefined) skillInput[a.id] = '';
+      if (!skillHint[a.id]) skillHint[a.id] = { text: '', tone: 'var(--t3)', itemType: '' };
       delete baselineOverride[a.id];
     }
     if (disposed) return;
@@ -1530,6 +1554,9 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     disposed = true;
     for (const es of sources.values()) es.close();
     sources.clear();
+    for (const timer of hideSyncTimers.values()) window.clearTimeout(timer);
+    hideSyncTimers.clear();
+    window.removeEventListener('dfx-user', syncCurrentUser);
   }
 
   return {

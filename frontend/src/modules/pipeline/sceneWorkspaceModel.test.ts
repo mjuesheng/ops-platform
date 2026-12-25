@@ -250,7 +250,7 @@ describe('sceneWorkspaceModel 添加流水线树', () => {
     expect(v1.totalCount).toBe(2);
     const stability = v1.types.find((t) => t.type === '稳定性')!;
     expect(stability.items).toEqual([{ pipeline_id: '10', name: '稳定性A', existing: true }]);
-    expect(tree[2].types[0].type).toBe('-');
+    expect(tree[2].types[0].type).toBe('未分类类型');
     expect(tree[2].types[0].items[0]).toEqual({ pipeline_id: '13', name: '未知D', existing: false });
   });
 
@@ -592,6 +592,18 @@ describe('sceneWorkspaceModel 定时任务模型', () => {
     };
     expect(validateAllCustomSchedules(envs, schedules)).toBe('环境 e2: #1: 触发时间 "bad-time" 格式错误');
     expect(validateAllCustomSchedules(['e1'], schedules)).toBeNull();
+    expect(
+      validateAllCustomSchedules(['e1'], { e1: { ...createDefaultSchedule(), startTime: 'abc' } }),
+    ).toBe('环境 e1: 起始时间格式应为 HH:MM 或 HH:MM:SS');
+    expect(
+      validateAllCustomSchedules(['e1'], { e1: { ...createDefaultSchedule(), startTime: '25:00' } }),
+    ).toBe('环境 e1: 起始时间 "25:00" 超出有效范围');
+    expect(
+      validateAllCustomSchedules(['e1'], { e1: { ...createDefaultSchedule(), startTime: '24:00:00' } }),
+    ).toBe('环境 e1: 起始时间 "24:00:00" 超出有效范围');
+    expect(
+      validateAllCustomSchedules(['e1'], { e1: { ...createDefaultSchedule(), startTime: '12:30' } }),
+    ).toBeNull();
   });
 
   it('buildCyclePreview 生成指标、时间轴点与格式错误提示', () => {

@@ -20,6 +20,7 @@ function onToggle(event: Event): void {
 }
 
 function checkBranch(): void {
+  if (dbg.value.busy) return;
   void props.state.debugCheck(props.agentId);
 }
 

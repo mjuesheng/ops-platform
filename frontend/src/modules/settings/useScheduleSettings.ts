@@ -70,6 +70,7 @@ export function useScheduleSettings() {
   const saving = ref(false);
   const addingRule = ref(false);
   const productTree = ref<CrhProduct[] | null>(null);
+  const loadError = ref('');
 
   function findForm(name: string): ScheduleTaskForm | undefined {
     return forms.value.find((item) => item.name === name);
@@ -130,13 +131,15 @@ export function useScheduleSettings() {
   async function load(): Promise<void> {
     if (loading.value) return;
     loading.value = true;
+    loadError.value = '';
     try {
       const result = await getScheduleConfig();
       const data = result.data || {};
       applyConfig(data);
       loaded.value = true;
     } catch (error) {
-      fb.notify(`加载定时配置失败: ${errorText(error)}`, 'error');
+      loadError.value = errorText(error, '加载定时配置失败');
+      fb.notify(`加载定时配置失败: ${loadError.value}`, 'error');
     } finally {
       loading.value = false;
     }
@@ -223,6 +226,7 @@ export function useScheduleSettings() {
     rules,
     loaded,
     loading,
+    loadError,
     saving,
     addingRule,
     productTree,

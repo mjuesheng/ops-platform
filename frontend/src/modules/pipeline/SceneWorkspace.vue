@@ -55,10 +55,11 @@ const manageVisible = ref(false);
 const manageScene = ref<SceneRow | null>(null);
 const timedVisible = ref(false);
 const timedScene = ref<SceneRow | null>(null);
-const togglingSceneId = ref<number | string | null>(null);
+const togglingSceneIds = ref<Set<number | string>>(new Set());
 const toggleResultVisible = ref(false);
 const toggleResultTitle = ref('');
 const toggleResultLines = ref<ToggleResultLine[]>([]);
+let toggleResultActionLabel = '';
 
 const cards = computed<SceneCardModel[]>(() =>
   scenes.value.map((scene) => buildSceneCard(scene, execEntries.value, summaryEntries.value)),
@@ -100,6 +101,7 @@ async function load(force = false): Promise<void> {
       if (disposed || seq !== requestSeq) return;
       error.value = `加载失败: ${errText(e)}`;
       scenes.value = [];
+      loaded.value = false; // 允许切回标签页时重新加载
     } finally {
       if (!disposed && seq === requestSeq) loading.value = false;
       if (seq === requestSeq) inFlight = null;
@@ -220,7 +222,7 @@ async function performToggle(card: SceneCardModel): Promise<void> {
     notify('场景下流水线缺少 pipeline_info_id，无法操作', 'error');
     return;
   }
-  togglingSceneId.value = card.id;
+  togglingSceneIds.value = new Set(togglingSceneIds.value).add(card.id);
   try {
     notify(`正在${actionLabel} ${pipelineIds.length} 条流水线...`, 'info');
     const result = await batchEditPipelines({
@@ -237,8 +239,7 @@ async function performToggle(card: SceneCardModel): Promise<void> {
     const succ = succList.length;
     const fail = failList.length;
     if (fail > 0) {
-      toggleResultTitle.value = `${actionLabel}结果：成功 ${succ} / 失败 ${fail}`;
-      toggleResultLines.value = [
+      const nextLines: ToggleResultLine[] = [
         ...succList.map((item) => ({ ok: true, text: `✓ ${addIssueResult(item)}` })),
         ...failList.map((item) => ({
           ok: false,
@@ -248,6 +249,16 @@ async function performToggle(card: SceneCardModel): Promise<void> {
               : `✗ ${addIssueError(item)}`,
         })),
       ];
+      if (!toggleResultVisible.value) {
+        toggleResultLines.value = [];
+        toggleResultActionLabel = actionLabel;
+      } else if (toggleResultActionLabel !== actionLabel) {
+        toggleResultActionLabel = '操作';
+      }
+      toggleResultLines.value = [...toggleResultLines.value, ...nextLines];
+      const totalSucc = toggleResultLines.value.filter((line) => line.ok).length;
+      const totalFail = toggleResultLines.value.length - totalSucc;
+      toggleResultTitle.value = `${toggleResultActionLabel}结果：成功 ${totalSucc} / 失败 ${totalFail}`;
       toggleResultVisible.value = true;
     } else {
       notify(`${actionLabel}完成: 成功 ${succ} 条流水线已${actionLabel}`, 'success');
@@ -256,7 +267,9 @@ async function performToggle(card: SceneCardModel): Promise<void> {
   } catch (e: unknown) {
     notify(`${actionLabel}失败: ${errText(e)}`, 'error');
   } finally {
-    togglingSceneId.value = null;
+    const next = new Set(togglingSceneIds.value);
+    next.delete(card.id);
+    togglingSceneIds.value = next;
   }
 }
 
@@ -441,7 +454,7 @@ defineExpose({ load, refresh, openCreateSceneModal });
               size="small"
               :type="card.status === 'enabled' ? 'default' : 'primary'"
               :title="card.toggleTitle"
-              :loading="togglingSceneId === card.id"
+              :loading="togglingSceneIds.has(card.id)"
               @click="requestToggle(card)"
             >
               {{ card.nextActionIcon }} {{ card.nextActionLabel }}

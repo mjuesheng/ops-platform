@@ -75,15 +75,22 @@ describe('mountSmartTable', () => {
       .rejects.toThrow(/no-such-id/);
   });
 
-  it('把容器替换成自定义元素，并保留原 id', async () => {
+  it('把容器替换成自定义元素，宿主内保留带原 id 的 legacy 子容器', async () => {
     registerFakeElement();
     const opts = { containerId: 'pl-table', columns: [{ key: 'a', label: 'A' }] };
     await mountSmartTable('pl-table', opts);
     const el = document.querySelector('dfx-smart-table');
     expect(el).toBeTruthy();
-    expect(el!.id).toBe('pl-table');
-    // 原来的 div 应该被替换掉了
-    expect(document.querySelector('div#pl-table')).toBeNull();
+    // 宿主不能持有原 id：legacy render 会对 options.containerId 写 innerHTML，
+    // 若宿主就是这个元素，会把 Vue 渲染的报错节点一起清掉。
+    expect(el!.id).toBe('');
+    // 原 id 落到宿主内的独立子容器上，页面 CSS / getElementById 仍能找到
+    const container = el!.querySelector('div#pl-table');
+    expect(container).toBeTruthy();
+    expect(el!.querySelectorAll('div#pl-table').length).toBe(1);
+    // 原来的顶层 div 应该被替换掉了（只存在于宿主内部）
+    expect(document.querySelector('body > div#pl-table')).toBeNull();
+    expect(opts.containerId).toBe('pl-table');
   });
 
   it('配置原样挂到元素的 options 上（函数型配置不能丢）', async () => {

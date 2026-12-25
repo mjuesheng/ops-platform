@@ -463,4 +463,49 @@ describe('ModelLibraryPage · 交互与生命周期', () => {
     expect(w.find('#ml-spec-view').text()).not.toContain('DiskFull');
     w.unmount();
   });
+
+  it('刷新失败时复位 spec 状态：被中止的请求不再让右侧停在加载态', async () => {
+    const w = await mountPage();
+    let releaseDisk: () => void = () => {};
+    specDelays['fault/DiskFull'] = () => new Promise<void>((resolve) => { releaseDisk = resolve; });
+
+    await w.find('.ml-spec-item[data-ml-key="fault/DiskFull"]').trigger('click');
+    await flushPromises();
+    expect(w.find('#ml-spec-title').text()).toBe('DiskFull');
+    expect(w.find('#ml-spec-view .loading')).toBeTruthy();
+
+    fetchMock.mockImplementationOnce(() => jsonResponse({ success: false, message: 'refresh boom' }, false, 500));
+    await buttonByText(w, '刷新').trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('#ml-index .ml-error').text()).toBe('模型库加载失败：refresh boom');
+    expect(w.find('#ml-spec-title').text()).toBe('未选择类型');
+    expect(w.find('#ml-spec-view .loading').exists()).toBe(false);
+
+    releaseDisk();
+    await flushPromises();
+    expect(w.find('#ml-spec-title').text()).toBe('未选择类型');
+    expect(w.find('#ml-spec-view .loading').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('刷新后目录没有类型时清掉旧 spec，不残留上一次详情', async () => {
+    const w = await mountPage();
+    await w.find('.ml-spec-item[data-ml-key="fault/DiskFull"]').trigger('click');
+    await flushPromises();
+    expect(w.find('#ml-spec-title').text()).toBe('DiskFull');
+
+    catalogResponse = {
+      summary: { models: 1, specs: 0, interfaces: 0 },
+      models: [{ key: 'empty', title: '空模型', name: 'empty', spec_count: 0, specs: [] }],
+    };
+    await buttonByText(w, '刷新').trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('#ml-spec-title').text()).toBe('未选择类型');
+    expect(w.find('#ml-spec-view .loading').exists()).toBe(false);
+    expect(w.find('#ml-spec-view').text()).not.toContain('DiskFull');
+    expect(w.find('#ml-spec-view').text()).toContain('从类型目录选择一个类型。');
+    w.unmount();
+  });
 });

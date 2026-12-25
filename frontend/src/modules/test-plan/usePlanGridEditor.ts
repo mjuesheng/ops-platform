@@ -143,6 +143,9 @@ export function usePlanGridEditor(initialYear = new Date().getFullYear()) {
       const next = data.grid != null ? normalizeGridDoc(data.grid) : createDefaultGridDoc();
       doc.value = next;
       savedSnapshot.value = JSON.stringify(next);
+      if (data.corrupt) {
+        error.value = '服务端已保存的表格内容损坏，当前显示为空表；保存将覆盖原内容，请谨慎操作';
+      }
       historyPast.value = [];
       historyFuture.value = [];
       editing.value = null;

@@ -121,6 +121,8 @@ const moveSelected = ref<{ id: string; path: string } | null>(null);
 let timedTasksSeq = 0;
 let moveTreeSeq = 0;
 let moveTreeController: AbortController | null = null;
+let submitSeq = 0;
+let executorSeq = 0;
 
 const selectedCount = computed(() => props.selectedIds.length);
 const title = computed(() => (currentAction.value ? ACTION_TITLES[currentAction.value] : '批量编辑'));
@@ -187,11 +189,15 @@ watch(show, (visible) => {
     currentAction.value = '';
     resetForms();
     submitting.value = false;
+  } else {
+    submitSeq += 1;
+    submitting.value = false;
   }
 });
 
 async function submitEdit(options: SubmitEditOptions): Promise<void> {
   if (submitting.value) return;
+  const seq = ++submitSeq;
   submitting.value = true;
   try {
     const payload: {
@@ -203,15 +209,17 @@ async function submitEdit(options: SubmitEditOptions): Promise<void> {
     if (options.values !== undefined) payload.values = options.values;
     if (options.timedTasks !== undefined) payload.timed_tasks = options.timedTasks;
     const result = await batchEditPipelines(payload, options.headers);
+    if (seq !== submitSeq) return;
     if (typeof result.error === 'string' && result.error) {
       notify(options.errorText(result.error), 'error');
       return;
     }
     options.onSuccess(parseEditOutcome(result));
   } catch (error) {
+    if (seq !== submitSeq) return;
     notify(options.catchText(errorMessage(error)), 'error');
   } finally {
-    submitting.value = false;
+    if (seq === submitSeq) submitting.value = false;
   }
 }
 
@@ -346,6 +354,7 @@ async function submitOvertime(): Promise<void> {
 }
 
 async function loadExecutors(): Promise<void> {
+  const seq = ++executorSeq;
   const label = executorFilter.value.trim();
   executorOptions.value = [];
   executorValue.value = '';
@@ -361,6 +370,7 @@ async function loadExecutors(): Promise<void> {
       'x-crh-token': crhToken,
       'x-crh-auth': crhAuth,
     });
+    if (seq !== executorSeq) return;
     if (!result.success) {
       executorDetail.value = result.error || '查询失败';
       return;
@@ -383,6 +393,7 @@ async function loadExecutors(): Promise<void> {
     }
     executorDetail.value = `共 ${groups.length} 个执行机标签`;
   } catch (error) {
+    if (seq !== executorSeq) return;
     executorDetail.value = errorMessage(error);
   }
 }

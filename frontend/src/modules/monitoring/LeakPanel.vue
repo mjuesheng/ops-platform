@@ -76,6 +76,8 @@ let listRequest = 0;
 const instanceCache = new Map<string, LeakProcess[]>();
 const nodeProcessCount = reactive(new Map<string, number>());
 const countRequested = new Set<string>();
+let countRequestSeq = 0;
+let countNodeKey = '';
 
 const checkCluster = ref('');
 const checkClusterOptions = shallowRef<ClusterOption[]>([{ label: '加载中...', value: '', disabled: true }]);
@@ -231,6 +233,12 @@ watch(filteredClusters, (filtered) => {
 watch(
   detailNodes,
   (nodes) => {
+    const nodeKey = nodes.map((n) => n.ip).join(',');
+    if (nodeKey !== countNodeKey) {
+      countNodeKey = nodeKey;
+      countRequestSeq += 1;
+    }
+    const seq = countRequestSeq;
     for (const node of nodes) {
       instanceCache.set(node.key, node.leakProcs);
     }
@@ -239,9 +247,15 @@ watch(
     for (const ip of missing) countRequested.add(ip);
     void Promise.allSettled(
       missing.map((ip) =>
-        getNodeProcessCount(ip).then((r) => {
-          nodeProcessCount.set(ip, r.data?.process_count ?? 0);
-        }),
+        getNodeProcessCount(ip)
+          .then((r) => {
+            if (disposed || seq !== countRequestSeq) return;
+            nodeProcessCount.set(ip, r.data?.process_count ?? 0);
+          })
+          .catch(() => {
+            if (disposed || seq !== countRequestSeq) return;
+            countRequested.delete(ip);
+          }),
       ),
     );
   },
@@ -296,6 +310,7 @@ function selectLeakCluster(ip: string): void {
 
 function applyFilterAndReload(): void {
   filter.threshold = parseClamp(thresholdRaw.value, 0.9, 0, 1);
+  countRequestSeq += 1;
   nodeProcessCount.clear();
   countRequested.clear();
   void loadLeakList();
@@ -310,14 +325,16 @@ function showAllLeakClusters(): void {
   filter.threshold = parseClamp(thresholdRaw.value, 0.9, 0, 1);
   filter.onlyLeak = true;
   filter.type = 'all';
+  countRequestSeq += 1;
   nodeProcessCount.clear();
   countRequested.clear();
   void loadLeakList();
 }
 
-async function fillLeakSelectFromMonitorList(): Promise<void> {
+async function fillLeakSelectFromMonitorList(request?: number): Promise<void> {
   try {
     const res = await getMonitorList();
+    if (disposed || (request !== undefined && request !== listRequest)) return;
     const list = res.code === 0 ? res.data || [] : [];
     const ips: string[] = [];
     for (const env of list) {
@@ -346,13 +363,14 @@ async function fillLeakSelectFromMonitorList(): Promise<void> {
       checkCluster.value = '';
     }
   } catch (err) {
+    if (disposed || (request !== undefined && request !== listRequest)) return;
     checkClusterOptions.value = [{ label: '暂无可检测环境', value: '', disabled: true }];
     checkCluster.value = '';
     message.warning(`获取可检测集群失败: ${errorMessage(err)}`);
   }
 }
 
-async function updateClusterSelect(data: LeakCluster[]): Promise<void> {
+async function updateClusterSelect(data: LeakCluster[], request?: number): Promise<void> {
   if (data.length > 0) {
     const ips = data.map((c) => c.cluster_ip).filter(Boolean);
     const current = checkCluster.value;
@@ -366,7 +384,7 @@ async function updateClusterSelect(data: LeakCluster[]): Promise<void> {
     }
     return;
   }
-  await fillLeakSelectFromMonitorList();
+  await fillLeakSelectFromMonitorList(request);
 }
 
 async function loadLeakList(): Promise<void> {
@@ -391,7 +409,8 @@ async function loadLeakList(): Promise<void> {
     }
     const data: LeakCluster[] = Array.isArray(res.data) ? res.data : [];
     listData.value = data;
-    await updateClusterSelect(data);
+    await updateClusterSelect(data, request);
+    if (disposed || request !== listRequest) return;
   } catch (err) {
     if (disposed || request !== listRequest) return;
     listError.value = `加载失败: ${errorMessage(err)}`;

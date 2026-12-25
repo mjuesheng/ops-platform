@@ -528,11 +528,6 @@ export interface LeakIssuePayload {
   [key: string]: unknown;
 }
 
-/** 提交泄露 Issue：POST /api/monitor/leak-issue */
-export function submitLeakIssue(data: LeakIssuePayload): Promise<CodeResult<Record<string, unknown>>> {
-  return legacyJson('/api/monitor/leak-issue', { method: 'POST', body: data });
-}
-
 // ===== MySQL 进程监控 =====
 
 const mysqlValidate = (body: unknown, ok: boolean, status: number): string | null => {

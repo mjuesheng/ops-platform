@@ -77,6 +77,23 @@ describe('LegacyPage · 旧页面挂载/卸载桥', () => {
     expect(legacy.leave).toHaveBeenCalledWith('dashboard');
   });
 
+  it('query 多值参数取第一个非空值，不拼接成逗号串', () => {
+    setRoute({
+      name: 'dashboard',
+      fullPath: '/dashboard?env=10.0.0.1&env=10.0.0.2&tab&tab=suite&empty',
+      query: { env: ['10.0.0.1', '10.0.0.2'], tab: [null, 'suite'], empty: [] },
+      meta: { title: '运维看板' },
+    });
+    const w = mount(LegacyPage);
+    const legacy = (window as unknown as { legacyConsole: { mount: ReturnType<typeof vi.fn> } }).legacyConsole;
+    expect(legacy.mount).toHaveBeenCalledWith(
+      'dashboard',
+      { env: '10.0.0.1', tab: 'suite' },
+      w.find('section').element,
+    );
+    w.unmount();
+  });
+
   it('本地 tab 命中时跳过 mount/leave', async () => {
     localTab = true;
     setRoute({ name: 'dashboard', fullPath: '/dashboard', query: {}, meta: { title: '运维看板' } });

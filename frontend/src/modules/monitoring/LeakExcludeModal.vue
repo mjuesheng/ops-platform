@@ -84,9 +84,12 @@ async function onPatternInput(event: Event): Promise<void> {
   pattern.value = el.value;
   selectedFromList.value = false;
   hideSuggest();
-  const val = el.value.trim();
-  if (!val) return;
   const seq = ++inputSeq;
+  const val = el.value.trim();
+  if (!val) {
+    matches.value = [];
+    return;
+  }
   await ensureProcesses();
   if (seq !== inputSeq) return;
   const lower = val.toLowerCase();
@@ -101,7 +104,7 @@ async function onPatternInput(event: Event): Promise<void> {
 }
 
 function onPatternKeydown(event: KeyboardEvent): void {
-  const count = matches.value.length;
+  const count = shownMatches.value.length;
   if (event.key === 'ArrowDown') {
     event.preventDefault();
     if (count) highlightIdx.value = (highlightIdx.value + 1) % count;
@@ -109,7 +112,7 @@ function onPatternKeydown(event: KeyboardEvent): void {
     event.preventDefault();
     if (count) highlightIdx.value = (highlightIdx.value - 1 + count) % count;
   } else if (event.key === 'Enter') {
-    if (highlightIdx.value >= 0 && matches.value[highlightIdx.value]) {
+    if (highlightIdx.value >= 0 && shownMatches.value[highlightIdx.value]) {
       selectItem(highlightIdx.value);
     } else {
       void addExclude();
@@ -132,12 +135,12 @@ async function loadExcludeList(): Promise<void> {
   try {
     const res = await getLeakExcludedProcesses();
     if (seq !== listSeq) return;
-    patternSet.clear();
-    for (const item of res.data || []) patternSet.add(item.pattern);
     if (res.code !== 0 || !res.data) {
       listError.value = `加载失败${res.msg ? ': ' + res.msg : ''}`;
       return;
     }
+    patternSet.clear();
+    for (const item of res.data) patternSet.add(item.pattern);
     items.value = res.data;
   } catch (err) {
     if (seq !== listSeq) return;

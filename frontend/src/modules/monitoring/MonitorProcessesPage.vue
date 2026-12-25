@@ -601,9 +601,11 @@ async function confirmCopyTemplate(): Promise<void> {
     message.error('名称只允许字母、数字、点、减号、下划线');
     return;
   }
+  const seq = requestSeq;
   copySubmitting.value = true;
   try {
     const res = await copyProcessTemplate(current.product, current.version, targetName);
+    if (seq !== requestSeq) return;
     if (res.code === 0) {
       const productTemplates = templateList.value[current.product] || {};
       templateList.value = {
@@ -616,9 +618,9 @@ async function confirmCopyTemplate(): Promise<void> {
       message.error(`复制失败: ${res.msg}`);
     }
   } catch (err) {
-    message.error(`复制异常: ${errorText(err)}`);
+    if (seq === requestSeq) message.error(`复制异常: ${errorText(err)}`);
   } finally {
-    copySubmitting.value = false;
+    if (seq === requestSeq) copySubmitting.value = false;
   }
 }
 

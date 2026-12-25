@@ -73,9 +73,6 @@ const fresh = () => ({
   envs: [] as number[],
   version: '',
   file: '',
-  url: '',
-  saveAs: '',
-  segments: 4,
   status: 'succeeded',
   note: '',
 });
@@ -303,27 +300,43 @@ onBeforeUnmount(() => {
   clearTimeout(timer);
   form.password = '';
 });
-async function perform(fn: () => Promise<void>) {
-  if (busy.value) return;
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) return false;
   const epoch = ++generation;
   clearTimeout(timer);
   busy.value = true;
   message.value = '';
   try {
     await fn();
+    return true;
   } catch (e) {
     if (epoch === generation) problem(e);
+    return false;
   } finally {
     if (epoch === generation) busy.value = false;
   }
 }
-function command(path: string, method: ApiMethod, body?: object, prompt?: string) {
-  if (prompt && !confirm(prompt)) return;
-  void perform(async () => {
+async function command(
+  path: string,
+  method: ApiMethod,
+  body?: object,
+  prompt?: string,
+): Promise<boolean> {
+  if (prompt && !confirm(prompt)) return false;
+  return perform(async () => {
     const epoch = generation;
     await upgradeApi(product, path, method, body);
     if (epoch === generation) await refresh();
   });
+}
+async function saveReconcile() {
+  const id = reconcileId.value;
+  if (!id) return;
+  const ok = await command('/targets/' + id + '/reconcile', 'POST', {
+    status: form.status,
+    evidence: form.note,
+  });
+  if (ok && reconcileId.value === id) reconcileId.value = '';
 }
 function submit() {
   void perform(async () => {
@@ -763,13 +776,7 @@ const openLegacy = (ip: string) => window.showUpgradeModal(ip);
             ><label>核对依据<input v-model="form.note" /></label
             ><NButton
               :disabled="busy"
-              @click="
-                command('/targets/' + reconcileId + '/reconcile', 'POST', {
-                  status: form.status,
-                  evidence: form.note,
-                });
-                reconcileId = '';
-              "
+              @click="saveReconcile"
               >保存核对记录</NButton
             >
           </div>

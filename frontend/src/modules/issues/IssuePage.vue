@@ -57,6 +57,7 @@ const syncSource = ref<IssueRow | null>(null);
 let alive = true;
 let listSeq = 0;
 let settingsSeq = 0;
+let syncConfigSeq = 0;
 
 const teamRows = computed(() => issues.value.map(teamIssueToRow));
 const recentRows = computed(() => sortRowsByCreatedDesc(teamRows.value).slice(0, 8));
@@ -101,12 +102,13 @@ async function loadSettings() {
 
 async function loadSyncConfig() {
   if (!supported.value) return;
+  const seq = ++syncConfigSeq;
   try {
     const result = await getIssueSyncConfig();
-    if (!alive) return;
+    if (!alive || seq !== syncConfigSeq) return;
     syncConfig.value = result;
   } catch (err) {
-    if (!alive) return;
+    if (!alive || seq !== syncConfigSeq) return;
     message.error(errorText(err, '读取同步配置失败'));
   }
 }
@@ -173,6 +175,7 @@ onBeforeUnmount(() => {
   alive = false;
   listSeq++;
   settingsSeq++;
+  syncConfigSeq++;
   syncSourceSeq++;
 });
 </script>

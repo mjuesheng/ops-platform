@@ -86,6 +86,8 @@ const batchModalOpen = ref(false);
 
 let pendingLoad: Promise<void> | null = null;
 let requestSeq = 0;
+let detailSeq = 0;
+let batchEnvSubmitting = false;
 let disposed = false;
 
 const statusSelectOptions = [
@@ -383,6 +385,10 @@ async function fetchAllRows(seq: number): Promise<void> {
     if (disposed || seq !== requestSeq) return;
     allRows.value = rows;
     window.testSuiteSuiteAllData = rows;
+    if (selectedIds.value.length > 0) {
+      const alive = new Set(rows.map((row) => rowKey(row)));
+      selectedIds.value = selectedIds.value.filter((id) => alive.has(String(id)));
+    }
     loaded.value = true;
     loadError.value = '';
   } catch (error) {
@@ -396,7 +402,7 @@ async function fetchAllRows(seq: number): Promise<void> {
 
 function load(force = false): Promise<void> {
   if (!force && loaded.value) return Promise.resolve();
-  if (pendingLoad) return pendingLoad;
+  if (!force && pendingLoad) return pendingLoad;
   const seq = ++requestSeq;
   loading.value = true;
   const run = fetchAllRows(seq);
@@ -536,7 +542,7 @@ function onBatchActionDone(): void {
   void reload(1, true);
 }
 
-async function executeBatchEnvAction(): Promise<void> {
+async function runBatchEnvAction(): Promise<void> {
   const actionEl = document.getElementById('batch-env-action') as HTMLSelectElement | null;
   const ipsEl = document.getElementById('batch-env-ips') as HTMLTextAreaElement | null;
   const scopeEl = document.querySelector('input[name="batch-env-scope"]:checked') as HTMLInputElement | null;
@@ -594,6 +600,16 @@ async function executeBatchEnvAction(): Promise<void> {
   }
 }
 
+async function executeBatchEnvAction(): Promise<void> {
+  if (batchEnvSubmitting) return;
+  batchEnvSubmitting = true;
+  try {
+    await runBatchEnvAction();
+  } finally {
+    batchEnvSubmitting = false;
+  }
+}
+
 function onDocumentClick(event: MouseEvent): void {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
@@ -605,16 +621,20 @@ function onDocumentClick(event: MouseEvent): void {
 }
 
 async function showSuiteDetail(row: SuiteRow): Promise<void> {
+  const seq = ++detailSeq;
   let fetched: unknown = null;
   if (row.id !== undefined && row.id !== null && row.id !== '') {
     try {
       const result = await getPipelineById(row.id);
+      if (disposed || seq !== detailSeq) return;
       const record = asRecord(result);
       fetched = record.data !== undefined && record.data !== null ? record.data : result;
     } catch {
+      if (disposed || seq !== detailSeq) return;
       fetched = null;
     }
   }
+  if (disposed || seq !== detailSeq) return;
   const merged = mergeSuiteDetail({ ...row }, fetched);
   openPipelineDetailModal(merged.name || merged.pipeline_name || '测试套详情', buildSuiteDetailHtml(merged));
 }
@@ -652,6 +672,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true;
   requestSeq += 1;
+  detailSeq += 1;
   pendingLoad = null;
   document.removeEventListener('click', onDocumentClick);
   if (window.testSuiteSuiteAllData === allRows.value) window.testSuiteSuiteAllData = [];

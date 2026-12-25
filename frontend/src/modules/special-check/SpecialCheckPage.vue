@@ -151,6 +151,18 @@ function onVisibleColumnsChange(keys: Array<string | number>) {
     visibleColumns.value = [...visibleColumns.value];
     return;
   }
+  const nextSet = new Set(next);
+  const hiddenFiltered = Object.entries(filterState.value)
+    .some(([key, value]) => !nextSet.has(key) && Array.isArray(value) && value.length > 0);
+  if (hiddenFiltered) {
+    filterState.value = {};
+    tableRef.value?.clearFilters();
+  }
+  if (sortColumn.value && !nextSet.has(sortColumn.value)) {
+    sortColumn.value = null;
+    sortDirection.value = null;
+    tableRef.value?.clearSorter();
+  }
   visibleColumns.value = next;
   scSaveVisibleColumns(next);
 }
@@ -261,6 +273,8 @@ async function load(force = false) {
     if (request !== listRequest) return;
     items.value = data.items || [];
     meta.value = sync?.stale ? { ...data, stale: true, message: sync.message } : data;
+    // 列表重载后回到第 1 页，避免旧页码越界残留在 page 中
+    page.value = 1;
     metaText.value = '';
     if (selectedId.value && items.value.some((it) => it.id === selectedId.value)) {
       void openItem(selectedId.value);
@@ -323,13 +337,19 @@ async function copyBlock(title: string, text: string) {
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
+    let ok = false;
     try {
-      document.execCommand('copy');
-      done();
+      ok = document.execCommand('copy');
     } catch {
-      /* ignore */
+      ok = false;
     }
     ta.remove();
+    if (ok) {
+      done();
+    } else {
+      const showToast = (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast;
+      if (typeof showToast === 'function') showToast('复制失败，请手动选择内容复制', 'error');
+    }
   };
   if (navigator.clipboard && window.isSecureContext) {
     navigator.clipboard.writeText(text).then(done).catch(fallback);

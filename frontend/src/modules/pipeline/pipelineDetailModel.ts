@@ -369,7 +369,7 @@ export function filterItemDetails(
         ...detail,
         build_details: builds,
         cf_time_list: cfTimes,
-        cf_count: cfTimes.length || detail.cf_count,
+        cf_count: dateRange ? cfTimes.length || detail.cf_count : detail.cf_count ?? cfTimes.length,
       };
     })
     .filter((detail): detail is PipelineFailureDetail => detail !== null);
@@ -660,8 +660,8 @@ export function processStatusText(processStatus: unknown): string {
 /** 日期时间格式化：YYYY-MM-DD HH:mm:ss（本地时区），空值返回 '-' */
 export function formatPipelineDetailDateTime(value: unknown): string {
   if (!value) return '-';
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return '-';
+  const date = parsePipelineDetailTime(value);
+  if (!date) return '-';
   const pad = (num: number): string => String(num).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
     date.getHours(),

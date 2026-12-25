@@ -473,6 +473,13 @@ onBeforeUnmount(() => {
               </header>
               <p v-if="ops.error" role="status" class="scope-error">
                 {{ ops.error }}
+                <button
+                  type="button"
+                  style="margin-left: 8px; color: inherit; background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer"
+                  @click="ops.load()"
+                >
+                  重试
+                </button>
               </p>
               <main class="route-outlet"><RouterView /></main>
               <OnboardingDialog />

@@ -314,6 +314,18 @@ describe('PipelineConfigModal · 打开与加载', () => {
     expect((wrapper.find('#pipeline-sync-cron').element as HTMLInputElement).value).toBe('0 5 * * *');
   });
 
+  it('配置读取失败时同时中止 CRH 目录请求', async () => {
+    const tree = deferred<Record<string, unknown>>();
+    mockGetConfig.mockRejectedValueOnce(new Error('网络断开'));
+    mockGetTree.mockReturnValueOnce(tree.promise);
+
+    const wrapper = await mountOpenModal();
+
+    const treeSignal = mockGetTree.mock.calls[0][0] as AbortSignal;
+    expect(treeSignal.aborted).toBe(true);
+    expect(wrapper.find('.pc-error-text').text()).toBe('读取同步配置失败：网络断开');
+  });
+
   it('配置响应带 error 字段时显示后端错误文案', async () => {
     mockGetConfig.mockResolvedValueOnce({ error: '暂无权限' });
     const wrapper = await mountOpenModal();
@@ -576,6 +588,25 @@ describe('PipelineConfigModal · 保存', () => {
     expect(button(wrapper, '保存').attributes('data-loading')).toBeUndefined();
     expect(button(wrapper, '保存').attributes('disabled')).toBeUndefined();
     expect(button(wrapper, '取消').attributes('disabled')).toBeUndefined();
+  });
+
+  it('保存过程中关闭按钮与 expose.close 均被拦截，完成后才关闭', async () => {
+    const pending = deferred<{ success: boolean }>();
+    mockSave.mockReturnValueOnce(pending.promise);
+    const wrapper = await mountOpenModal();
+
+    await button(wrapper, '保存').trigger('click');
+    await flushPromises();
+    expect(button(wrapper, '保存').attributes('data-loading')).toBe('true');
+
+    await wrapper.find('.n-modal-close').trigger('click');
+    const exposed = wrapper.vm as unknown as { close: () => void };
+    exposed.close();
+    expect(wrapper.emitted('update:show')).toBeUndefined();
+
+    pending.resolve({ success: true });
+    await flushPromises();
+    expect(wrapper.emitted('update:show')).toEqual([[false]]);
   });
 });
 

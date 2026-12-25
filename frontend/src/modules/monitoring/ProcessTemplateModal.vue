@@ -74,6 +74,8 @@ const newVersion = ref('');
 let loadSeq = 0;
 let toggleSeq = 0;
 let scanSeq = 0;
+let writeSeq = 0;
+let writeBusy = false;
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -164,6 +166,8 @@ function resetState(): void {
   loadSeq += 1;
   toggleSeq += 1;
   scanSeq += 1;
+  writeSeq += 1;
+  writeBusy = false;
   loading.value = false;
   loadError.value = '';
   templates.value = {};
@@ -344,12 +348,16 @@ async function newFromScan(): Promise<void> {
     message.warning('请先扫描环境并选择进程');
     return;
   }
+  if (writeBusy) return;
+  writeBusy = true;
+  const seq = ++writeSeq;
   try {
     const res = await saveProcessTemplate(product, version, {
       description: `从 ${scanEnv.value} 扫描创建（${checked.length} 个进程）`,
       essential: checked,
       optional: [],
     });
+    if (seq !== writeSeq || !props.show) return;
     if (res.code === 0) {
       message.success('模板创建成功');
       clearScan();
@@ -358,7 +366,9 @@ async function newFromScan(): Promise<void> {
       message.error(`创建失败: ${res.msg}`);
     }
   } catch (err) {
-    message.error(`创建失败: ${errorText(err)}`);
+    if (seq === writeSeq && props.show) message.error(`创建失败: ${errorText(err)}`);
+  } finally {
+    if (seq === writeSeq) writeBusy = false;
   }
 }
 
@@ -369,12 +379,16 @@ async function newEmpty(): Promise<void> {
     message.warning('请选择版本');
     return;
   }
+  if (writeBusy) return;
+  writeBusy = true;
+  const seq = ++writeSeq;
   try {
     const res = await saveProcessTemplate(product, version, {
       description: '',
       essential: [],
       optional: [],
     });
+    if (seq !== writeSeq || !props.show) return;
     if (res.code === 0) {
       message.success('模板创建成功');
       await loadTemplates(false);
@@ -382,7 +396,9 @@ async function newEmpty(): Promise<void> {
       message.error(`创建失败: ${res.msg}`);
     }
   } catch (err) {
-    message.error(`创建失败: ${errorText(err)}`);
+    if (seq === writeSeq && props.show) message.error(`创建失败: ${errorText(err)}`);
+  } finally {
+    if (seq === writeSeq) writeBusy = false;
   }
 }
 
@@ -398,12 +414,16 @@ function startEdit(product: string, version: string): void {
 async function saveEdit(): Promise<void> {
   const current = editing.value;
   if (!current) return;
+  if (writeBusy) return;
+  writeBusy = true;
+  const seq = ++writeSeq;
   try {
     const res = await saveProcessTemplate(current.product, current.version, {
       description: editDescription.value,
       essential: splitLines(editEssential.value),
       optional: splitLines(editOptional.value),
     });
+    if (seq !== writeSeq || !props.show) return;
     if (res.code === 0) {
       message.success('保存成功');
       await loadTemplates(false);
@@ -411,11 +431,15 @@ async function saveEdit(): Promise<void> {
       message.error(`保存失败: ${res.msg}`);
     }
   } catch (err) {
-    message.error(`保存失败: ${errorText(err)}`);
+    if (seq === writeSeq && props.show) message.error(`保存失败: ${errorText(err)}`);
+  } finally {
+    if (seq === writeSeq) writeBusy = false;
   }
 }
 
 function cancelEdit(): void {
+  writeSeq += 1;
+  writeBusy = false;
   void loadTemplates(false);
 }
 
@@ -434,8 +458,12 @@ function exportTemplate(product: string, version: string): void {
 }
 
 async function doDelete(product: string, version: string): Promise<void> {
+  if (writeBusy) return;
+  writeBusy = true;
+  const seq = ++writeSeq;
   try {
     const res = await deleteProcessTemplate(product, version);
+    if (seq !== writeSeq || !props.show) return;
     if (res.code === 0) {
       message.success('已删除');
       await loadTemplates(false);
@@ -443,7 +471,9 @@ async function doDelete(product: string, version: string): Promise<void> {
       message.error(`删除失败: ${res.msg}`);
     }
   } catch (err) {
-    message.error(`删除失败: ${errorText(err)}`);
+    if (seq === writeSeq && props.show) message.error(`删除失败: ${errorText(err)}`);
+  } finally {
+    if (seq === writeSeq) writeBusy = false;
   }
 }
 
@@ -471,6 +501,8 @@ onBeforeUnmount(() => {
   loadSeq += 1;
   toggleSeq += 1;
   scanSeq += 1;
+  writeSeq += 1;
+  writeBusy = false;
 });
 </script>
 

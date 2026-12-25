@@ -174,13 +174,16 @@ async function submit() {
     toast('未填写任何更新字段', 'error');
     return;
   }
+  const token = generation;
   submitting.value = true;
   try {
     await updateResourcePool(resourceId.value, descriptor, force.value);
+    if (token !== generation) return;
     toast('资源池信息已更新', 'success');
     emit('updated');
     emit('close');
   } catch (error) {
+    if (token !== generation) return;
     const details = error instanceof ApiError ? inUseDetails(error.payload) : null;
     if (details) {
       conflict.value = {
@@ -192,7 +195,7 @@ async function submit() {
       toast(`更新失败: ${errorText(error)}`, 'error');
     }
   } finally {
-    submitting.value = false;
+    if (token === generation) submitting.value = false;
   }
 }
 

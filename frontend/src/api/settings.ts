@@ -898,10 +898,6 @@ export function repairAgentHost(id: number | string): Promise<RepairResponse> {
   );
 }
 
-export function listUsers(): Promise<{ users?: unknown[] }> {
-  return apiJson<{ users?: unknown[] }>('/users', { parse: 'json-safe' });
-}
-
 export interface WorkspaceAgentUser {
   employee_id?: string;
   employee_name?: string;

@@ -45,9 +45,15 @@ export async function mountSmartTable(
     throw new Error(`[mountSmartTable] 找不到容器 #${containerId}，请确认页面里有这个元素`);
   }
 
-  // 用一个自定义元素顶替原容器，保留原 id（页面 CSS 与外部查询都依赖它）
+  // 用一个自定义元素顶替原容器。宿主本身不再持有容器 id：
+  // legacy SmartTable 会直接对 options.containerId 指向的元素写 innerHTML，
+  // 若宿主就是那个元素，Vue 渲染的错误提示会被一起清掉。
+  // 因此宿主只作 Teleport 目标，里面留一个独立子容器承载 legacy 渲染；
+  // 原容器 id 落到子容器上，页面 CSS 与外部查询拿到的还是同一 id。
   const el = document.createElement('dfx-smart-table');
-  el.id = containerId;
+  const container = document.createElement('div');
+  container.id = containerId;
+  el.appendChild(container);
   (el as unknown as { options: MountOptions }).options = options;
   existing.replaceWith(el);
 

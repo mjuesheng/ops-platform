@@ -271,4 +271,32 @@ describe('EnvPipelineMatrix 环境流水线矩阵', () => {
     expect(card.text()).not.toContain('使用人');
     wrapper.unmount();
   });
+
+  it('跨过本地零点后今天窗口自动刷新', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 25, 23, 59, 50));
+    try {
+      mocks.getEnvPipelines.mockResolvedValue(
+        response([
+          row('192.0.2.50', [
+            build('跨天流水线', 'fail', new Date(2026, 11, 25, 23, 0, 0).toISOString()),
+          ]),
+        ]),
+      );
+      const wrapper = mountMatrix();
+      await vmOf(wrapper).load();
+      await nextTick();
+      expect(wrapper.find('.matrix-overview-fail').text()).toBe('1');
+      expect(wrapper.find('.matrix-badge-label').text()).toBe('失败');
+
+      await vi.advanceTimersByTimeAsync(10000);
+      await nextTick();
+
+      expect(wrapper.find('.matrix-overview-fail').text()).toBe('0');
+      expect(wrapper.find('.matrix-badge-label').text()).toBe('未触发');
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

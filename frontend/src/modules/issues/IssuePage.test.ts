@@ -92,7 +92,12 @@ vi.mock('./IssueStatsCards.vue', async () => {
   return {
     default: defineComponent({
       props: ['issues', 'memberCount', 'repoCount', 'lastSyncAt', 'lastSyncStatus'],
-      setup: () => () => h('div', { class: 'mock-stats' }),
+      setup: (props) => () =>
+        h('div', {
+          class: 'mock-stats',
+          'data-last-sync-at': props.lastSyncAt || '',
+          'data-last-sync-status': props.lastSyncStatus || '',
+        }),
     }),
   };
 });
@@ -388,6 +393,44 @@ describe('IssuePage 同步到其它仓库的正文补齐', () => {
     expect(modal.attributes('data-show')).toBe('true');
     expect(modal.attributes('data-description')).toBe('');
     expect(modal.attributes('data-iid')).toBe('1');
+    wrapper.unmount();
+  });
+});
+
+describe('IssuePage 同步配置竞态', () => {
+  it('并发加载同步配置时丢弃过期响应，保留最新状态', async () => {
+    let resolveFirst: (value: unknown) => void = () => undefined;
+    let resolveSecond: (value: unknown) => void = () => undefined;
+    mocks.getIssueSyncConfig
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+    const wrapper = mount(IssuePage);
+    await flushPromises();
+    expect(wrapper.find('.mock-stats').attributes('data-last-sync-at')).toBe('');
+
+    const refresh = wrapper.findAll('.n-button-stub').find((item) => item.text().includes('刷新'));
+    await refresh!.trigger('click');
+    await flushPromises();
+
+    resolveSecond({ last_sync_status: 'success', last_sync_at: '2026-12-24T12:00:00' });
+    await flushPromises();
+    expect(wrapper.find('.mock-stats').attributes('data-last-sync-at')).toBe('2026-12-24T12:00:00');
+    expect(wrapper.find('.mock-stats').attributes('data-last-sync-status')).toBe('success');
+
+    resolveFirst({ last_sync_status: 'failed', last_sync_at: '2026-12-23T09:00:00' });
+    await flushPromises();
+    expect(wrapper.find('.mock-stats').attributes('data-last-sync-at')).toBe('2026-12-24T12:00:00');
+    expect(wrapper.find('.mock-stats').attributes('data-last-sync-status')).toBe('success');
     wrapper.unmount();
   });
 });

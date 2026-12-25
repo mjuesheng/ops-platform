@@ -202,7 +202,13 @@ async function save(): Promise<void> {
   }
   saving.value = false;
   if (failures.length) {
-    window.showToast?.(`保存失败：${failures[0]}`, 'error');
+    const savedCount = Object.keys(updates).length;
+    if (savedCount) {
+      emit('saved', updates);
+      window.showToast?.(`${savedCount} 项已保存，${failures.length} 项保存失败：${failures[0]}`, 'error');
+    } else {
+      window.showToast?.(`保存失败：${failures[0]}`, 'error');
+    }
     return;
   }
   window.showToast?.('已保存，下一轮清理生效', 'success');

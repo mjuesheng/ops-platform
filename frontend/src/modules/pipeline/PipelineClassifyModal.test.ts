@@ -107,7 +107,6 @@ async function mountOpenModal(): Promise<VueWrapper> {
       failureId: '10',
       row: rowOf(10, '记录A'),
       failureType: '',
-      processStatus: '',
     },
   });
   await wrapper.setProps({ show: true });
@@ -230,5 +229,30 @@ describe('PipelineClassifyModal · 在途保存失效', () => {
     expect(toastMock).toHaveBeenCalledWith('分类已更新', 'success');
     expect(wrapper.emitted('saved')).toEqual([[]]);
     expect(wrapper.emitted('update:show')).toEqual([[false]]);
+  });
+
+  it('阻塞原因 BugID 可单独移除，其余明细保留', async () => {
+    mockGetOptions.mockResolvedValue({
+      blocked_reason_options: [{ value: 'blocked', label: '阻塞', subType: 'tagInput' }],
+    });
+    const row = {
+      id: 11,
+      test_result: 'block',
+      test_result_detail: {
+        blocked_reason: 'blocked',
+        blocked_reason_detail: { product_bug: ['BUG-1', 'BUG-2'], blocked: 'x' },
+      },
+      handle_result: 'handled',
+      result_desc: '记录B',
+    } as unknown as FailureRow;
+    const wrapper = await mountOpenModal();
+    await openRecord(wrapper, '11', row);
+    const chipTexts = () =>
+      wrapper.findAll('.classify-chip').map((c) => c.text().replace(/\s+/g, ''));
+    expect(chipTexts()).toEqual(['BUG-1✕', 'BUG-2✕']);
+    expect(wrapper.findAll('.classify-chip-remove')[0].attributes('aria-label')).toBe('移除BugID');
+
+    await wrapper.findAll('.classify-chip-remove')[0].trigger('click');
+    expect(chipTexts()).toEqual(['BUG-2✕']);
   });
 });

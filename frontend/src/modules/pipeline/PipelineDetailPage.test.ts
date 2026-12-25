@@ -433,8 +433,11 @@ describe('PipelineDetailPage · 测试套详情', () => {
     window.dispatchEvent(new Event('pipeline-detail-activate'));
     await flushPromises();
 
-    expect(w.find('#pipeline-detail-case-list').text()).toContain('缺少流水线ID参数');
-    expect(apiMocks.getPipelineById).not.toHaveBeenCalled();
+      expect(w.find('#pipeline-detail-case-list').text()).toContain('缺少流水线ID参数');
+      expect(w.find('#pipeline-detail-latest-build').text()).not.toContain('加载中');
+      expect(w.find('#pipeline-detail-tp-plans').text()).not.toContain('加载中');
+      expect(w.find('#pipeline-detail-env-grid').text()).not.toContain('加载中');
+      expect(apiMocks.getPipelineById).not.toHaveBeenCalled();
     expect(apiMocks.getPipelineTpPlans).not.toHaveBeenCalled();
     expect(apiMocks.getPipelineEnvStats).not.toHaveBeenCalled();
     expect(apiMocks.getPipelineCasesAggregated).not.toHaveBeenCalled();
@@ -538,8 +541,8 @@ describe('PipelineDetailPage · 测试套详情', () => {
     expect(card.text()).toContain('处理中');
     const viewIssueButton = card.findAll('button').find((button) => button.text() === '查看Issue');
     expect(viewIssueButton).toBeTruthy();
-    await viewIssueButton!.trigger('click');
-    expect(openSpy).toHaveBeenCalledWith('http://issue/502', '_blank');
+      await viewIssueButton!.trigger('click');
+      expect(openSpy).toHaveBeenCalledWith('http://issue/502', '_blank', 'noopener,noreferrer');
     w.unmount();
   });
 
@@ -859,7 +862,7 @@ describe('PipelineDetailPage · 测试套详情', () => {
     w3.unmount();
   });
 
-  it('同步结果中的 errors 与 error 提示会拼接到汇总文案', async () => {
+    it('同步结果中的 errors 与 error 提示会拼接到汇总文案并以错误样式提示', async () => {
     apiMocks.syncPipelineBuildsById.mockResolvedValue({
       success: false,
       builds: 1,
@@ -872,10 +875,10 @@ describe('PipelineDetailPage · 测试套详情', () => {
     await flushPromises();
     await flushPromises();
     expect(toastCalls).toEqual([
-      [
-        '同步完成！\n构建数: 1\n用例结果: 0\n失败记录: 0\n\n错误: 部分构建失败\n\n提示: 其余保持',
-        'success',
-      ],
+        [
+          '同步完成！\n构建数: 1\n用例结果: 0\n失败记录: 0\n\n错误: 部分构建失败\n\n提示: 其余保持',
+          'error',
+        ],
     ]);
     w.unmount();
   });

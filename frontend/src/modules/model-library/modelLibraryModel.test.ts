@@ -109,4 +109,21 @@ describe('modelLibraryModel · 搜索与分组', () => {
     expect(defaultSpecId(catalog)).toBe('fault/real');
     expect(defaultSpecId({ summary: { models: 0, specs: 0, interfaces: 0 }, models: [] })).toBe('');
   });
+
+  it('defaultSpecId 只跳过以 sample/demo 开头的名称，不误伤名字中间含 demo 的类型', () => {
+    const catalog = {
+      summary: { models: 1, specs: 3, interfaces: 0 },
+      models: [
+        {
+          key: 'fault', title: '故障', spec_count: 3,
+          specs: [
+            { id: 'fault/DemoCase', name: 'DemoCase', interfaces: [] },
+            { id: 'fault/my-demo', name: 'my-demo', interfaces: [] },
+            { id: 'fault/sample-1', name: 'sample-1', interfaces: [] },
+          ],
+        },
+      ],
+    } as MlCatalog;
+    expect(defaultSpecId(catalog)).toBe('fault/my-demo');
+  });
 });

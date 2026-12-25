@@ -58,12 +58,13 @@ const totalPipelineCount = ref(0);
 
 interface PendingRemove {
   timer: ReturnType<typeof setTimeout>;
+  sceneId: number | string;
   pipelineId: number | string;
   pipelineName: string;
   pipeline: ScenePipeline;
   index: number;
 }
-const pendingRemoves = new Map<string, PendingRemove>();
+const pendingRemoves = reactive(new Map<string, PendingRemove>());
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let listSeq = 0;
@@ -94,9 +95,13 @@ function clearSearchTimer(): void {
   }
 }
 
-function clearPendingRemoves(): void {
-  for (const pending of pendingRemoves.values()) clearTimeout(pending.timer);
+function flushPendingRemoves(): void {
+  const pendingList = [...pendingRemoves.values()];
   pendingRemoves.clear();
+  for (const pending of pendingList) {
+    clearTimeout(pending.timer);
+    void expireRemove(pending.sceneId, pending.pipelineId, pending);
+  }
 }
 
 function isCurrentListView(seq: number, targetSceneId: number | string): boolean {
@@ -119,6 +124,10 @@ async function refreshPipelinesView(): Promise<void> {
     if (!isCurrentListView(seq, targetSceneId)) return;
     if (result && result.success !== false && result.data && Array.isArray(result.data.pipelines)) {
       pipelines.value = [...((result.data.pipelines as ScenePipeline[]) || [])];
+    } else if (result && result.success === false) {
+      listError.value = `${SCENE_PIPELINE_LOAD_ERROR_PREFIX}${legacyErrorText(result) || '未知错误'}`;
+    } else {
+      listError.value = `${SCENE_PIPELINE_LOAD_ERROR_PREFIX}响应格式异常`;
     }
   } catch (e: unknown) {
     if (!isCurrentListView(seq, targetSceneId)) return;
@@ -136,7 +145,7 @@ function resetForOpen(): void {
   appliedKeyword.value = '';
   clearSearchTimer();
   staging.value = new Set();
-  clearPendingRemoves();
+  flushPendingRemoves();
   pipelines.value = [...(props.scene?.pipelines || [])];
 }
 
@@ -146,6 +155,8 @@ watch(
     if (visible) {
       resetForOpen();
       void refreshPipelinesView();
+    } else {
+      flushPendingRemoves();
     }
   },
   { immediate: true },
@@ -201,6 +212,7 @@ async function removePipeline(pipeline: ScenePipeline): Promise<void> {
       pendingRemoves.delete(key);
       void expireRemove(id, pipelineId, pending);
     }, 3000),
+    sceneId: id,
     pipelineId,
     pipelineName,
     pipeline,
@@ -359,7 +371,7 @@ onBeforeUnmount(() => {
   listSeq += 1;
   addSeq += 1;
   clearSearchTimer();
-  clearPendingRemoves();
+  flushPendingRemoves();
 });
 
 const headerBadge = computed(() => pipelines.value.length);

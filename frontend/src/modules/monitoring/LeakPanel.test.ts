@@ -700,3 +700,64 @@ describe('LeakPanel · 工具弹窗入口', () => {
     expect(mockGetLeakList).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('LeakPanel · 过期响应防护', () => {
+  it('筛选重载后丢弃旧的节点进程数响应并采用新响应', async () => {
+    type CountRes = Awaited<ReturnType<typeof getNodeProcessCount>>;
+    const pending: Array<(value: CountRes) => void> = [];
+    mockGetNodeProcessCount.mockImplementation(() => new Promise((resolve) => {
+      pending.push(resolve);
+    }));
+    mockGetLeakList.mockImplementation(() =>
+      Promise.resolve({ code: 0, data: [structuredClone(LEAK_CLUSTER)] }),
+    );
+    const w = await mountPanel();
+    expect(pending).toHaveLength(2);
+
+    await w.find('#leak-type-memory').trigger('click');
+    await flushPromises();
+    expect(pending).toHaveLength(4);
+
+    pending[0]({ code: 0, data: { process_count: 99 } });
+    pending[1]({ code: 0, data: { process_count: 98 } });
+    await flushPromises();
+    expect(w.find('[data-leak-node="10.0.0.11"] [data-total-count]').text()).toBe('—');
+
+    pending[2]({ code: 0, data: { process_count: 7 } });
+    pending[3]({ code: 0, data: { process_count: 8 } });
+    await flushPromises();
+    expect(w.find('[data-leak-node="10.0.0.11"] [data-total-count]').text()).toBe('7');
+    w.unmount();
+  });
+
+  it('列表重载后丢弃旧请求回写的监控集群下拉', async () => {
+    type MonitorRes = Awaited<ReturnType<typeof getMonitorList>>;
+    const pending: Array<(value: MonitorRes) => void> = [];
+    mockGetLeakList.mockResolvedValue({ code: 0, data: [] });
+    mockGetMonitorList.mockImplementation(() => new Promise((resolve) => {
+      pending.push(resolve);
+    }));
+    const w = await mountPanel();
+    expect(pending).toHaveLength(1);
+
+    await w.find('#leak-type-memory').trigger('click');
+    await flushPromises();
+    expect(pending).toHaveLength(2);
+
+    pending[1]({
+      code: 0,
+      data: [{ cluster_ip: '10.0.0.9', monitor_nodes: { nodes: { '10.0.0.91': { nodeExporter: 'up' } } } }],
+    });
+    await flushPromises();
+    expect((w.find('#leak-cluster-select').element as HTMLSelectElement).value).toBe('10.0.0.9');
+
+    pending[0]({
+      code: 0,
+      data: [{ cluster_ip: '10.0.0.7', monitor_nodes: { nodes: { '10.0.0.71': { nodeExporter: 'up' } } } }],
+    });
+    await flushPromises();
+    expect((w.find('#leak-cluster-select').element as HTMLSelectElement).value).toBe('10.0.0.9');
+    expect(w.find('#leak-cluster-select').text()).not.toContain('10.0.0.7');
+    w.unmount();
+  });
+});

@@ -126,6 +126,6 @@ export function mlFieldMeta(f: MlField): string {
 /** 旧实现自动选第一个有 spec 的模型，并跳过名称以 sample/demo 开头的首个 spec。 */
 export function defaultSpecId(catalog: MlCatalog): string {
   const firstModel = catalog.models.find((m) => m.specs.length);
-  const firstSpec = firstModel && (firstModel.specs.find((x) => !/^sample|demo/i.test(x.name)) || firstModel.specs[0]);
+  const firstSpec = firstModel && (firstModel.specs.find((x) => !/^(?:sample|demo)/i.test(x.name)) || firstModel.specs[0]);
   return firstSpec?.id || '';
 }

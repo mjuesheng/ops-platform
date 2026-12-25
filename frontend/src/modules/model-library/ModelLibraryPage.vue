@@ -174,6 +174,10 @@ function reload() {
   specAbort = undefined;
   catalog.value = null;
   activeSpec.value = '';
+  specData.value = null;
+  specTitle.value = '未选择类型';
+  specError.value = '';
+  specLoading.value = false;
   specRequest++;
   void loadCatalog();
 }

@@ -421,3 +421,52 @@ describe('IssueCreateModal 环境 SSH 信息并发', () => {
     expect(info).not.toContain('usera');
   });
 });
+
+describe('IssueCreateModal 环境日志竞态', () => {
+  it('切换环境后丢弃旧环境的在途日志请求', async () => {
+    let resolveOld: (value: unknown) => void = () => undefined;
+    let resolveNew: (value: unknown) => void = () => undefined;
+    fetchInspectionLogs
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOld = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveNew = resolve;
+          }),
+      );
+    const wrapper = mountModal();
+    await openModal(wrapper);
+
+    await selectValue(wrapper, '选择环境', '10.0.0.1');
+    await selectValue(wrapper, '选择问题模板', 'hci_ulog');
+    await flushPromises();
+    expect(fetchInspectionLogs).toHaveBeenCalledTimes(1);
+    expect(fetchInspectionLogs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ env_ip: '10.0.0.1', log_type: 'hci_ulog' }),
+    );
+
+    await selectValue(wrapper, '选择环境', '10.0.0.2');
+    await flushPromises();
+    expect(fetchInspectionLogs).toHaveBeenCalledTimes(2);
+    expect(fetchInspectionLogs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ env_ip: '10.0.0.2', log_type: 'hci_ulog' }),
+    );
+
+    resolveOld({ success: true, data: [LOG_A], total: 1 });
+    await flushPromises();
+    expect(wrapper.findAll('tr.issues-log-row')).toHaveLength(0);
+    expect(wrapper.find('.issues-create-logs-count').text()).toContain('共 0 条');
+
+    resolveNew({ success: true, data: [LOG_B], total: 1 });
+    await flushPromises();
+    const rows = wrapper.findAll('tr.issues-log-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].text()).toContain('删除虚拟机');
+    expect(wrapper.find('.issues-create-logs-count').text()).toContain('共 1 条');
+  });
+});

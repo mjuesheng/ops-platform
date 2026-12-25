@@ -3,7 +3,7 @@
  * 监控中心 → 接入管理 → 采集器运维内容。
  * 数据来源：GET /api/monitor/list、GET /api/monitor/capacity 与 GET /api/monitor/leak-list；口径与旧 monitor.js renderMonitorEnvTab 一致。
  */
-import { computed, h, onMounted, shallowRef, watch } from 'vue';
+import { computed, h, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import type { DataTableColumns } from 'naive-ui';
 import { NButton, NCheckbox, NDataTable, NEmpty, NPopover, NSpin, useDialog, useMessage } from 'naive-ui';
 import { SlidersHorizontal } from 'lucide-vue-next';
@@ -50,6 +50,12 @@ const pageSize = shallowRef(20);
 
 let requestSeq = 0;
 let disposed = false;
+
+onBeforeUnmount(() => {
+  disposed = true;
+  requestSeq++;
+  loading.value = false;
+});
 
 const enhancedEnvs = computed(() => enhanceMonitorData(envs.value));
 const summary = computed(() => summarizeCollectors(envs.value));

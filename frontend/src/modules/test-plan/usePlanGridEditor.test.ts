@@ -76,4 +76,13 @@ describe('usePlanGridEditor · 加载与保存门控', () => {
     expect(grid.loading.value).toBe(false);
     expect(getCellText(grid.doc.value, 0, 0)).toBe('B');
   });
+
+  it('加载到 corrupt 标记时给出覆盖原内容的明确提示', async () => {
+    api.getPlanGrid.mockResolvedValueOnce({ grid: null, corrupt: true, updated_at: null });
+    const grid = usePlanGridEditor(YEAR);
+    expect(await grid.load(YEAR)).toBe(true);
+    expect(grid.error.value).toContain('损坏');
+    expect(grid.error.value).toContain('覆盖');
+    expect(grid.doc.value).toEqual(createDefaultGridDoc());
+  });
 });

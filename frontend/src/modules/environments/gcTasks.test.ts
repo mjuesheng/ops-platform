@@ -193,4 +193,83 @@ describe('gcTasks 后台轮询', () => {
     expect(fetchGcStatusMock).toHaveBeenCalledTimes(1);
     expect(fetchGcStatusMock).toHaveBeenCalledWith('t-hci');
   });
+
+  it('进度状态超过上限时淘汰最早的非轮询任务', async () => {
+    fetchGcStatusMock.mockResolvedValue({ code: 0, data: { done: true, items: [] } });
+    for (let i = 1; i <= 25; i += 1) {
+      startGcPolling('192.0.2.31', `t${i}`);
+      await flushPromises();
+    }
+
+    const ids = Object.keys(gcProgressStates.value);
+    expect(ids).toHaveLength(20);
+    expect(ids).toContain('t25');
+    expect(ids).toContain('t6');
+    expect(ids).not.toContain('t1');
+    expect(ids).not.toContain('t5');
+  });
+
+  it('上一次轮询未返回时跳过下一轮，避免并发响应乱序覆盖', async () => {
+    let resolveFirst: (value: Awaited<ReturnType<typeof fetchGcStatus>>) => void = () => undefined;
+    fetchGcStatusMock
+      .mockImplementationOnce(
+        () =>
+          new Promise<Awaited<ReturnType<typeof fetchGcStatus>>>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        code: 0,
+        data: { done: false, items: [{ id: 's1', name: '存储A', step: 'done' }] },
+      });
+    const task = seedTask('192.0.2.31', 't1');
+
+    startGcPolling('192.0.2.31', 't1', task.items ?? [], task);
+    await flushPromises();
+    expect(fetchGcStatusMock).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(2000);
+    await flushPromises();
+    expect(fetchGcStatusMock).toHaveBeenCalledTimes(1);
+
+    resolveFirst({
+      code: 0,
+      data: { done: false, items: [{ id: 's1', name: '存储A', step: 'scanning' }] },
+    });
+    await flushPromises();
+    expect(getGcProgress('t1')?.items[0]).toMatchObject({ step: 'scanning' });
+
+    vi.advanceTimersByTime(2000);
+    await flushPromises();
+    expect(fetchGcStatusMock).toHaveBeenCalledTimes(2);
+    expect(getGcProgress('t1')?.items[0]).toMatchObject({ step: 'done' });
+  });
+
+  it('同一集群存在多个 running GC 任务时，进度只写入传入的任务', async () => {
+    fetchGcStatusMock.mockResolvedValue({
+      code: 0,
+      data: { done: false, items: [{ id: 's1', name: '存储A', step: 'scanning' }] },
+    });
+    const oldTask = envOpsStart('gc', '192.0.2.31', {
+      taskId: 't-old',
+      product: 'hci',
+      total: 5,
+      items: [],
+    });
+    const newTask = envOpsStart('gc', '192.0.2.31', {
+      taskId: 't-new',
+      product: 'hci',
+      total: 2,
+      items: [],
+    });
+    envOpsTasks.value = [oldTask, newTask];
+
+    startGcPolling('192.0.2.31', 't-new', newTask.items ?? [], newTask);
+    await flushPromises();
+
+    expect(oldTask.message).toBe('已下发，等待执行');
+    expect(oldTask.total).toBe(5);
+    expect(newTask.message).toBe('已处理 0/1');
+    expect(newTask.total).toBe(1);
+  });
 });

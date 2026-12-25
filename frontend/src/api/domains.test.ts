@@ -459,6 +459,20 @@ describe('system 域', () => {
     await expect(getSystemInfo()).resolves.toEqual({ isProduction: false });
     expect(calls[0].url).toBe('/api/system-info');
 
+    calls = [];
+    vi.stubGlobal('fetch', vi.fn((input: string) => {
+      calls.push({ url: input });
+      return Promise.resolve({
+        ok: false,
+        status: 502,
+        json: async () => {
+          throw new SyntaxError('Unexpected token <');
+        },
+      });
+    }));
+    await expect(getSystemInfo()).resolves.toEqual({});
+    expect(calls.map((c) => c.url)).toEqual(['/api/system-info']);
+
     installFetch((_url, init) => {
       if (init?.method === 'PUT') return { body: { code: 'hci' } };
       if (init?.method === 'POST') return { body: { assigned: 2, remaining: 1 } };

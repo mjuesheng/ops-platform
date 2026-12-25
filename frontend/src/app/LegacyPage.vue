@@ -11,8 +11,11 @@ function activate() {
   if (active) window.legacyConsole.leave(active);
   active = String(route.name);
   const params: Record<string, string> = {};
-  for (const [key, value] of Object.entries(route.query))
-    if (value != null) params[key] = String(value);
+  for (const [key, value] of Object.entries(route.query)) {
+    // 与 URLSearchParams.get() 的旧口径一致：重复键取第一个非空值
+    const v = Array.isArray(value) ? value.find((item) => item != null) : value;
+    if (v != null) params[key] = String(v);
+  }
   window.legacyConsole.mount(active, params, host.value);
 }
 onMounted(activate);

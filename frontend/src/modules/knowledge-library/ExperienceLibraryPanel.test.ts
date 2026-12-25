@@ -18,6 +18,12 @@ let deferSearch = false;
 let searchDeferred: { q: string; resolve: (body: unknown) => void }[] = [];
 let deferFile = false;
 let fileDeferred: { path: string; resolve: (body: unknown) => void }[] = [];
+let deferTree = false;
+let treeDeferred: { resolve: (body: unknown) => void }[] = [];
+let deferStats = false;
+let statsDeferred: { resolve: (body: unknown) => void }[] = [];
+let deferCommits = false;
+let commitsDeferred: { resolve: (body: unknown) => void }[] = [];
 const reports: string[] = [];
 
 function jsonResponse(body: unknown, ok = true, status = 200) {
@@ -51,6 +57,12 @@ beforeEach(() => {
   deferFile = false;
   searchDeferred = [];
   fileDeferred = [];
+  deferTree = false;
+  treeDeferred = [];
+  deferStats = false;
+  statsDeferred = [];
+  deferCommits = false;
+  commitsDeferred = [];
   filesResponse = { success: true, branch: 'main', head: 'abcdef9876', files: FILES, stale: false };
   statsResponse = {
     success: true,
@@ -104,7 +116,16 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn((input: string) => {
     const url = String(input);
     fetchCalls.push(url);
-    if (url === '/api/testclaw/experience-library/files') return jsonResponse(filesResponse);
+    if (url === '/api/testclaw/experience-library/files') {
+      if (deferTree) {
+        return new Promise((resolve) => {
+          treeDeferred.push({
+            resolve: (body) => resolve({ ok: true, status: 200, json: async () => body }),
+          });
+        });
+      }
+      return jsonResponse(filesResponse);
+    }
     if (url.startsWith('/api/testclaw/experience-library/files/')) {
       const raw = url.slice('/api/testclaw/experience-library/files/'.length);
       const path = decodeURIComponent(raw);
@@ -130,8 +151,26 @@ beforeEach(() => {
       }
       return jsonResponse(searchHandler(parsed));
     }
-    if (url === '/api/testclaw/experience-library/stats') return jsonResponse(statsResponse);
-    if (url.startsWith('/api/testclaw/experience-library/commits')) return jsonResponse(commitsResponse);
+    if (url === '/api/testclaw/experience-library/stats') {
+      if (deferStats) {
+        return new Promise((resolve) => {
+          statsDeferred.push({
+            resolve: (body) => resolve({ ok: true, status: 200, json: async () => body }),
+          });
+        });
+      }
+      return jsonResponse(statsResponse);
+    }
+    if (url.startsWith('/api/testclaw/experience-library/commits')) {
+      if (deferCommits) {
+        return new Promise((resolve) => {
+          commitsDeferred.push({
+            resolve: (body) => resolve({ ok: true, status: 200, json: async () => body }),
+          });
+        });
+      }
+      return jsonResponse(commitsResponse);
+    }
     if (url === '/api/testclaw/experience-library/ids') return jsonResponse(idsResponse);
     return jsonResponse({ success: false, error: 'unexpected' }, false, 404);
   }));
@@ -778,5 +817,99 @@ describe('ExperienceLibraryPanel · 刷新与销毁', () => {
     expect(document.getElementById('el-view')).toBeNull();
     expect(host.querySelector('#el-view')?.textContent || '').not.toContain('正文标题');
     window.removeEventListener('error', onError);
+  });
+
+  it('文件树/统计/提交历史的过期响应不覆盖新数据', async () => {
+    const w = await mountPanel();
+    deferTree = true;
+    deferStats = true;
+    deferCommits = true;
+    const vm = w.vm as unknown as { activate: (id?: string) => Promise<void>; refresh: () => Promise<void> };
+    const first = vm.activate();
+    await flushPromises();
+    expect(treeDeferred).toHaveLength(1);
+    expect(statsDeferred).toHaveLength(1);
+    expect(commitsDeferred).toHaveLength(1);
+
+    deferTree = false;
+    deferStats = false;
+    deferCommits = false;
+    filesResponse = {
+      success: true, branch: 'main', head: 'newhead', stale: false,
+      files: [{ path: 'HCI/新文件.md', size: 1 }],
+    };
+    await vm.refresh();
+    await flushPromises();
+
+    treeDeferred[0].resolve({
+      success: true, branch: 'main', head: 'oldhead', stale: false,
+      files: [{ path: 'HCI/旧文件.md', size: 1 }],
+    });
+    statsDeferred[0].resolve({ ...(statsResponse as Record<string, unknown>), total: 77 });
+    commitsDeferred[0].resolve({
+      success: true, limit: 20, repo_url: 'https://git.example/repo',
+      commits: [{
+        shortSha: 'dead0001', subject: '旧提交', author: '旧人',
+        date: '2026-01-01T00:00:00', files: [],
+      }],
+    });
+    await first;
+    await flushPromises();
+    await flushPromises();
+
+    expect(w.text()).toContain('新文件.md');
+    expect(w.text()).not.toContain('旧文件.md');
+    await expandCollapse(w, '经验统计');
+    expect(w.find('#el-stats').text()).not.toContain('77');
+    await expandCollapse(w, '提交历史');
+    expect(w.text()).toContain('维护节点经验');
+    expect(w.text()).not.toContain('旧提交');
+    w.unmount();
+  });
+
+  it('/ids 索引首次请求失败后不被永久缓存，后续深链仍会重试索引', async () => {
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    const base = fetchMock.getMockImplementation()!;
+    let idsAttempts = 0;
+    let idsFailures = 1;
+    fetchMock.mockImplementation((input: string) => {
+      if (String(input) === '/api/testclaw/experience-library/ids') {
+        idsAttempts += 1;
+        if (idsFailures > 0) {
+          idsFailures -= 1;
+          return Promise.reject(new TypeError('network down'));
+        }
+      }
+      return base(input);
+    });
+    searchHandler = (url) => ({ success: true, query: url.searchParams.get('q') || '', total: 0, hits: [] });
+    const w = await mountPanel();
+    await activate(w, '99a46443');
+    expect(reports).toContain('error:未在经验库中找到 99a46443');
+    expect(idsAttempts).toBe(1);
+
+    await activate(w, '99a46443');
+    await flushPromises();
+    await flushPromises();
+    expect(idsAttempts).toBe(2);
+    expect(w.find('#el-editor-title').text()).toBe('HCI/经验ID.md');
+    expect(w.find('#el-view mark.el-exp-highlight').exists()).toBe(true);
+    w.unmount();
+  });
+
+  it('localStorage 读取抛错时 onMounted 仍注册事件监听', async () => {
+    const docAdd = vi.spyOn(document, 'addEventListener');
+    const winAdd = vi.spyOn(window, 'addEventListener');
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage denied');
+    });
+    const w = await mountPanel();
+    try {
+      expect(docAdd).toHaveBeenCalledWith('mousedown', expect.any(Function));
+      expect(winAdd).toHaveBeenCalledWith('resize', expect.any(Function));
+    } finally {
+      getItem.mockRestore();
+      w.unmount();
+    }
   });
 });

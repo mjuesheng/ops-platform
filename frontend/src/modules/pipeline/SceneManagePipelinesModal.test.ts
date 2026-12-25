@@ -190,6 +190,7 @@ describe('SceneManagePipelinesModal 管理流水线弹窗', () => {
     await flushPromises();
     expect(api.removeScenePipeline).toHaveBeenCalledWith(1, 102);
     expect(w.emitted('changed')).toBeTruthy();
+    expect(w.findAll('button').some((b) => b.text() === '撤销移除')).toBe(false);
   });
 
   it('删除失败时提示并回滚列表', async () => {
@@ -205,16 +206,46 @@ describe('SceneManagePipelinesModal 管理流水线弹窗', () => {
     expect(w.emitted('changed')).toBeUndefined();
   });
 
-  it('卸载时清理撤销定时器，不再发删除请求', async () => {
+  it('卸载时清理撤销定时器并立即提交待删除项', async () => {
     vi.useFakeTimers();
+    api.removeScenePipeline.mockResolvedValue({ success: true });
     const w = mountModal();
     await flushPromises();
     await w.findAll('.scene-pl-remove')[0].trigger('click');
     w.unmount();
     wrapper = null;
+    await flushPromises();
+    expect(api.removeScenePipeline).toHaveBeenCalledWith(1, 101);
     await vi.advanceTimersByTimeAsync(5000);
     await flushPromises();
-    expect(api.removeScenePipeline).not.toHaveBeenCalled();
+    expect(api.removeScenePipeline).toHaveBeenCalledTimes(1);
+  });
+
+  it('关闭弹窗时立即提交待删除项，不重复发送', async () => {
+    vi.useFakeTimers();
+    api.removeScenePipeline.mockResolvedValue({ success: true });
+    const w = mountModal();
+    await flushPromises();
+    await w.findAll('.scene-pl-remove')[0].trigger('click');
+    await w.setProps({ show: false });
+    await flushPromises();
+    expect(api.removeScenePipeline).toHaveBeenCalledWith(1, 101);
+    await vi.advanceTimersByTimeAsync(5000);
+    await flushPromises();
+    expect(api.removeScenePipeline).toHaveBeenCalledTimes(1);
+  });
+
+  it('获取场景流水线失败或响应异常时显示错误', async () => {
+    api.getTestScene.mockResolvedValueOnce({ success: false, error: '场景不存在' });
+    const w = mountModal();
+    await flushPromises();
+    expect(w.find('[role="alert"]').text()).toBe('获取流水线列表失败: 场景不存在');
+
+    api.getTestScene.mockResolvedValueOnce({ success: true, data: { id: 1, name: '坏数据', pipelines: 'x' } });
+    await w.setProps({ show: false });
+    await w.setProps({ show: true });
+    await flushPromises();
+    expect(w.find('[role="alert"]').text()).toBe('获取流水线列表失败: 响应格式异常');
   });
 
   it('添加视图加载流水线树、标记已关联项并支持搜索过滤', async () => {

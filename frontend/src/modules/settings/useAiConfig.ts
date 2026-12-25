@@ -65,6 +65,7 @@ export function useAiConfig() {
   const connectionStatus = ref<{ text: string; tone: string }>({ text: '未配置', tone: 'var(--t2)' });
   const quickActions = ref<QuickActionRow[]>([]);
   const saving = ref(false);
+  let loadSeq = 0;
 
   const agents = computed<Record<string, { name?: string }>>(() => aiConfigData.value?.agents || {});
 
@@ -104,15 +105,17 @@ export function useAiConfig() {
   }
 
   async function load(): Promise<void> {
+    const seq = ++loadSeq;
     loading.value = true;
     try {
       const result = await getSettingsAiConfig();
+      if (seq !== loadSeq) return;
       if (result.config) aiConfigData.value = result.config;
+      applyForm();
     } catch {
       // 旧实现失败也继续渲染（用已有缓存/空配置）
     } finally {
-      loading.value = false;
-      applyForm();
+      if (seq === loadSeq) loading.value = false;
     }
   }
 

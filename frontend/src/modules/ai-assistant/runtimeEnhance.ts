@@ -48,8 +48,20 @@ export function loadHljs(): Promise<void> {
     hljsPromise = new Promise<void>((resolve, reject) => {
       const script = document.createElement('script');
       script.src = vendorUrl('highlight.min.js');
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error('highlight 加载失败'));
+      script.onload = () => {
+        if (!getHljs()) {
+          hljsPromise = null;
+          script.remove();
+          reject(new Error('highlight 加载失败'));
+          return;
+        }
+        resolve();
+      };
+      script.onerror = () => {
+        hljsPromise = null;
+        script.remove();
+        reject(new Error('highlight 加载失败'));
+      };
       document.head.appendChild(script);
     });
   }
@@ -122,10 +134,20 @@ export function loadMermaid(): Promise<void> {
       const script = document.createElement('script');
       script.src = vendorUrl('mermaid.min.js');
       script.onload = () => {
+        if (!getMermaid()) {
+          mermaidPromise = null;
+          script.remove();
+          reject(new Error('mermaid 加载失败'));
+          return;
+        }
         initMermaid();
         resolve();
       };
-      script.onerror = () => reject(new Error('mermaid 加载失败'));
+      script.onerror = () => {
+        mermaidPromise = null;
+        script.remove();
+        reject(new Error('mermaid 加载失败'));
+      };
       document.head.appendChild(script);
     });
   }

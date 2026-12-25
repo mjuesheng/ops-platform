@@ -306,7 +306,7 @@ export function isEnvPipelineInTimeRange(
   const stamp = time.getTime();
   if (range === 'today') return stamp >= startToday && stamp < startToday + DAY_MS;
   if (range === 'yesterday') return stamp >= startToday - DAY_MS && stamp < startToday;
-  if (range === '7days') return stamp >= startToday - 6 * DAY_MS;
+  if (range === '7days') return stamp >= startToday - 6 * DAY_MS && stamp < startToday + DAY_MS;
   return false;
 }
 
@@ -591,7 +591,7 @@ export function buildEnvTimeline(
         const time = parseEnvTime(build.last_execution_time);
         if (!time) continue;
         const ratio = (time.getTime() - start.getTime()) / span;
-        const pct = ratio * 100;
+        const pct = Math.max(0, Math.min(100, ratio * 100));
         const tone = classifyEnvBuildStatus(build.status);
         const statusRaw = build.status || '';
         events.push({

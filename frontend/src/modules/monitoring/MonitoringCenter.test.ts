@@ -678,4 +678,78 @@ describe('MonitoringCenter · 告警中心', () => {
     expect(w.find('[data-alert-dimension="history"]').text()).toContain('所选时间范围内没有历史告警');
     w.unmount();
   });
+
+  it('确认请求在途时卸载不再写回状态或提示', async () => {
+    let resolveAck: (() => void) | undefined;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/platform-monitor/alerts') {
+        return response([
+          { key: 'alert-key-1', name: 'A告警', target: 'host1', severity: 'critical', state: 'firing', active_at: null, summary: '说明A', acked: false },
+        ]);
+      }
+      if (url === '/api/platform-monitor/alerts/ack') {
+        return new Promise<unknown>((resolve) => {
+          resolveAck = () =>
+            resolve({
+              ok: true,
+              json: async () => ({ key: 'alert-key-1', acked: true, acked_by: 'qa', acked_at: '2026-12-21T22:00:00Z' }),
+            });
+        });
+      }
+      if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
+      return response({ error: 'not found' }, false);
+    });
+    const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
+    await flushPromises();
+    await w.find('.alert-ack-btn').trigger('click');
+    w.unmount();
+    resolveAck?.();
+    await flushPromises();
+    expect(messageMock.success).not.toHaveBeenCalledWith('告警已确认');
+  });
+
+  it('确认在途时触发的刷新不会用旧快照回滚已确认告警', async () => {
+    let resolveAck: (() => void) | undefined;
+    let resolveRefresh: (() => void) | undefined;
+    let alertCalls = 0;
+    const alertsBody = [
+      { key: 'alert-key-1', name: 'A告警', target: 'host1', severity: 'critical', state: 'firing', active_at: null, summary: '说明A', acked: false },
+    ];
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/platform-monitor/alerts') {
+        alertCalls += 1;
+        if (alertCalls === 1) return response(alertsBody);
+        return new Promise<unknown>((resolve) => {
+          resolveRefresh = () => resolve({ ok: true, json: async () => alertsBody });
+        });
+      }
+      if (url === '/api/platform-monitor/alerts/ack') {
+        return new Promise<unknown>((resolve) => {
+          resolveAck = () =>
+            resolve({
+              ok: true,
+              json: async () => ({ key: 'alert-key-1', acked: true, acked_by: 'qa', acked_at: '2026-12-21T22:00:00Z' }),
+            });
+        });
+      }
+      if (url === '/api/platform-monitor/alert-rules') return response(ALERT_RULES);
+      return response({ error: 'not found' }, false);
+    });
+    const w = mount(MonitoringCenter, { props: { mode: 'alerts' } });
+    await flushPromises();
+    await w.find('.alert-ack-btn').trigger('click');
+    const refreshButton = w.findAll('button').find((b) => b.text().includes('刷新'));
+    expect(refreshButton).toBeTruthy();
+    await refreshButton!.trigger('click');
+    await flushPromises();
+    resolveAck?.();
+    await flushPromises();
+    expect(messageMock.success).toHaveBeenCalledWith('告警已确认');
+    expect(w.findAll('.alert-ack-btn')).toHaveLength(0);
+    resolveRefresh?.();
+    await flushPromises();
+    expect(w.findAll('.alert-ack-btn')).toHaveLength(0);
+    expect(w.find('[data-alert-dimension="live"]').text()).not.toContain('A告警');
+    w.unmount();
+  });
 });

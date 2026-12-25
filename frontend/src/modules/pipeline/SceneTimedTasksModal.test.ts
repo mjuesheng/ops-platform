@@ -224,6 +224,48 @@ describe('SceneTimedTasksModal 场景定时任务弹窗', () => {
     expect(w.find('#cycle-hours-hint').text()).toBe('已检测到配置：每 2 小时触发');
   });
 
+  it('回填周期请求失败时输出告警日志', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    api.getPipelineCrhTimedTasks.mockRejectedValueOnce(new Error('网络断开'));
+    try {
+      mountModal();
+      await flushPromises();
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[SceneTimedTasksModal] 回填周期失败',
+        101,
+        expect.any(Error),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('用户已手动修改周期后，异步回填不再覆盖', async () => {
+    let resolveTasks!: (value: unknown) => void;
+    api.getPipelineCrhTimedTasks.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveTasks = resolve;
+      }),
+    );
+    const w = mountModal();
+    await flushPromises();
+    await w.findAll('.scene-tt-env-head-row')[0].trigger('click');
+    await w.find('#cycle-hours').setValue('12');
+    await flushPromises();
+
+    resolveTasks({
+      timed_tasks: [
+        { trigger_datetime: { trigger_time: '00:00:00' } },
+        { trigger_datetime: { trigger_time: '02:00:00' } },
+        { trigger_datetime: { trigger_time: '04:00:00' } },
+      ],
+    });
+    await flushPromises();
+
+    expect((w.find('#cycle-hours').element as HTMLSelectElement).value).toBe('12');
+    expect(w.find('#cycle-hours-hint').text()).toBe('');
+  });
+
   it('修改环境输入实时更新计数与摘要，清空后再次隐藏表单', async () => {
     const w = mountModal();
     await flushPromises();

@@ -122,7 +122,9 @@ const batchStatusOptions = [
   { label: '已取消', value: 'cancelled' },
 ];
 
+let batchSeq = 0;
 async function loadBatches() {
+  const seq = ++batchSeq;
   batchesLoading.value = true;
   batchError.value = '';
   try {
@@ -132,14 +134,16 @@ async function loadBatches() {
       ...(batchStatus.value ? { status: batchStatus.value } : {}),
     });
     const result = await acgUpgradeApi<{ items: BatchRow[]; total: number }>(product, `/acg-upgrade/batches?${query}`);
+    if (seq !== batchSeq) return;
     batches.value = result.items;
     batchTotal.value = result.total;
   } catch (error) {
+    if (seq !== batchSeq) return;
     batchError.value = apiMessage(error);
     batches.value = [];
     batchTotal.value = 0;
   } finally {
-    batchesLoading.value = false;
+    if (seq === batchSeq) batchesLoading.value = false;
   }
 }
 function setBatchStatus(value: string) { batchStatus.value = value; batchPage.value = 1; void loadBatches(); }
@@ -432,7 +436,9 @@ const recordPageSize = ref(20);
 const envFilter = ref('');
 const recordsLoading = ref(false);
 const recordsError = ref('');
+let recordSeq = 0;
 async function loadRecords() {
+  const seq = ++recordSeq;
   recordsLoading.value = true;
   recordsError.value = '';
   try {
@@ -442,13 +448,15 @@ async function loadRecords() {
       ...(envFilter.value.trim() ? { env_key: envFilter.value.trim() } : {}),
     });
     const result = await acgUpgradeApi<{ items: RecordRow[]; total: number }>(product, `/acg-upgrade/records?${query}`);
+    if (seq !== recordSeq) return;
     records.value = result.items;
     recordTotal.value = result.total;
   } catch (error) {
+    if (seq !== recordSeq) return;
     recordsError.value = apiMessage(error);
     records.value = [];
     recordTotal.value = 0;
-  } finally { recordsLoading.value = false; }
+  } finally { if (seq === recordSeq) recordsLoading.value = false; }
 }
 function applyRecordFilter() { recordPage.value = 1; void loadRecords(); }
 function setRecordPage(value: number) { recordPage.value = value; void loadRecords(); }
@@ -477,16 +485,24 @@ defineExpose({ refresh });
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let lastBatchPoll = 0;
+let polling = false;
+let disposed = false;
 async function poll() {
-  const now = Date.now();
-  const running = batches.value.some((item) => item.status === 'running') || detail.value?.status === 'running';
-  if (running && tab.value === 'batches' && now - lastBatchPoll >= 5_000) {
-    lastBatchPoll = now;
-    await loadBatches().catch(() => undefined);
+  if (polling || disposed) return;
+  polling = true;
+  try {
+    const now = Date.now();
+    const running = batches.value.some((item) => item.status === 'running') || detail.value?.status === 'running';
+    if (running && tab.value === 'batches' && now - lastBatchPoll >= 5_000) {
+      lastBatchPoll = now;
+      await loadBatches().catch(() => undefined);
+    }
+    if (detailOpen.value && detail.value?.status === 'running') await refreshDetail().catch(() => undefined);
+    if (expandedJobId.value && job.value?.status === 'running') await refreshJob().catch(() => undefined);
+    if (tab.value === 'packages' && runningDownloads.value) await loadOverview().catch(() => undefined);
+  } finally {
+    polling = false;
   }
-  if (detailOpen.value && detail.value?.status === 'running') await refreshDetail().catch(() => undefined);
-  if (expandedJobId.value && job.value?.status === 'running') await refreshJob().catch(() => undefined);
-  if (tab.value === 'packages' && runningDownloads.value) await loadOverview().catch(() => undefined);
 }
 
 watch(detailOpen, (open) => {
@@ -505,10 +521,13 @@ onMounted(async () => {
   } catch (error) { errorText.value = apiMessage(error); }
 });
 onBeforeUnmount(() => {
+  disposed = true;
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
   detailSeq++;
   jobSeq++;
+  batchSeq++;
+  recordSeq++;
 });
 </script>
 <template>

@@ -56,6 +56,7 @@ const saveNoticeTone = ref<'success' | 'warning'>('success');
 const updatedBy = ref('');
 const updatedAt = ref<string | null>(null);
 let controller: AbortController | undefined;
+let alive = true;
 
 const enabledCount = computed(() => rules.value.filter((rule) => rule.enabled).length);
 const editableState = (list: AlertRule[]) =>
@@ -138,6 +139,7 @@ async function save(): Promise<void> {
       duration: rule.duration,
     }));
     const view = await saveMonitorAlertRules(payload);
+    if (!alive) return;
     applyView(view);
     saveNotice.value =
       view.applied === false
@@ -146,9 +148,10 @@ async function save(): Promise<void> {
     saveNoticeTone.value = view.applied === false ? 'warning' : 'success';
     emit('saved', { enabled: enabledCount.value, total: rules.value.length });
   } catch (err) {
+    if (!alive) return;
     saveError.value = err instanceof Error ? err.message : '告警规则保存失败';
   } finally {
-    saving.value = false;
+    if (alive) saving.value = false;
   }
 }
 
@@ -292,6 +295,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  alive = false;
   controller?.abort();
 });
 </script>

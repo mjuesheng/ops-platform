@@ -121,6 +121,41 @@ describe('AuthorWeekTrend', () => {
     wrapper.unmount();
   });
 
+  it('区间变更后清理悬停索引，不再绘制图外竖线', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 23, 10, 0, 0));
+    const issues = [
+      makeIssue({ iid: 1, created_at: '2026-12-22T10:00:00' }),
+      makeIssue({ iid: 2, author_name: 'Bob', created_at: '2026-12-15T10:00:00' }),
+    ];
+    const wrapper = mount(AuthorWeekTrend, { props: { issues } });
+    const svg = wrapper.find('.issues-trend-svg');
+    vi.spyOn(svg.element, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 900,
+      bottom: 300,
+      width: 900,
+      height: 300,
+      toJSON: () => ({}),
+    } as DOMRect);
+    await svg.trigger('mousemove', { clientX: 800 });
+    expect(wrapper.find('.issues-trend-hover-line').exists()).toBe(true);
+
+    const picker = wrapper.findComponent(NDatePicker);
+    picker.vm.$emit(
+      'update:value',
+      [new Date(2026, 11, 14).getTime(), new Date(2026, 11, 23).getTime()],
+    );
+    await nextTick();
+    expect(wrapper.find('.issues-trend-svg').exists()).toBe(true);
+    expect(wrapper.find('.issues-trend-hover-line').exists()).toBe(false);
+    expect(wrapper.find('.issues-trend-tooltip').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('所选区间内没有提交记录时展示空态', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 11, 23, 10, 0, 0));

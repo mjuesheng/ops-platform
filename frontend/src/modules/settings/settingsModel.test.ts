@@ -61,7 +61,6 @@ import {
   tokenRowKey,
   unknownProductTags,
   validateCredentialHost,
-  validateSyncRuleDraft,
   verifyDisplay,
   workspaceAllTags,
   workspaceEnvRequirement,
@@ -298,12 +297,6 @@ describe('定时任务与同步规则', () => {
     expect(rulePathsText({ product: 'HCI', version: '6.12.0', paths: [] })).toBe('(无目录)');
     expect(rulePathsText({ product: 'HCI', version: '6.12.0', paths: ['官方/20-性能', '官方/21-稳定性'] }))
       .toBe('官方/20-性能, 官方/21-稳定性');
-  });
-
-  it('validateSyncRuleDraft 未选版本返回 null，选好版本拆分路径', () => {
-    expect(validateSyncRuleDraft({ product: 'HCI', version: '', paths: 'a,b' })).toBeNull();
-    expect(validateSyncRuleDraft({ product: 'HCI', version: '6.12.0', paths: ' 官方/20-性能 ， 官方/21-稳定性 ' }))
-      .toEqual({ product: 'HCI', version: '6.12.0', paths: ['官方/20-性能', '官方/21-稳定性'] });
   });
 });
 

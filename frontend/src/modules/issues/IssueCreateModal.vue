@@ -167,6 +167,8 @@ async function loadLogs() {
 }
 
 async function onEnvChange(envIp: string) {
+  logsSeq += 1;
+  loadingLogs.value = false;
   const seq = ++sshSeq;
   selectedEnvIp.value = envIp;
   sshInfo.value = null;

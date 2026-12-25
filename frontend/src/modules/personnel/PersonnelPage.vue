@@ -38,10 +38,9 @@ const error = ref('');
 const updatedAt = ref('-');
 
 /** 筛选后的行；表格 onFilterChange 回传，汇总卡跟着变（原行为） */
-const filteredRows = shallowRef<OwnerStats[]>([]);
-const summary = computed(() => calcOwnerSummary(
-  filteredRows.value.length ? filteredRows.value : owners.value,
-));
+// 用 null 表示「尚未筛选」，空数组表示「筛选后 0 行」
+const filteredRows = shallowRef<OwnerStats[] | null>(null);
+const summary = computed(() => calcOwnerSummary(filteredRows.value ?? owners.value));
 
 /** 详情弹窗状态 */
 const EMPTY_OWNER: OwnerStats = {
@@ -119,7 +118,7 @@ async function load() {
     const list = ((suitesRes as { data?: Suite[] } | null)?.data) || [];
     suites.value = list;
     owners.value = calcOwnerStats(list, calcMaintainerEnvCounts(overviewRes));
-    filteredRows.value = [];
+    filteredRows.value = null;
     updatedAt.value = new Date().toLocaleString('zh-CN');
     await nextTick();
     syncTable(owners.value);

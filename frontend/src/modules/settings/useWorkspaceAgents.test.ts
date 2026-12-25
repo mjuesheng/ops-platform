@@ -565,3 +565,130 @@ describe('竞态：旧响应不覆盖新请求', () => {
     expect(state.knowledgeVerdictOf(1).text).not.toContain('old-error');
   });
 });
+
+describe('低危缺陷回归', () => {
+  it('D226 同步完成后的隐藏定时器在 dispose 时清理', async () => {
+    const state = makeState();
+    await state.load();
+    await flushPromises();
+    const instances: FakeES[] = [];
+    class FakeES {
+      listeners: Record<string, (ev: unknown) => void> = {};
+      close = vi.fn();
+      constructor() { instances.push(this); }
+      addEventListener(name: string, fn: (ev: unknown) => void): void { this.listeners[name] = fn; }
+    }
+    const g = globalThis as unknown as { EventSource?: unknown };
+    const prevES = g.EventSource;
+    g.EventSource = FakeES;
+    vi.useFakeTimers();
+    try {
+      state.syncSkills(1);
+      expect(instances).toHaveLength(1);
+      instances[0].listeners.done({
+        data: JSON.stringify({ ok: true, result: { changed: ['env-ops'] } }),
+      });
+      expect(state.syncStateOf(1).visible).toBe(true);
+      state.dispose();
+      vi.advanceTimersByTime(1300);
+      expect(state.syncStateOf(1).visible).toBe(true);
+    } finally {
+      g.EventSource = prevES;
+      vi.useRealTimers();
+    }
+  });
+
+  it('D228 场景标签保存失败回滚本地 scopeCache', async () => {
+    const state = makeState();
+    await state.load();
+    await flushPromises();
+    api.saveScopeTags.mockRejectedValueOnce(new Error('网络错误'));
+    await state.toggleScopeTag(1, 'scp');
+    expect(state.scopeTagsOf(1)).toEqual(['hci']);
+    expect(toastMock).toHaveBeenCalledWith('场景选择未保存：网络错误', 'warning');
+    api.saveScopeTags.mockResolvedValueOnce({ success: true });
+    await state.toggleScopeTag(1, 'scp');
+    expect(state.scopeTagsOf(1)).toEqual(['hci', 'scp']);
+  });
+
+  it('D229 产品目录加载失败不缓存空结果，下次可重试', async () => {
+    promptMock.mockReturnValue('scg');
+    confirmMock.mockReturnValue(false);
+    api.patchWorkspaceSkill.mockResolvedValue({ success: true });
+    const catalog = vi.fn()
+      .mockRejectedValueOnce(new Error('网络错误'))
+      .mockResolvedValue({ json: async () => ({ items: [{ code: 'HCI' }] }) });
+    window.PlatformProduct = {
+      current: () => 'hci',
+      catalog,
+    } as unknown as typeof window.PlatformProduct;
+    const state = makeState();
+    await state.load();
+    await state.editSkillTags(1, 'env-ops', ['hci']);
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(confirmMock).not.toHaveBeenCalled();
+    await state.editSkillTags(1, 'env-ops', ['hci']);
+    expect(catalog).toHaveBeenCalledTimes(2);
+    expect(confirmMock).toHaveBeenCalledWith(expect.stringContaining('这些不是平台产品：scg'));
+  });
+
+  it('D230 重新加载不清掉未保存的环境变量编辑与技能输入', async () => {
+    const state = makeState();
+    await state.load();
+    state.editRows[1] = [{ env_var: 'OPS_TOKEN', description: '未保存', type: 'codex_env' }];
+    state.setSkillInput(1, 'new-skill');
+    await state.load();
+    expect(state.editRows[1]).toEqual([{ env_var: 'OPS_TOKEN', description: '未保存', type: 'codex_env' }]);
+    expect(state.skillInputValue(1)).toBe('new-skill');
+  });
+
+  it('D233 保存中修改 enabled/interval 时提交与提示仍按提交时的值', async () => {
+    let resolveSave: (value: unknown) => void = () => {};
+    api.saveAutoUpdate.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveSave = resolve; }),
+    );
+    api.getAutoUpdate.mockResolvedValue({
+      success: true,
+      auto_update: { enabled: false, interval_hours: 12 },
+      limits: {},
+      debug: {},
+      resolved_items: [],
+    });
+    const state = makeState();
+    await state.openAutoUpdate(1);
+    const saving = state.saveAutoUpdateDialog();
+    expect(state.autoDialog.saving).toBe(true);
+    state.autoDialog.enabled = true;
+    state.autoDialog.interval = '24';
+    resolveSave({ success: true });
+    await saving;
+    expect(api.saveAutoUpdate).toHaveBeenCalledWith(1, { enabled: false, interval_hours: 12 });
+    expect(toastMock).toHaveBeenCalledWith('已关闭自动更新', 'success');
+  });
+
+  it('D234 调试检查进行中时不重复发起检查，结束后释放 busy', async () => {
+    const state = makeState();
+    await state.load();
+    await flushPromises();
+    api.getWorkspaceSkillsDebug.mockClear();
+    const dbg = state.debugOf(1);
+    dbg.branch = 'dev';
+    dbg.busy = true;
+    await state.debugCheck(1);
+    expect(api.getWorkspaceSkillsDebug).not.toHaveBeenCalled();
+    dbg.busy = false;
+    await state.debugCheck(1);
+    expect(api.getWorkspaceSkillsDebug).toHaveBeenCalledWith(1, { branch: 'dev', tags: ['hci'] });
+    expect(dbg.busy).toBe(false);
+  });
+
+  it('D235 用户信息晚到时 me 随 dfx-user 事件更新', async () => {
+    window.currentUser = null;
+    const state = makeState();
+    expect(state.me.value).toBeNull();
+    window.currentUser = { userid: '2002', name: 'late' };
+    window.dispatchEvent(new CustomEvent('dfx-user', { detail: 'late' }));
+    expect(state.me.value).toBe('2002');
+    state.dispose();
+  });
+});

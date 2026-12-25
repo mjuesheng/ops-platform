@@ -67,6 +67,10 @@ function seriesName(point: RangePoint, index: number): string {
   );
 }
 
+function signatureOf(): string {
+  return props.series.map((point, index) => seriesName(point, index)).join('|');
+}
+
 const hasPoints = () => props.series.some((item) => item.points.length > 0);
 const legendItems = computed(() =>
   props.series.map((point, index) => ({
@@ -153,6 +157,8 @@ function render() {
 
 onMounted(() => {
   if (!el.value) return;
+  // 初始化基线，首次刷新（序列名未变）不再误清空用户隐藏的图例选择
+  lastSignature = signatureOf();
   chart = echarts.init(el.value);
   observer = new ResizeObserver(() => chart?.resize());
   observer.observe(el.value);
@@ -163,10 +169,8 @@ watch(
   () => [props.series, props.unit, props.threshold, ops.theme],
   async () => {
     // 换环境或进程名变化时，旧的隐藏选择不再适用，重置为全部显示
-    const signature = props.series
-      .map((point, index) => seriesName(point, index))
-      .join('|');
-    if (signature !== lastSignature) {
+    const signature = signatureOf();
+    if (lastSignature !== '' && signature !== lastSignature) {
       lastSignature = signature;
       hidden.value = new Set();
     }

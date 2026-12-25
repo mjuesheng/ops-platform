@@ -339,36 +339,36 @@ defineExpose({ reload: () => cred.load() });
   margin-top: 12px;
 }
 
-.cred-host {
+:deep(.cred-host) {
   color: var(--t);
 }
 
-.cred-label {
+:deep(.cred-label) {
   color: var(--t2);
   white-space: nowrap;
 }
 
-.cred-service {
+:deep(.cred-service) {
   white-space: nowrap;
 }
 
-.cred-sep {
+:deep(.cred-sep) {
   color: var(--bd);
 }
 
-.cred-tone-green {
+:deep(.cred-tone-green) {
   color: var(--g);
 }
 
-.cred-tone-muted {
+:deep(.cred-tone-muted) {
   color: var(--t2);
 }
 
-.cred-tone-yellow {
+:deep(.cred-tone-yellow) {
   color: var(--y);
 }
 
-.cred-tone-red {
+:deep(.cred-tone-red) {
   color: var(--r);
 }
 

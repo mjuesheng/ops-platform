@@ -176,6 +176,48 @@ describe('UpdateResourcePoolModal', () => {
     wrapper.unmount();
   });
 
+  it('提交途中关闭并重开弹窗后，旧成功响应不关闭新弹窗也不触发刷新', async () => {
+    let resolveUpdate: () => void = () => undefined;
+    fetchListMock
+      .mockResolvedValueOnce({
+        success: true,
+        data: [recordOf({ cluster_ip: '10.0.0.1', version: '1.0.0' })],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: [recordOf({ cluster_ip: '10.0.0.2', version: '3.0.0' })],
+      });
+    updateMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveUpdate = () => resolve();
+        }),
+    );
+    const wrapper = mountModal(true, '10.0.0.1');
+    await flushPromises();
+
+    await scalarInputs(wrapper)[1].setValue('2.0.0');
+    await updateButton(wrapper)!.trigger('click');
+    await flushPromises();
+    expect(updateMock).toHaveBeenCalledTimes(1);
+
+    await wrapper.setProps({ open: false });
+    await flushPromises();
+    await wrapper.setProps({ open: true, clusterIp: '10.0.0.2' });
+    await flushPromises();
+    expect(fetchListMock).toHaveBeenCalledTimes(2);
+
+    resolveUpdate();
+    await flushPromises();
+    expect(showToast).not.toHaveBeenCalledWith('资源池信息已更新', 'success');
+    expect(wrapper.emitted('updated')).toBeUndefined();
+    expect(wrapper.emitted('close')).toBeUndefined();
+    expect(inputValues(wrapper)[1]).toBe('3.0.0');
+    expect(updateButton(wrapper)?.attributes('disabled')).toBeUndefined();
+
+    wrapper.unmount();
+  });
+
   it('布尔字段被修改后按新值提交（含原为 true 被取消、原为 false 被勾选）', async () => {
     fetchListMock.mockResolvedValue({
       success: true,

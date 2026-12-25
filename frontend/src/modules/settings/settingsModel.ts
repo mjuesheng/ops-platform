@@ -3,7 +3,7 @@
  * 环境变量声明与注入展示、能力场景与调试面板状态。
  * 仅供 frontend/src/modules/settings 使用，不访问接口。
  */
-import type { CredentialRow, EnvVarRequirement, WorkspaceAgent, WorkspaceSkillItem } from '../../api/settings'
+import type { CredentialRow, WorkspaceAgent, WorkspaceSkillItem } from '../../api/settings'
 
 export const TASK_NAME_MAP: Record<string, string> = {
   collect: '日志采集',
@@ -228,17 +228,6 @@ export function buildScheduleDesc(form: ScheduleTaskForm): string {
   const value = parseInt(String(form.intervalValue), 10) || 1
   return form.intervalUnit === 'minutes' ? `每 ${value} 分钟执行` : `每 ${value} 小时执行`
 }
-
-export function validateSyncRuleDraft(rule: { product?: string; version: string; paths: string }): SyncRule | null {
-  if (!rule.version) return null
-  const paths = rule.paths
-    .split(/[,，]/)
-    .map((x) => x.trim())
-    .filter(Boolean)
-  return { product: rule.product || 'HCI', version: rule.version, paths }
-}
-
-export const SYNC_RULE_PRODUCT_NAMES: Record<string, string> = { HCI: 'HCI', SCP: 'SCP', ACG: 'ACG' }
 
 // ---------------- 凭据 ----------------
 
@@ -911,17 +900,6 @@ export function workspaceEnvRequirement(raw: unknown): EnvRequirement | null {
   }
 }
 
-export function normalisedRequirement(req: EnvVarRequirement | EnvRequirement): EnvRequirement {
-  if (typeof req === 'string') return { env_var: req, description: '', type: 'codex_env' }
-  return {
-    env_var: req.env_var || '',
-    description: req.description || '',
-    type: req.type || 'codex_env',
-    source: req.source === 'platform' ? 'platform' : undefined,
-    platform: req.platform || undefined,
-    path: req.path || undefined,
-  }
-}
 
 export function settingsTabFromPage(params: Record<string, string> | undefined | null): SettingsTab | null {
   const raw = params && typeof params.tab === 'string' ? params.tab : ''

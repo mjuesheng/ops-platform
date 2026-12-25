@@ -37,7 +37,6 @@ const props = defineProps<{
   failureId: string;
   row: FailureRow | null;
   failureType: string;
-  processStatus: string;
 }>();
 
 const emit = defineEmits<{
@@ -225,6 +224,10 @@ function removeBug(bugId: string): void {
 function addBlockedBug(): void {
   form.value.blocked_reason_detail = addBugId(blockedDetail(), blockedBugInput.value);
   blockedBugInput.value = '';
+}
+
+function removeBlockedBug(bugId: string): void {
+  form.value.blocked_reason_detail = removeBugId(blockedDetail(), bugId);
 }
 
 async function save(): Promise<void> {
@@ -444,6 +447,12 @@ defineExpose({
                   <div id="classify-blocked-bug-ids" class="classify-chips">
                     <span v-for="bugId in blockedBugIds" :key="bugId" class="classify-chip">
                       {{ bugId }}
+                      <button
+                        type="button"
+                        class="classify-chip-remove"
+                        aria-label="移除BugID"
+                        @click="removeBlockedBug(bugId)"
+                      >✕</button>
                     </span>
                   </div>
                   <input

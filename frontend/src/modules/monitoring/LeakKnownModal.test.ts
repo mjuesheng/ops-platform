@@ -196,6 +196,55 @@ describe('LeakKnownModal · 建议下拉', () => {
     expect(w.findAll('.leak-suggest-item')).toHaveLength(0);
     expect(suggestDisplay(w)).toBe('none');
   });
+
+  it('进程清单失败后再次输入自动重试且不缓存空结果', async () => {
+    mockGetProcesses.mockRejectedValueOnce(new Error('网络错误'));
+    const w = await openModal();
+    expect(messageMock.error).toHaveBeenCalledWith('进程清单加载失败: 网络错误');
+    await w.find('#leak-known-pattern').setValue('G2');
+    await flushPromises();
+    expect(mockGetProcesses).toHaveBeenCalledTimes(2);
+    expect(w.findAll('.leak-suggest-item').map((item) => item.text())).toEqual(['G2H']);
+    expect(suggestDisplay(w)).not.toBe('none');
+    w.unmount();
+  });
+
+  it('清空输入后忽略过期的进程建议响应', async () => {
+    let resolveProcesses: ((value: CodeResult<string[]>) => void) | undefined;
+    mockGetProcesses.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveProcesses = resolve;
+      }),
+    );
+    const w = mount(LeakKnownModal, { props: { show: false } });
+    await w.setProps({ show: true });
+    await flushPromises();
+    const input = w.find('#leak-known-pattern');
+    await input.setValue('G2');
+    await input.setValue('');
+    resolveProcesses?.({ code: 0, data: ['G2H'] });
+    await flushPromises();
+    expect(w.findAll('.leak-suggest-item')).toHaveLength(0);
+    expect(suggestDisplay(w)).toBe('none');
+    w.unmount();
+  });
+
+  it('匹配超过 50 条时键盘高亮只在可见项内循环', async () => {
+    const names = Array.from({ length: 60 }, (_, i) => `proc-${String(i).padStart(2, '0')}`);
+    mockGetProcesses.mockResolvedValue({ code: 0, data: names });
+    const w = await openModal();
+    const input = w.find('#leak-known-pattern');
+    await input.setValue('proc');
+    await flushPromises();
+    const items = w.findAll('.leak-suggest-item');
+    expect(items).toHaveLength(50);
+    await input.trigger('keydown', { key: 'ArrowUp' });
+    expect(items[48].classes()).toContain('lk-suggest-active');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect((input.element as HTMLInputElement).value).toBe(names[48]);
+    w.unmount();
+  });
 });
 
 describe('LeakKnownModal · 添加与移除', () => {

@@ -101,3 +101,19 @@ describe('useScheduleSettings · 同步规则与保存校验', () => {
     expect(cfg.pipeline_sync.cron).toBe('*/2 * * * *');
   });
 });
+
+describe('useScheduleSettings · 加载错误态', () => {
+  it('加载失败记录 loadError 并提示，重试成功后清空', async () => {
+    api.getScheduleConfig.mockRejectedValueOnce(new Error('网络错误'));
+    const state = useScheduleSettings();
+    await state.load();
+    expect(state.loadError.value).toBe('网络错误');
+    expect(state.loading.value).toBe(false);
+    expect(fb.notify).toHaveBeenCalledWith('加载定时配置失败: 网络错误', 'error');
+
+    api.getScheduleConfig.mockResolvedValueOnce({ data: { pipeline_sync: { enabled: true, cron: '0 2 * * *' } } });
+    await state.load();
+    expect(state.loadError.value).toBe('');
+    expect(state.loaded.value).toBe(true);
+  });
+});

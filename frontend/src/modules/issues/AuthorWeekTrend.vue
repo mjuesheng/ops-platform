@@ -61,6 +61,7 @@ const range = computed(() => {
 });
 
 function onRangeChange(value: number | [number, number] | null) {
+  hoverIndex.value = null; // 区间变化后旧的周索引失效
   if (Array.isArray(value) && value.length === 2) {
     rangeValue.value = [
       startOfDay(new Date(value[0])).getTime(),
@@ -78,6 +79,12 @@ const seriesData = computed(() => {
 });
 
 const weeks = computed(() => seriesData.value.starts.length);
+// 防御：模板/计算属性统一钳制
+const safeHoverIndex = computed(() => {
+  const idx = hoverIndex.value;
+  if (idx == null || !weeks.value) return null;
+  return Math.min(weeks.value - 1, Math.max(0, idx));
+});
 const trendSeries = computed(() => buildTrendSeries(seriesData.value.rows, TREND_TOP_N));
 const series = computed(() => trendSeries.value.series);
 const visibleSeries = computed(() => series.value.filter((item) => !hiddenKeys.value.has(item.key)));
@@ -161,7 +168,7 @@ function onChartMove(event: MouseEvent) {
 }
 
 const hoverRows = computed(() => {
-  const index = hoverIndex.value;
+  const index = safeHoverIndex.value;
   if (index == null) return [];
   return visibleSeries.value
     .map((item) => ({ key: item.key, name: item.name, color: item.color, count: item.weeks[index] || 0 }))
@@ -170,14 +177,14 @@ const hoverRows = computed(() => {
 });
 
 const hoverStartText = computed(() => {
-  const index = hoverIndex.value;
+  const index = safeHoverIndex.value;
   if (index == null) return '';
   const start = seriesData.value.starts[index];
   return start ? `${start.getMonth() + 1}/${start.getDate()} 当周` : '';
 });
 
 const hoverLeft = computed(() => {
-  const index = hoverIndex.value;
+  const index = safeHoverIndex.value;
   if (index == null) return '0%';
   return `${(xOf(index) / CHART_WIDTH) * 100}%`;
 });
@@ -250,10 +257,10 @@ const hoverLeft = computed(() => {
             >{{ label.text }}</text>
           </g>
           <line
-            v-if="hoverIndex != null"
+            v-if="safeHoverIndex != null"
             class="issues-trend-hover-line"
-            :x1="xOf(hoverIndex)"
-            :x2="xOf(hoverIndex)"
+            :x1="xOf(safeHoverIndex)"
+            :x2="xOf(safeHoverIndex)"
             :y1="PAD.top"
             :y2="PAD.top + INNER_HEIGHT"
           />
@@ -284,7 +291,7 @@ const hoverLeft = computed(() => {
           </g>
         </svg>
         <div
-          v-if="hoverIndex != null && hoverRows.length"
+          v-if="safeHoverIndex != null && hoverRows.length"
           class="issues-trend-tooltip"
           :style="{ left: hoverLeft }"
         >

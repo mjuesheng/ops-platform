@@ -242,7 +242,7 @@ describe('RegisterResourcePoolModal', () => {
     wrapper.unmount();
   });
 
-  it('SCP 第一步校验必填项与至少一个关联 HCI', async () => {
+  it('SCP 第一步校验必填项，关联 HCI 为可选项', async () => {
     const wrapper = mountModal({ ip: '10.1.1.1', product: 'scp' });
     await flushPromises();
 
@@ -265,12 +265,24 @@ describe('RegisterResourcePoolModal', () => {
 
     await inputByPlaceholder(wrapper, 'acmp 用户密码').setValue('acmp-pass');
     await inputByPlaceholder(wrapper, '如 aCMP5.8.5-2018-01-21_02:22:36').setValue('aCMP5.8.5');
+    showToast.mockClear();
     await buttonByText(wrapper, '预览')!.trigger('click');
-    expect(showToast).toHaveBeenCalledWith(
+    await flushPromises();
+
+    expect(showToast).not.toHaveBeenCalledWith(
       '请至少关联一个 HCI 集群（输入 HCI IP → 查找 UUID）',
       'error',
     );
-    expect(wrapper.text()).toContain('可选：关联纳管的 HCI 集群');
+    expect(wrapper.find('.rp-note-ok').text()).toContain('预览 SCP 资源字段');
+    expect(wrapper.find('.rp-uuid-list').text()).toContain('未关联任何 HCI');
+
+    registerMock.mockResolvedValue('SCP 注册完成');
+    await buttonByText(wrapper, '确认注册')!.trigger('click');
+    await flushPromises();
+    expect(registerMock).toHaveBeenCalledWith(
+      'SCP',
+      expect.objectContaining({ clusters: [] }),
+    );
 
     wrapper.unmount();
   });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_GRID_COLUMNS,
+  MAX_MERGE_COUNT,
   MAX_ROW_COUNT,
   cellKey,
   createDefaultGridDoc,
@@ -308,6 +309,18 @@ describe('planGridModel · 插入/删除行与合并迁移', () => {
     const wide = makeDoc(2, 50);
     expect(insertColumns(wide, 0, 1)).toBe(wide);
     expect(insertColumns(wide, 50, 1)).toBe(wide);
+  });
+
+  it('合并数量达到 MAX_MERGE_COUNT 后 mergeSelection 不再新增合并', () => {
+    let doc = makeDoc(200, 50);
+    for (let i = 0; i < MAX_MERGE_COUNT; i++) {
+      const row = Math.floor(i / 25);
+      const col = (i % 25) * 2;
+      doc = mergeSelection(doc, { r1: row, c1: col, r2: row, c2: col + 1 });
+    }
+    expect(doc.merges).toHaveLength(MAX_MERGE_COUNT);
+    const blocked = mergeSelection(doc, { r1: 150, c1: 0, r2: 150, c2: 1 });
+    expect(blocked).toBe(doc);
   });
 });
 

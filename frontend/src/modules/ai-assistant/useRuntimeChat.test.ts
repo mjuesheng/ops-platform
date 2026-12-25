@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiSessionRecord } from '../../api/aiAssistant';
 import { ApiError } from '../../api/client';
 import {
+  AICHAT_CODEX_POLL_MS,
   EXPERIENCE_SESSION_TITLE,
   RT_SIDEBAR_W_KEY,
   SPECIAL_CHECK_SESSION_TITLE,
@@ -747,5 +748,86 @@ describe('会话列表加载 · 过期响应与工作区校验', () => {
     expect(r.sessions.value).toEqual([]);
     expect(r.listLoading.value).toBe(false);
     expect(r.listError.value).toContain('加载失败');
+  });
+});
+
+describe('外部链接打开方式', () => {
+  it('openInShenma 打开新窗口时带 noopener,noreferrer', () => {
+    const openSpy = vi.fn();
+    vi.stubGlobal('open', openSpy);
+    const r = createRuntime();
+    r.runtimeInfo.value = { session_url: 'https://shenma.example/session/1' } as unknown as typeof r.runtimeInfo.value;
+    r.openInShenma();
+    expect(openSpy).toHaveBeenCalledWith('https://shenma.example/session/1', '_blank', 'noopener,noreferrer');
+  });
+});
+
+describe('Codex 恢复轮询 · 销毁后不再调度', () => {
+  it('销毁时尚未返回的健康检查不再注册恢复轮询', async () => {
+    let resolveStatus: ((value: unknown) => void) | undefined;
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    api.getCodexStatus.mockImplementationOnce(() => new Promise((resolve) => { resolveStatus = resolve; }));
+    await r.loadSessions();
+    expect(resolveStatus).toBeDefined();
+    r.dispose();
+    resolveStatus?.({ recovering: true });
+    await flush();
+    expect(r.codexBanner.value.visible).toBe(false);
+  });
+
+  it('销毁后在途的轮询响应不再刷新列表或重建横幅定时器', async () => {
+    vi.useFakeTimers();
+    try {
+      const r = createRuntime();
+      r.workspaceAgentId.value = '6';
+      api.getCodexStatus.mockResolvedValueOnce({ recovering: true });
+      await r.loadSessions();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(r.codexBanner.value.visible).toBe(true);
+      let resolvePoll: ((value: unknown) => void) | undefined;
+      api.getCodexStatus.mockImplementationOnce(() => new Promise((resolve) => { resolvePoll = resolve; }));
+      await vi.advanceTimersByTimeAsync(AICHAT_CODEX_POLL_MS);
+      expect(resolvePoll).toBeDefined();
+      r.dispose();
+      api.listAiSessions.mockClear();
+      resolvePoll?.({ alive: true });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(api.listAiSessions).not.toHaveBeenCalled();
+      expect(r.codexBanner.value.kind).not.toBe('ok');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('SSE 过期回调不污染新会话状态', () => {
+  it('旧会话 message.updated 的异步刷新完成时不复位新会话生成态', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    mockSessionApi([PARENT, LONE]);
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    r.setMessagesBox(document.createElement('div'));
+    await r.selectSession('p1');
+    const es = FakeEventSource.instances[0];
+    let resolveReload: ((value: unknown) => void) | undefined;
+    api.getSessionMessages.mockImplementationOnce(() => new Promise((resolve) => { resolveReload = resolve; }));
+    es.onmessage?.({ data: JSON.stringify({
+      type: 'message.updated',
+      properties: { sessionID: 'p1', info: { id: 'm1', role: 'assistant', time: { completed: 1 } } },
+    }) } as MessageEvent<string>);
+    expect(resolveReload).toBeDefined();
+    await r.selectSession('p2');
+    await flush();
+    r.generating.value = true;
+    resolveReload?.([]);
+    await flush();
+    await flush();
+    expect(r.currentCid.value).toBe('p2');
+    expect(r.generating.value).toBe(true);
   });
 });

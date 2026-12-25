@@ -157,4 +157,48 @@ describe('RepoIssuesView 仓库拉取', () => {
     expect(wrapper.find('.mock-issue-table').attributes('data-rows')).toBe('2');
     wrapper.unmount();
   });
+
+  it('仓库列表清空时作废在途请求，过期响应不再写回列表', async () => {
+    let resolveFirst: (value: RepoIssuesResult) => void = () => {};
+    mocks.getRepoIssues.mockImplementationOnce(
+      () =>
+        new Promise<RepoIssuesResult>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const wrapper = mount(RepoIssuesView, { props: { repos } });
+    await flushPromises();
+
+    await wrapper.setProps({ repos: [] });
+    await flushPromises();
+    expect(wrapper.find('.issues-repo-empty').exists()).toBe(true);
+
+    resolveFirst(result([makeIssue(1)]));
+    await flushPromises();
+    expect(wrapper.find('.issues-repo-empty').exists()).toBe(true);
+    expect(wrapper.find('.mock-issue-table').exists()).toBe(false);
+    expect(wrapper.find('.issues-repo-alert').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('仓库列表清空时作废在途请求，过期错误不再展示告警', async () => {
+    let rejectFirst: (reason?: unknown) => void = () => {};
+    mocks.getRepoIssues.mockImplementationOnce(
+      () =>
+        new Promise<RepoIssuesResult>((_resolve, reject) => {
+          rejectFirst = reject;
+        }),
+    );
+    const wrapper = mount(RepoIssuesView, { props: { repos } });
+    await flushPromises();
+
+    await wrapper.setProps({ repos: [] });
+    await flushPromises();
+    rejectFirst(new Error('旧仓库拉取失败'));
+    await flushPromises();
+
+    expect(wrapper.find('.issues-repo-alert').exists()).toBe(false);
+    expect(wrapper.find('.issues-repo-empty').exists()).toBe(true);
+    wrapper.unmount();
+  });
 });

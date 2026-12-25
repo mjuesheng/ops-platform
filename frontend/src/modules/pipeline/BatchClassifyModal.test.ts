@@ -202,4 +202,63 @@ describe('BatchClassifyModal · 在途提交失效与行数', () => {
     expect(toastMock).toHaveBeenCalledWith('批量分类完成，更新 2 条（精确匹配勾选的 2 条）', 'success');
     expect(wrapper.emitted('submitted')).toEqual([[2]]);
   });
+
+  it('切换测试结果时清理关联字段，不把旧失败分类/处理结果写入载荷', async () => {
+    mockGetOptions.mockResolvedValueOnce({
+      ...OPTIONS,
+      test_result_options: [
+        { value: 'auto_failed', label: '自动化失败' },
+        { value: 'block', label: '阻塞' },
+      ],
+    });
+    const wrapper = await mountOpenModal();
+    await fillForm(wrapper);
+    await wrapper
+      .find('input[type="radio"][name="batch-classify-test-result"][value="block"]')
+      .setValue(true);
+    await wrapper.find('#batch-classify-blocked-reason').setValue('env');
+    await button(wrapper, '提交').trigger('click');
+    await flushPromises();
+
+    const payload = mockBatchMarkFailures.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(payload.test_result).toBe('block');
+    expect(payload.test_result_detail).toEqual({
+      failed_reason: '',
+      failed_reason_detail: {},
+      blocked_reason: 'env',
+      blocked_reason_detail: '',
+    });
+    expect(payload.handle_result).toBe('unhandle');
+  });
+
+  it('从阻塞切回自动化失败时清空阻塞原因并重置处理结果', async () => {
+    mockGetOptions.mockResolvedValueOnce({
+      ...OPTIONS,
+      test_result_options: [
+        { value: 'auto_failed', label: '自动化失败' },
+        { value: 'block', label: '阻塞' },
+      ],
+    });
+    const wrapper = await mountOpenModal();
+    await wrapper
+      .find('input[type="radio"][name="batch-classify-test-result"][value="block"]')
+      .setValue(true);
+    await wrapper.find('#batch-classify-blocked-reason').setValue('env');
+    await wrapper
+      .find('input[type="radio"][name="batch-classify-test-result"][value="auto_failed"]')
+      .setValue(true);
+    await fillForm(wrapper);
+    await button(wrapper, '提交').trigger('click');
+    await flushPromises();
+
+    const payload = mockBatchMarkFailures.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(payload.test_result).toBe('auto_failed');
+    expect(payload.test_result_detail).toEqual({
+      failed_reason: 'product_bug',
+      failed_reason_detail: {},
+      blocked_reason: '',
+      blocked_reason_detail: '',
+    });
+    expect(payload.handle_result).toBe('handled');
+  });
 });

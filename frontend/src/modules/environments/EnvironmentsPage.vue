@@ -1816,7 +1816,7 @@ async function runBatchDelete(keys: string[]): Promise<void> {
   batchBusy.value = true;
   try {
     const { removed, failed } = await batchRemoveEnvironments(keys);
-    if (removed) {
+    if (removed && !failed) {
       const next = new Set(selectedKeys.value);
       for (const key of keys) next.delete(key);
       selectedKeys.value = next;

@@ -63,7 +63,7 @@ function onCancel(): void {
             id="wa-auto-enabled"
             type="checkbox"
             :checked="dlg.enabled"
-            :disabled="dlg.enableLocked"
+            :disabled="dlg.enableLocked || dlg.saving"
             @change="onEnabled"
           >
           开启自动更新
@@ -76,7 +76,7 @@ function onCancel(): void {
           :max="dlg.max"
           step="1"
           :value="dlg.interval"
-          :disabled="dlg.enableLocked"
+          :disabled="dlg.enableLocked || dlg.saving"
           @input="onInterval"
         >
         <span class="wa-auto-interval-hint">小时检查一次（{{ dlg.min }}–{{ dlg.max }}）</span>

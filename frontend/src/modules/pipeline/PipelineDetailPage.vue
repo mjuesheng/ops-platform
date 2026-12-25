@@ -629,7 +629,9 @@ async function doSyncBuilds(): Promise<void> {
   try {
     const result = await syncPipelineBuildsById(pipelineId.value);
     if (!active) return;
-    showToast(buildSyncSummaryText(result), 'success');
+    const failed =
+      result.success === false || (Array.isArray(result.errors) && result.errors.length > 0);
+    showToast(buildSyncSummaryText(result), failed ? 'error' : 'success');
     await Promise.all([loadEnvStats(), loadLatestBuild(), loadAllCases()]);
   } catch (error) {
     if (!active) return;
@@ -866,7 +868,7 @@ function renderFailureCard(
           class: 'pd-action-btn',
           size: 'small',
           onClick: () => {
-            window.open(String(detail.issue_url), '_blank');
+            window.open(String(detail.issue_url), '_blank', 'noopener,noreferrer');
           },
         },
         () => '查看Issue',
@@ -982,6 +984,10 @@ function activate(): void {
   const id = resolvePipelineId(params);
   if (!id) {
     missingId.value = true;
+    tpLoading.value = false;
+    envLoading.value = false;
+    latestLoading.value = false;
+    casesLoading.value = false;
     return;
   }
   pipelineId.value = id;

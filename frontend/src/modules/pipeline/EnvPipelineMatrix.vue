@@ -30,12 +30,26 @@ const timeRange = ref<EnvPipelineTimeRange>('today');
 const loading = ref(false);
 const error = ref('');
 const loaded = ref(false);
+const now = ref(new Date());
 
 let pending: Promise<void> | null = null;
 let requestSeq = 0;
 let disposed = false;
+let midnightTimer: ReturnType<typeof setTimeout> | null = null;
 
-const model = computed(() => buildEnvMatrixModel(matrixRows.value, timeRange.value));
+const model = computed(() => buildEnvMatrixModel(matrixRows.value, timeRange.value, now.value));
+
+function scheduleMidnightRefresh(): void {
+  const current = new Date();
+  const nextMidnight = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1, 0, 0, 0, 0);
+  midnightTimer = setTimeout(() => {
+    if (disposed) return;
+    now.value = new Date();
+    scheduleMidnightRefresh();
+  }, Math.max(1000, nextMidnight.getTime() - current.getTime()));
+}
+
+scheduleMidnightRefresh();
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -95,6 +109,8 @@ onBeforeUnmount(() => {
   disposed = true;
   requestSeq += 1;
   pending = null;
+  if (midnightTimer !== null) clearTimeout(midnightTimer);
+  midnightTimer = null;
 });
 
 defineExpose({ load, setTimeRange });

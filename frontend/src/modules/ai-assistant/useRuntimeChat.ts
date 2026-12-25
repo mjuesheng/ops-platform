@@ -402,9 +402,11 @@ export function useRuntimeChat() {
   }
 
   async function checkCodexHealth(): Promise<void> {
+    if (destroyed) return;
     if (codexWatchTimer) return;
     try {
       const data = await getCodexStatus(workspaceAgentId.value);
+      if (destroyed) return;
       if (data.recovering) watchCodexRecovery();
     } catch {
       /* 探活失败不打扰用户：会话列表本身可能仍可用 */
@@ -412,11 +414,12 @@ export function useRuntimeChat() {
   }
 
   function watchCodexRecovery(): void {
-    if (codexWatchTimer) return;
+    if (destroyed || codexWatchTimer) return;
     codexWatchCount = 0;
     showCodexBanner('warn', 'codex 连接异常，平台正在自动重启执行机 agent（约 1 分钟内）。'
       + '恢复期间会话历史可能显示不全，请稍候…');
     const tick = async (): Promise<void> => {
+      if (destroyed) return;
       codexWatchCount += 1;
       let data: { alive?: boolean } | null = null;
       try {
@@ -424,11 +427,16 @@ export function useRuntimeChat() {
       } catch {
         /* 网络抖动继续轮询 */
       }
+      if (destroyed) return;
       if (data && data.alive) {
         stopCodexWatch();
         showCodexBanner('ok', 'codex 连接已恢复，正在刷新会话列表…');
         await loadSessions();
-        setTimeout(() => hideCodexBanner(), 4000);
+        if (destroyed) return;
+        codexBannerTimer = setTimeout(() => {
+          codexBannerTimer = null;
+          hideCodexBanner();
+        }, 4000);
         return;
       }
       if (codexWatchCount >= AICHAT_CODEX_POLL_MAX) {
@@ -470,7 +478,7 @@ export function useRuntimeChat() {
       window.alert('暂无可用运行时，请先初始化 csc');
       return;
     }
-    window.open(info.session_url, '_blank');
+    window.open(info.session_url, '_blank', 'noopener,noreferrer');
   }
 
   async function loadWorkspaces(): Promise<void> {
@@ -742,7 +750,10 @@ export function useRuntimeChat() {
         const info = (p.info || {}) as { id?: string; role?: string; time?: { completed?: number } };
         if (info.role === 'assistant') ensureMsgEl(info.id);
         if (info.time?.completed) {
-          void reloadLatest().then(() => setGenerating(false));
+          const doneCid = currentCid.value;
+          void reloadLatest().then(() => {
+            if (currentCid.value === doneCid) setGenerating(false);
+          });
           void refreshSessionTitles();
         }
         break;

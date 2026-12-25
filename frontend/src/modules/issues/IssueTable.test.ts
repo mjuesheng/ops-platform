@@ -93,4 +93,30 @@ describe('IssueTable 展开行描述', () => {
     expect(wrapper.find('.issues-row-detail-text').text()).toContain('（无描述）');
     wrapper.unmount();
   });
+
+  it('loadDescription 失败不写缓存，再次展开时重试加载', async () => {
+    const loader = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce('重试成功');
+    const wrapper = mount(IssueTable, {
+      props: { rows: [makeRow()], loadDescription: loader },
+    });
+    await nextTick();
+
+    await wrapper.find('.n-data-table-expand-trigger').trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('.issues-row-detail-text').text()).toContain('（无描述）');
+
+    await wrapper.find('.n-data-table-expand-trigger').trigger('click');
+    await nextTick();
+    await wrapper.find('.n-data-table-expand-trigger').trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('.issues-row-detail-text').text()).toContain('重试成功');
+    wrapper.unmount();
+  });
 });

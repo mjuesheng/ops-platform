@@ -253,6 +253,63 @@ describe('SceneWorkspace 测试场景工作区', () => {
     expect(api.getTestScenes).toHaveBeenCalledTimes(2);
   });
 
+  it('强制刷新失败后允许后续非强制 load 重新加载', async () => {
+    await loadWorkspace();
+    api.getTestScenes.mockRejectedValueOnce(new Error('网络异常'));
+    await (wrapper!.vm as unknown as { refresh: () => Promise<void> }).refresh();
+    await flushPromises();
+    expect(wrapper!.text()).toContain('加载失败: 网络异常');
+    const before = api.getTestScenes.mock.calls.length;
+    await (wrapper!.vm as unknown as { load: (force?: boolean) => Promise<void> }).load();
+    await flushPromises();
+    await nextTick();
+    expect(api.getTestScenes.mock.calls.length).toBe(before + 1);
+    expect(wrapper!.find('#scene-count').text()).toBe('共 2 个场景');
+  });
+
+  it('多场景并发启用禁用时各自保持加载态并累计结果弹窗', async () => {
+    api.getTestScenes.mockResolvedValue({
+      success: true,
+      data: [
+        sceneOne,
+        {
+          ...sceneTwo,
+          pipelines: [{ pipeline_id: 201, pipeline_info_id: 2001, name: '流水线C', is_active: 1 }],
+        },
+      ],
+    });
+    await loadWorkspace();
+    dialogMock.warning.mockImplementation((options: { onPositiveClick?: () => void }) => {
+      options.onPositiveClick?.();
+    });
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    api.batchEditPipelines
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+    const toggleButton = (id: number) => {
+      const card = wrapper!.find(`.scene-card[data-scene-id="${id}"]`);
+      return card.findAll('button').find((b) => b.text().includes('禁用场景'))!;
+    };
+    await toggleButton(1).trigger('click');
+    await toggleButton(2).trigger('click');
+    expect(toggleButton(1).attributes('disabled')).toBeDefined();
+    expect(toggleButton(2).attributes('disabled')).toBeDefined();
+
+    resolveFirst({ success: [{ name: '流水线A' }], failed: [{ name: '流水线B', error: '权限不足' }] });
+    await flushPromises();
+    expect(toggleButton(1).attributes('disabled')).toBeUndefined();
+    expect(toggleButton(2).attributes('disabled')).toBeDefined();
+
+    resolveSecond({ success: [{ name: '流水线C' }], failed: [{ name: '流水线D', error: '超时' }] });
+    await flushPromises();
+    const modal = wrapper!.find('.scene-test-modal-stub');
+    expect(modal.exists()).toBe(true);
+    expect(modal.attributes('data-title')).toBe('禁用结果：成功 2 / 失败 2');
+    expect(modal.text()).toContain('✗ 流水线B: 权限不足');
+    expect(modal.text()).toContain('✗ 流水线D: 超时');
+  });
+
   it('刷新按钮触发强制刷新', async () => {
     await loadWorkspace();
     const refreshBtn = wrapper!.findAll('button').find((b) => b.text().includes('刷新'));

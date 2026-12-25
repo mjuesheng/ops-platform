@@ -76,7 +76,24 @@ export function envOpsLoad(): void {
 
 export function envOpsSave(): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(envOpsTasks.value.slice(0, KEEP)));
+    const merged = new Map<string, EnvOpsTask>();
+    for (const task of envOpsTasks.value) merged.set(task.id, task);
+    let stored: unknown;
+    try {
+      stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    } catch {
+      stored = [];
+    }
+    for (const item of Array.isArray(stored) ? stored : []) {
+      if (isTask(item) && item.status === 'running' && !merged.has(item.id)) {
+        merged.set(item.id, item);
+      }
+    }
+    const list = [...merged.values()]
+      .sort((a, b) => (Number(b.startedAt) || 0) - (Number(a.startedAt) || 0))
+      .slice(0, KEEP);
+    envOpsTasks.value = list;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
   } catch {
     /* 存储不可用时忽略 */
   }
@@ -122,13 +139,18 @@ export function envOpsFinish(
 }
 
 /** 更新指定 gc 任务进度；完成时写入汇总文案并结束任务。 */
-export function envOpsSyncGc(clusterIp: string, _task: EnvOpsTask, data: { items?: unknown[]; done?: boolean }): void {
+export function envOpsSyncGc(clusterIp: string, task: EnvOpsTask, data: { items?: unknown[]; done?: boolean }): void {
   const items = Array.isArray(data.items) ? data.items : [];
-  const target = envOpsTasks.value.find(
-    (item) => item.kind === 'gc' && item.target === clusterIp && item.status === 'running',
-  );
-  if (!target) return;
-  const active = target;
+  const active =
+    envOpsTasks.value.find((item) => item.id === task.id) ??
+    envOpsTasks.value.find(
+      (item) =>
+        item.kind === 'gc' &&
+        item.target === clusterIp &&
+        item.taskId === task.taskId &&
+        item.status === 'running',
+    );
+  if (!active) return;
   if (items.length) {
     active.items = items;
     active.total = items.length;

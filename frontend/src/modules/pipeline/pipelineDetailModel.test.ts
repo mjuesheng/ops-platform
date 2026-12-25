@@ -277,6 +277,26 @@ describe('pipelineDetailModel · 筛选与过滤', () => {
     expect(details[1].cf_count).toBe(1);
   });
 
+  it('无日期范围时仅按原因筛选，cf_time_list 截断不覆盖 cf_count', () => {
+    const data = [
+      makeCase({
+        id: 1,
+        failure_details: [
+          makeDetail({
+            failure_id: 9,
+            failure_reason: '其他错误',
+            cf_count: 500,
+            cf_time_list: ['2026-06-15 09:30:00', '2026-06-14 09:30:00'],
+          }),
+        ],
+      }),
+    ];
+    const result = applyPipelineFilters(data, { ...NO_FILTER, reasonFilter: '其他错误' }, true);
+    expect(result).toHaveLength(1);
+    expect(result[0].failure_details?.[0].cf_count).toBe(500);
+    expect(result[0].failure_details?.[0].cf_time_list).toHaveLength(2);
+  });
+
   it('cf 记录缺时间时回退该构建的 start_time 判断时间范围', () => {
     const data = [
       makeCase({

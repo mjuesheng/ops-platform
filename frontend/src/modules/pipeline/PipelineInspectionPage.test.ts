@@ -536,6 +536,52 @@ describe('PipelineInspectionPage · AI 分析进度与轮询', () => {
     expect(toastMock).not.toHaveBeenCalledWith('AI 分析完成', 'success');
     expect(w.find('#pipeline-insp-ai-container').text()).not.toContain('用例AI');
   });
+
+  it('轮询回调慢于 2 秒时不重入，不会重复拉取或重复提示', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const progress = {
+      analyzed: 0,
+      skipped: 0,
+      failed: 0,
+      total: 2,
+      startedAt: new Date().toISOString(),
+      currentGroups: [],
+    };
+    let resolveStatus!: (value: unknown) => void;
+    const statusPromise = new Promise((resolve) => {
+      resolveStatus = resolve;
+    });
+    api.getInspectionAnalyzeStatus
+      .mockResolvedValueOnce({ running: true, progress })
+      .mockReturnValueOnce(statusPromise)
+      .mockResolvedValueOnce({ running: false });
+    const w = await mountAndActivate();
+    await w.find('#pipeline-insp-tab-ai').trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect(api.getInspectionAnalyzeStatus).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(2000);
+    await flushPromises();
+    expect(api.getInspectionAnalyzeStatus).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(2000);
+    await flushPromises();
+    expect(api.getInspectionAnalyzeStatus).toHaveBeenCalledTimes(2);
+
+    resolveStatus({ running: false });
+    await flushPromises();
+    await flushPromises();
+    expect(api.getInspectionAiAnalysis).toHaveBeenCalledTimes(1);
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(toastMock).toHaveBeenCalledWith('AI 分析完成', 'success');
+
+    vi.advanceTimersByTime(4000);
+    await flushPromises();
+    expect(api.getInspectionAnalyzeStatus).toHaveBeenCalledTimes(2);
+    expect(api.getInspectionAiAnalysis).toHaveBeenCalledTimes(1);
+    expect(toastMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('PipelineInspectionPage · 生命周期与清理', () => {

@@ -351,8 +351,10 @@ describe('GcModal', () => {
     await wrapper.find('.env-dialog-close').trigger('click');
     expect(wrapper.emitted('close')).toBeTruthy();
 
-    vi.advanceTimersByTime(6000);
-    await flushPromises();
+    for (let i = 0; i < 3; i++) {
+      vi.advanceTimersByTime(2000);
+      await flushPromises();
+    }
     expect(fetchGcStatusMock).toHaveBeenCalledTimes(4);
     expect(gcProgressStates.value.t1).toBeTruthy();
     expect(envOpsTasks.value[0].status).toBe('running');
@@ -374,8 +376,10 @@ describe('GcModal', () => {
 
     await wrapper.setProps({ open: false });
     await flushPromises();
-    vi.advanceTimersByTime(6000);
-    await flushPromises();
+    for (let i = 0; i < 3; i++) {
+      vi.advanceTimersByTime(2000);
+      await flushPromises();
+    }
     expect(fetchGcStatusMock).toHaveBeenCalledTimes(4);
 
     await wrapper.setProps({ open: true });
@@ -495,8 +499,10 @@ describe('GcModal', () => {
     expect(fetchGcStatusMock).toHaveBeenCalledTimes(1);
 
     wrapper.unmount();
-    vi.advanceTimersByTime(4000);
-    await flushPromises();
+    for (let i = 0; i < 2; i++) {
+      vi.advanceTimersByTime(2000);
+      await flushPromises();
+    }
     expect(fetchGcStatusMock).toHaveBeenCalledTimes(3);
     expect(gcProgressStates.value.t1.items).toHaveLength(1);
     expect(envOpsTasks.value[0].done).toBe(1);

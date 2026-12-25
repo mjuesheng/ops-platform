@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import SpecialCheckPage from './SpecialCheckPage.vue';
+import SpecialCheckDetail from './SpecialCheckDetail.vue';
 
 const ITEMS = [
   {
@@ -329,6 +330,118 @@ describe('SpecialCheckPage · 加载与列表', () => {
     const meta = w.find('#sc-meta');
     expect(meta.text()).toContain('加载失败：boom');
     expect(meta.classes()).toContain('sc-meta-error');
+    w.unmount();
+  });
+
+  it('隐藏带筛选的列时清理筛选状态，列表恢复且“清除筛选”消失', async () => {
+    const w = await mountPage();
+    const envTh = [...document.querySelectorAll('#sc-table thead th')]
+      .find((th) => th.textContent?.trim().startsWith('环境类型')) as HTMLElement;
+    (envTh.querySelector('.n-data-table-filter') as HTMLElement)
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flushPromises();
+    const popover = [...document.querySelectorAll('.n-popover')]
+      .filter((p) => (p as HTMLElement).style.display !== 'none' && (p.textContent || '').includes('SCP'))
+      .pop() as HTMLElement;
+    const checkbox = [...popover.querySelectorAll('.n-checkbox')]
+      .find((c) => c.textContent?.trim() === 'SCP') as HTMLElement;
+    checkbox.click();
+    await flushPromises();
+    const confirm = [...popover.querySelectorAll('button')]
+      .find((b) => /确认|Confirm/i.test(b.textContent || '')) as HTMLButtonElement;
+    confirm.click();
+    await flushPromises();
+    expect(w.text()).not.toContain('检查项 1');
+    expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(true);
+
+    const colBtn = w.findAll('button').find((b) => b.text().trim() === '列设置')!;
+    await colBtn.trigger('click');
+    await flushPromises();
+    const picker = [...document.querySelectorAll('.n-popover')]
+      .find((p) => (p as HTMLElement).style.display !== 'none' && (p.textContent || '').includes('选择显示列')) as HTMLElement;
+    const envCb = [...picker.querySelectorAll('.n-checkbox')]
+      .find((c) => c.textContent?.trim() === '环境类型') as HTMLElement;
+    envCb.click();
+    await flushPromises();
+
+    expect(w.text()).toContain('检查项 1');
+    expect(w.text()).toContain('检查项 2');
+    expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(false);
+    w.unmount();
+  });
+
+  it('隐藏当前排序列时清理排序状态，“清除筛选”不再残留', async () => {
+    const w = await mountPage();
+    const nameTh = [...document.querySelectorAll('#sc-table thead th')]
+      .find((th) => th.textContent?.trim().startsWith('名称')) as HTMLElement;
+    (nameTh.querySelector('.n-data-table-sorter') as HTMLElement)
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flushPromises();
+    expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(true);
+
+    const colBtn = w.findAll('button').find((b) => b.text().trim() === '列设置')!;
+    await colBtn.trigger('click');
+    await flushPromises();
+    const picker = [...document.querySelectorAll('.n-popover')]
+      .find((p) => (p as HTMLElement).style.display !== 'none' && (p.textContent || '').includes('选择显示列')) as HTMLElement;
+    const nameCb = [...picker.querySelectorAll('.n-checkbox')]
+      .find((c) => c.textContent?.trim() === '名称') as HTMLElement;
+    nameCb.click();
+    await flushPromises();
+
+    expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(false);
+    w.unmount();
+  });
+
+  it('重载后页码复位到第 1 页，不残留越界页码与“清除筛选”', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({
+      ...ITEMS[0],
+      id: `SC-${String(i + 1).padStart(2, '0')}`,
+      name: `检查项 ${i + 1}`,
+    }));
+    let current = many;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/testclaw/special-checks') {
+        return response({ success: true, items: current, revision, syncedAt: '2026-11-24T08:00:00Z' });
+      }
+      return response({ success: false, error: 'not found' }, false);
+    });
+    const w = await mountPage();
+    const page2 = [...document.querySelectorAll('.n-pagination-item')]
+      .find((el) => el.textContent?.trim() === '2') as HTMLElement;
+    expect(page2).toBeTruthy();
+    page2.click();
+    await flushPromises();
+    expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(true);
+
+    current = ITEMS;
+    window.dispatchEvent(new Event('special-check-activate'));
+    await flushPromises();
+    await flushPromises();
+    const pager = document.querySelector('.n-data-table__pagination')?.textContent || '';
+    expect(pager).toContain('第 1–3 条');
+    expect(pager).not.toContain('第 21–');
+    expect(w.findAll('button').some((b) => b.text().includes('清除筛选'))).toBe(false);
+    w.unmount();
+  });
+
+  it('剪贴板降级复制失败时不提示已复制，并提示手动复制', async () => {
+    const showToast = vi.fn();
+    (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast = showToast;
+    Object.defineProperty(document, 'execCommand', {
+      value: vi.fn(() => false),
+      configurable: true,
+    });
+    const w = await mountPage();
+    const detailBtn = w.findAll('button').find((b) => b.text().trim() === '详情')!;
+    await detailBtn.trigger('click');
+    await flushPromises();
+    await flushPromises();
+    w.findComponent(SpecialCheckDetail).vm.$emit('copy', '核对配置命令', 'echo hi');
+    await flushPromises();
+    expect(showToast).toHaveBeenCalledWith('复制失败，请手动选择内容复制', 'error');
+    expect(w.findComponent(SpecialCheckDetail).props('copiedTitle')).toBe('');
+    delete (document as unknown as { execCommand?: unknown }).execCommand;
     w.unmount();
   });
 });

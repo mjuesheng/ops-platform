@@ -61,6 +61,8 @@ watch(
   (project) => {
     if (project) void loadRepoIssues(project);
     else {
+      requestSeq++;
+      loading.value = false;
       rows.value = [];
       total.value = 0;
       error.value = '';

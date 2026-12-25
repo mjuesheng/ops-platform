@@ -27,7 +27,7 @@ function ownershipValidate(body: unknown, ok: boolean): string | null {
 }
 
 export function getSystemInfo(): Promise<SystemInfo> {
-  return apiJson<SystemInfo>('/api/system-info', { validate: () => null });
+  return apiJson<SystemInfo>('/api/system-info', { parse: 'json-safe', validate: () => null });
 }
 
 export function getOwnershipAssignments(): Promise<{ items: OwnershipAssignmentItem[] }> {

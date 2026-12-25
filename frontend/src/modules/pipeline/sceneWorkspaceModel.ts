@@ -326,7 +326,7 @@ export function buildAddPipelineTree(
   const grouped = new Map<string, Map<string, PipelineTreeItem[]>>();
   for (const p of pipelines) {
     const version = p.version || '未分类版本';
-    const type = getTypeName(p.suite_type) || '未分类类型';
+    const type = p.suite_type ? getTypeName(p.suite_type) : '未分类类型';
     const id = String(p.pipeline_id ?? '');
     const name = p.name || id;
     const existing = existingIds.has(id);
@@ -935,9 +935,20 @@ export function validateAllCustomSchedules(
 ): string | null {
   for (const env of envs) {
     const sched = schedules[env];
-    if (!sched || sched.mode !== 'custom') continue;
-    const error = validateCustomScheduleTasks(env, sched.customTasks || []);
-    if (error) return error;
+    if (!sched) continue;
+    if (sched.mode === 'custom') {
+      const error = validateCustomScheduleTasks(env, sched.customTasks || []);
+      if (error) return error;
+      continue;
+    }
+    const st = sched.startTime || '00:00:00';
+    if (!/^\d{1,2}:\d{2}(:\d{2})?$/.test(st)) {
+      return `环境 ${env}: 起始时间格式应为 HH:MM 或 HH:MM:SS`;
+    }
+    const [h, m, s = 0] = st.split(':').map((x) => Number(x));
+    if (h > 23 || m > 59 || s > 59) {
+      return `环境 ${env}: 起始时间 "${st}" 超出有效范围`;
+    }
   }
   return null;
 }

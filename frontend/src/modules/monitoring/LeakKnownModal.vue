@@ -25,7 +25,7 @@ const suggestVisible = ref(false);
 const matches = ref<string[]>([]);
 const highlightIdx = ref(-1);
 const processes = ref<string[] | null>(null);
-let processesPending: Promise<string[]> | null = null;
+let processesPending: Promise<string[] | null> | null = null;
 let inputSeq = 0;
 
 const items = ref<LeakKnownItem[]>([]);
@@ -45,11 +45,20 @@ async function ensureProcesses(): Promise<void> {
   if (processes.value !== null) return;
   if (!processesPending) {
     processesPending = getAllPrometheusProcesses()
-      .then((res) => (res.code === 0 && res.data ? res.data : []))
-      .catch(() => [] as string[])
-      .then((list) => {
-        processes.value = list;
-        return list;
+      .then((res) => {
+        if (res.code !== 0 || !res.data) {
+          message.error(`进程清单加载失败: ${res.msg || '未知错误'}`);
+          return null;
+        }
+        processes.value = res.data;
+        return res.data;
+      })
+      .catch((err) => {
+        message.error(`进程清单加载失败: ${errorMessage(err)}`);
+        return null;
+      })
+      .finally(() => {
+        processesPending = null;
       });
   }
   await processesPending;
@@ -72,9 +81,12 @@ async function onPatternInput(event: Event): Promise<void> {
   const el = event.target as HTMLInputElement;
   pattern.value = el.value;
   hideSuggest();
-  const val = el.value.trim();
-  if (!val) return;
   const seq = ++inputSeq;
+  const val = el.value.trim();
+  if (!val) {
+    matches.value = [];
+    return;
+  }
   await ensureProcesses();
   if (seq !== inputSeq) return;
   const lower = val.toLowerCase();
@@ -89,7 +101,7 @@ async function onPatternInput(event: Event): Promise<void> {
 }
 
 function onPatternKeydown(event: KeyboardEvent): void {
-  const count = matches.value.length;
+  const count = shownMatches.value.length;
   if (event.key === 'ArrowDown') {
     event.preventDefault();
     if (count) highlightIdx.value = (highlightIdx.value + 1) % count;
@@ -97,7 +109,7 @@ function onPatternKeydown(event: KeyboardEvent): void {
     event.preventDefault();
     if (count) highlightIdx.value = (highlightIdx.value - 1 + count) % count;
   } else if (event.key === 'Enter') {
-    if (highlightIdx.value >= 0 && matches.value[highlightIdx.value]) {
+    if (highlightIdx.value >= 0 && shownMatches.value[highlightIdx.value]) {
       selectItem(highlightIdx.value);
     } else {
       void addKnown();

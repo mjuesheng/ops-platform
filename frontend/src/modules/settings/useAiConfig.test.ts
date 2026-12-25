@@ -71,3 +71,42 @@ describe('useAiConfig · temperature 边界值', () => {
     expect(state.temperature.value).toBe(0);
   });
 });
+
+describe('useAiConfig · 加载竞态与失败保护', () => {
+  it('旧 load 响应迟到不覆盖新响应', async () => {
+    let resolveFirst: (value: unknown) => void = () => {};
+    const first = new Promise((resolve) => { resolveFirst = resolve; });
+    api.getSettingsAiConfig
+      .mockImplementationOnce(() => first)
+      .mockResolvedValueOnce({
+        config: { settings: { temperature: 0.9, max_tokens: 500, stream: true }, quick_actions: [] },
+      });
+    const state = useAiConfig();
+    const p1 = state.load();
+    const p2 = state.load();
+    await p2;
+    resolveFirst({
+      config: { settings: { temperature: 0.1, max_tokens: 9999, stream: false }, quick_actions: [] },
+    });
+    await p1;
+    expect(state.temperature.value).toBe(0.9);
+    expect(state.maxTokens.value).toBe(500);
+    expect(state.stream.value).toBe(true);
+    expect(state.loading.value).toBe(false);
+  });
+
+  it('加载失败不重置正在编辑的表单并结束 loading', async () => {
+    api.getSettingsAiConfig.mockResolvedValueOnce({
+      config: { settings: { temperature: 0.7, max_tokens: 2000 }, quick_actions: [] },
+    });
+    const state = useAiConfig();
+    await state.load();
+    state.temperature.value = 0.33;
+    state.maxTokens.value = 123;
+    api.getSettingsAiConfig.mockRejectedValueOnce(new Error('网络错误'));
+    await state.load();
+    expect(state.temperature.value).toBe(0.33);
+    expect(state.maxTokens.value).toBe(123);
+    expect(state.loading.value).toBe(false);
+  });
+});

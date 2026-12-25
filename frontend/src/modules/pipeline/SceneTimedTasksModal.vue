@@ -64,6 +64,7 @@ const activeEnvIdx = ref(-1);
 const repoUrl = ref(DEFAULT_SCENE_REPO_URL);
 const repoBranch = ref(DEFAULT_SCENE_REPO_BRANCH);
 const hydratedHours = ref<number | null>(null);
+const userEditedSchedule = ref(false);
 const submitting = ref(false);
 const qgTimes = ref('');
 const qgDays = ref<number[]>([]);
@@ -175,13 +176,10 @@ async function hydrateCycleFromExistingTasks(sceneId: number | string): Promise<
       const hours = inferCycleHours(analyzeTimeRhythm(times));
       if (hours === null) continue;
       if (envs.value.length === 0) return;
+      if (userEditedSchedule.value) return;
       const next: Record<string, EnvSchedule> = { ...schedules.value };
-      const firstEnv = envs.value[0];
       for (const env of envs.value) {
         const sched = next[env] || createDefaultSchedule();
-        if (env === firstEnv) {
-          sched.cycleHours = hours;
-        }
         if (sched.mode === 'cycle' && sched.cycleHours === 6 && (sched.startTime || '00:00:00') === '00:00:00') {
           sched.cycleHours = hours;
         }
@@ -190,7 +188,8 @@ async function hydrateCycleFromExistingTasks(sceneId: number | string): Promise<
       schedules.value = next;
       hydratedHours.value = hours;
       return;
-    } catch {
+    } catch (e: unknown) {
+      console.warn('[SceneTimedTasksModal] 回填周期失败', targetId, e);
       continue;
     }
   }
@@ -199,6 +198,7 @@ async function hydrateCycleFromExistingTasks(sceneId: number | string): Promise<
 function initForOpen(): void {
   const scene = props.scene;
   hydratedHours.value = null;
+  userEditedSchedule.value = false;
   activeEnvIdx.value = -1;
   envs.value = [];
   pipelines.value = [];
@@ -242,12 +242,14 @@ function switchMode(idx: number, mode: 'cycle' | 'custom'): void {
 function onCycleHoursChange(idx: number, value: number): void {
   const env = envs.value[idx];
   if (!env) return;
+  userEditedSchedule.value = true;
   schedules.value[env].cycleHours = value;
 }
 
 function onCycleStartTimeChange(idx: number, value: string): void {
   const env = envs.value[idx];
   if (!env) return;
+  userEditedSchedule.value = true;
   schedules.value[env].startTime = value;
 }
 

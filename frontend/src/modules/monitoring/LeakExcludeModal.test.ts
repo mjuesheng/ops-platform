@@ -222,6 +222,43 @@ describe('LeakExcludeModal · 建议下拉', () => {
     expect(messageMock.warning).toHaveBeenCalledWith('请从下拉列表选择一个进程名，禁止手动输入');
     expect(mockAdd).not.toHaveBeenCalled();
   });
+
+  it('清空输入后忽略过期的进程建议响应', async () => {
+    let resolveProcesses: ((value: CodeResult<string[]>) => void) | undefined;
+    mockGetProcesses.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveProcesses = resolve;
+      }),
+    );
+    const w = mount(LeakExcludeModal, { props: { show: false } });
+    await w.setProps({ show: true });
+    await flushPromises();
+    const input = w.find('#leak-exclude-pattern');
+    await input.setValue('G2');
+    await input.setValue('');
+    resolveProcesses?.({ code: 0, data: ['G2H'] });
+    await flushPromises();
+    expect(w.findAll('.leak-suggest-item')).toHaveLength(0);
+    expect(suggestDisplay(w)).toBe('none');
+    w.unmount();
+  });
+
+  it('匹配超过 50 条时键盘高亮只在可见项内循环', async () => {
+    const names = Array.from({ length: 60 }, (_, i) => `proc-${String(i).padStart(2, '0')}`);
+    mockGetProcesses.mockResolvedValue({ code: 0, data: names });
+    const w = await openModal();
+    const input = w.find('#leak-exclude-pattern');
+    await input.setValue('proc');
+    await flushPromises();
+    const items = w.findAll('.leak-suggest-item');
+    expect(items).toHaveLength(50);
+    await input.trigger('keydown', { key: 'ArrowUp' });
+    expect(items[48].classes()).toContain('lk-suggest-active');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect((input.element as HTMLInputElement).value).toBe(names[48]);
+    w.unmount();
+  });
 });
 
 describe('LeakExcludeModal · 添加与移除', () => {
@@ -259,6 +296,25 @@ describe('LeakExcludeModal · 添加与移除', () => {
 
     expect(messageMock.warning).toHaveBeenCalledWith('进程「G2H」已在排除列表中，无需重复添加');
     expect(mockAdd).not.toHaveBeenCalled();
+  });
+
+  it('刷新列表失败时保留重复校验集合', async () => {
+    mockGetList.mockResolvedValueOnce({ code: 0, data: EXCLUDED });
+    mockGetList.mockResolvedValueOnce({ code: -1, msg: '服务异常' });
+    const w = await openModal();
+    await w.find('.lk-remove-btn').trigger('click');
+    await flushPromises();
+    expect(w.find('.lk-list-error').text()).toBe('加载失败: 服务异常');
+
+    await w.find('#leak-exclude-pattern').setValue('G2');
+    await flushPromises();
+    await w.find('#leak-exclude-suggest .leak-suggest-item').trigger('click');
+    await flushPromises();
+    await addButton(w).trigger('click');
+    await flushPromises();
+    expect(messageMock.warning).toHaveBeenCalledWith('进程「G2H」已在排除列表中，无需重复添加');
+    expect(mockAdd).not.toHaveBeenCalled();
+    w.unmount();
   });
 
   it('从下拉选中后添加成功：调用接口、清空输入并刷新列表', async () => {

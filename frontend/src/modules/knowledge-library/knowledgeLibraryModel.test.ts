@@ -114,6 +114,9 @@ describe('knowledgeLibraryModel · 相对链接归一', () => {
     expect(elResolveRelativeFile('HCI/当前.md', '下一篇.md#章节')).toBe('HCI/下一篇.md');
     expect(elResolveRelativeFile('HCI/当前.md', 'https://example.com/a.md')).toBeNull();
     expect(elResolveRelativeFile('HCI/当前.md', '其他.md')).toBe('HCI/其他.md');
+    // 以 / 开头的是仓库根相对路径，不拼到当前文件目录下
+    expect(elResolveRelativeFile('HCI/当前.md', '/00_ops_exp/甲.md')).toBe('00_ops_exp/甲.md');
+    expect(elResolveRelativeFile('HCI/当前.md', '/根.md#章节')).toBe('根.md');
     // 只在组件侧解码一次：传入未解码文本时不会二次 decode（%20 原样保留）
     expect(elResolveRelativeFile('HCI/当前.md', 'a%20b.md')).toBe('HCI/a%20b.md');
   });

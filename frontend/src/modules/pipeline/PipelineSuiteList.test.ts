@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils';
 import type { PropType, VNodeChild } from 'vue';
 import PipelineSuiteList from './PipelineSuiteList.vue';
@@ -870,5 +870,99 @@ describe('PipelineSuiteList 批量动作提交', () => {
       },
       undefined,
     );
+  });
+});
+
+function deferredPromise<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
+describe('PipelineSuiteList 并发与状态保护', () => {
+  it('批量改环境提交期间重复点击只发起一次请求', async () => {
+    const pending = deferredPromise<{ success: Array<{ id: number }>; failed: never[] }>();
+    apiMocks.batchEditPipelines.mockReturnValueOnce(pending.promise);
+    const wrapper = await mountLoaded();
+    await buttonByText(wrapper, '批量编辑').trigger('click');
+    await wrapper.findAll('.batch-row-cb')[0].setValue(true);
+    await buttonByText(wrapper, '批量改环境').trigger('click');
+    const host = appendBatchEnvHost();
+    (host.querySelector('#batch-env-action') as HTMLSelectElement).value = 'add';
+    (host.querySelector('#batch-env-ips') as HTMLTextAreaElement).value = '192.0.2.30';
+    click(host.querySelector('[data-batch-env-submit]'));
+    click(host.querySelector('[data-batch-env-submit]'));
+    await flushPromises();
+    expect(apiMocks.batchEditPipelines).toHaveBeenCalledTimes(1);
+    pending.resolve({ success: [{ id: 11 }], failed: [] });
+    await flushPromises();
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+    expect(toastSpy).toHaveBeenCalledWith('添加环境: 成功 1 条，失败 0 条', 'success');
+    expect(pipelineDetailModal.show).toBe(false);
+    expect(wrapper.findAll('.batch-row-cb')).toHaveLength(0);
+  });
+
+  it('强制刷新在已有加载进行中仍会发起新请求并采用最新数据', async () => {
+    const firstLoad = deferredPromise<{ data: SuiteRow[] }>();
+    apiMocks.getPipelines.mockReset();
+    apiMocks.getPipelines.mockReturnValueOnce(firstLoad.promise);
+    apiMocks.getPipelines.mockResolvedValue({ data: [rowB] });
+    const wrapper = mount(PipelineSuiteList);
+    await flushPromises();
+    expect(apiMocks.getPipelines).toHaveBeenCalledTimes(1);
+    await suiteVm(wrapper).load(true);
+    expect(apiMocks.getPipelines).toHaveBeenCalledTimes(2);
+    firstLoad.resolve({ data: [rowA] });
+    await flushPromises();
+    expect(wrapper.text()).toContain('清单流水线 B');
+    expect(wrapper.text()).not.toContain('清单流水线 A');
+  });
+
+  it('列表重新加载后剔除已不存在的已选流水线', async () => {
+    const wrapper = await mountLoaded();
+    await buttonByText(wrapper, '批量编辑').trigger('click');
+    await wrapper.findAll('.batch-row-cb')[0].setValue(true);
+    expect(wrapper.find('#batch-selected-count').text()).toContain('已选 1 条');
+    apiMocks.getPipelines.mockResolvedValue({ data: [rowB] });
+    await suiteVm(wrapper).reload(1, true);
+    await flushPromises();
+    expect(wrapper.find('#batch-selected-count').text()).toContain('已选 0 条');
+  });
+
+  it('连续打开详情时慢响应不覆盖后选中的详情', async () => {
+    const detailA = deferredPromise<unknown>();
+    const detailB = deferredPromise<unknown>();
+    apiMocks.getPipelineById.mockImplementation((id: number) =>
+      id === 11 ? detailA.promise : detailB.promise,
+    );
+    const wrapper = await mountLoaded();
+    const buttonA = wrapper.find('[data-row-key="11"]').findAll('button').find((button) => button.text().trim() === '详情');
+    const buttonB = wrapper.find('[data-row-key="12"]').findAll('button').find((button) => button.text().trim() === '详情');
+    await buttonA!.trigger('click');
+    await buttonB!.trigger('click');
+    await flushPromises();
+    detailB.resolve({ id: 12, tester: '接口责任人B' });
+    await flushPromises();
+    expect(pipelineDetailModal.title).toBe('清单流水线 B');
+    expect(pipelineDetailModal.bodyHtml).toContain('接口责任人B');
+    detailA.resolve({ id: 11, tester: '接口责任人A' });
+    await flushPromises();
+    expect(pipelineDetailModal.title).toBe('清单流水线 B');
+    expect(pipelineDetailModal.bodyHtml).not.toContain('接口责任人A');
+  });
+
+  it('详情请求返回前卸载页面不会打开全局弹窗', async () => {
+    const pending = deferredPromise<unknown>();
+    apiMocks.getPipelineById.mockReturnValue(pending.promise);
+    const wrapper = await mountLoaded();
+    await wrapper
+      .find('[data-row-key="11"]')
+      .findAll('button')
+      .find((button) => button.text().trim() === '详情')!
+      .trigger('click');
+    wrapper.unmount();
+    pending.resolve({ id: 11, tester: '迟到责任人' });
+    await flushPromises();
+    expect(pipelineDetailModal.show).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+import { defineComponent, h, Teleport } from 'vue';
 import SmartTable from './SmartTable.vue';
 
 /**
@@ -283,5 +284,60 @@ describe('SmartTable 适配层 · 实例挂回宿主', () => {
     expect(typeof (host as unknown as { dfxRefresh?: unknown }).dfxRefresh).toBe('function');
     w.unmount();
     expect((host as unknown as { dfxRefresh?: unknown }).dfxRefresh).toBeUndefined();
+  });
+});
+
+describe('SmartTable 适配层 · mountSmartTable 宿主内的报错不被 legacy innerHTML 覆盖', () => {
+  it('宿主内保留独立 legacy 子容器时，后续重建失败的提示仍显示在宿主里', async () => {
+    const containerId = 'mt-table';
+    let fail = false;
+    class LegacyLikeSmartTable {
+      options: Record<string, unknown>;
+      constructor(options: Record<string, unknown>) { this.options = options; }
+      setData() {}
+      setDataServer() {}
+      setSourceData() {}
+      render() {
+        if (fail) throw new Error('boom from render');
+        // 模拟 legacy class：直接对 options.containerId 指向的元素写 innerHTML
+        const container = document.getElementById(String(this.options.containerId));
+        if (container) container.innerHTML = '<table><tbody><tr><td>ok</td></tr></tbody></table>';
+      }
+      _triggerServerLoad() { return Promise.resolve(); }
+    }
+    (window as unknown as { SmartTable: unknown }).SmartTable = LegacyLikeSmartTable;
+
+    // 模拟 mountSmartTable 产出的结构：宿主无 id，内部子容器持有原容器 id
+    const host = document.createElement('dfx-smart-table');
+    const legacyContainer = document.createElement('div');
+    legacyContainer.id = containerId;
+    host.appendChild(legacyContainer);
+    (host as unknown as { options: Record<string, unknown> }).options = {
+      containerId, columns: COLUMNS, data: [{ status: 'running' }],
+    };
+    document.body.appendChild(host);
+
+    // 真实链路里 SmartTable 通过 Teleport 渲染进宿主（见 LegacyWidgets.vue）
+    const w = mount(
+      defineComponent({
+        render: () => h(Teleport, { to: host }, [h(SmartTable, { host })]),
+      }),
+      { attachTo: document.body },
+    );
+    await flushPromises();
+
+    // 首次渲染成功：legacy 表格写进子容器，Vue 外壳仍在宿主里
+    expect(legacyContainer.querySelector('table')).toBeTruthy();
+    expect(host.querySelector('.dfx-smart-table')).toBeTruthy();
+
+    // 后续重建失败：错误提示必须仍显示在宿主里（不能被 legacy innerHTML 清掉）
+    fail = true;
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (host as unknown as { dfxRefresh: () => void }).dfxRefresh();
+    await flushPromises();
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('渲染失败');
+    errSpy.mockRestore();
+    w.unmount();
   });
 });

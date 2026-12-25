@@ -695,4 +695,32 @@ describe('ProcessTemplateModal · 进程模板管理弹窗', () => {
     expect(api.getProcessTemplates).toHaveBeenCalledTimes(2);
     w.unmount();
   });
+
+  it('保存请求在途时禁止重复提交，关闭弹窗后过期响应不再提示', async () => {
+    let resolveSave: (() => void) | undefined;
+    api.saveProcessTemplate.mockImplementation(
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveSave = () => resolve({ code: 0 });
+        }),
+    );
+    const w = mountModal();
+    await flushPromises();
+    await w.find('#tmpl-new-version').setValue('6.12.0');
+    const clickEmpty = async (): Promise<void> => {
+      const button = w.findAll('button').find((b) => b.text() === '创建空模板');
+      expect(button).toBeTruthy();
+      await button!.trigger('click');
+    };
+    await clickEmpty();
+    await clickEmpty();
+    expect(api.saveProcessTemplate).toHaveBeenCalledTimes(1);
+    await w.setProps({ show: false });
+    await nextTick();
+    resolveSave?.();
+    await flushPromises();
+    expect(messageMock.success).not.toHaveBeenCalledWith('模板创建成功');
+    expect(api.getProcessTemplates).toHaveBeenCalledTimes(1);
+    w.unmount();
+  });
 });

@@ -139,7 +139,7 @@ export const METRIC_DEFAULT_UNITS: Record<string, string> = {
   disk: '%',
   net_in: 'MB/s',
   net_out: 'MB/s',
-  disk_io: 'MB/s',
+  disk_io: '%',
   load: '',
   tcp: '',
 };
@@ -255,18 +255,20 @@ export interface CollectorSummary {
 }
 
 export function summarizeCollectors(envs: MonitorEnv[], now = Date.now()): CollectorSummary {
-  const nodeExporterFail = envs.filter((e) =>
+  const isEnabled = (e: MonitorEnv): boolean => e.monitor_enabled === 1 || e.monitor_enabled === '1';
+  const enabledEnvs = envs.filter(isEnabled);
+  const nodeExporterFail = enabledEnvs.filter((e) =>
     nodeEntries(e.monitor_nodes).some((n) => n.nodeExporter === 'failed'),
   ).length;
-  const timeout = envs.filter((e) => {
+  const collectTimeout = enabledEnvs.filter((e) => {
     if (!e.last_metric_time) return true;
     return now - new Date(e.last_metric_time).getTime() > 5 * 60 * 1000;
   }).length;
   return {
-    enabledCount: envs.filter((e) => e.monitor_enabled === 1 || e.monitor_enabled === '1').length,
+    enabledCount: enabledEnvs.length,
     nodeExporterFail,
-    collectTimeout: Math.max(0, timeout - nodeExporterFail),
-    notEnabled: envs.filter((e) => e.monitor_enabled !== 1 && e.monitor_enabled !== '1').length,
+    collectTimeout,
+    notEnabled: envs.length - enabledEnvs.length,
   };
 }
 

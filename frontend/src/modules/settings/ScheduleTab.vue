@@ -23,6 +23,7 @@ const {
   forms,
   rules,
   loading,
+  loadError,
   saving,
   addingRule,
   productTree,
@@ -74,7 +75,13 @@ defineExpose({ reload: load });
 
 <template>
   <div class="settings-task-list">
-    <template v-if="forms.length">
+    <template v-if="loadError">
+      <div class="settings-load-error" role="alert">
+        <span>{{ loadError }}</span>
+        <n-button size="small" :loading="loading" @click="load">重试</n-button>
+      </div>
+    </template>
+    <template v-else-if="forms.length">
       <div v-for="form in forms" :key="form.name" class="stat-card settings-card">
         <div class="settings-task-heading">
           <h3 class="settings-card-title">{{ TASK_NAME_MAP[form.name] || form.name }}</h3>
@@ -335,6 +342,15 @@ defineExpose({ reload: load });
   justify-content: flex-end;
   gap: 12px;
   margin-top: 24px;
+}
+
+.settings-load-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  color: var(--r);
+  font-size: var(--fs-13, 13px);
 }
 
 .settings-loading {

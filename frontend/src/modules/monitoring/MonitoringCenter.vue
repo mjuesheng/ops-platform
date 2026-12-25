@@ -321,27 +321,30 @@ const historyColumns: DataTableColumn<AlertHistoryItem>[] = [
   },
 ];
 let controller: AbortController | undefined;
+let disposed = false;
+let alertsEpoch = 0;
 
-async function loadHistory(signal: AbortSignal) {
+async function loadHistory(signal: AbortSignal, epoch: number) {
   const end = Math.floor(Date.now() / 1000);
   const start = end - (HISTORY_HOURS[historyRange.value] || 24 * 7) * 3600;
   const result = await getMonitorAlertHistory(start, end, signal);
-  if (!signal.aborted) history.value = result;
+  if (!signal.aborted && epoch === alertsEpoch) history.value = result;
 }
 async function refresh(loadInventory = false) {
   if (!product) return;
   controller?.abort();
   const request = (controller = new AbortController());
+  const alertEpochAtStart = alertsEpoch;
   loading.value = true;
   error.value = '';
   try {
     if (props.mode === 'alerts') {
       if (alertDimension.value === 'history') {
-        await loadHistory(request.signal);
+        await loadHistory(request.signal, alertEpochAtStart);
         return;
       }
       const result = await getMonitorAlerts(request.signal);
-      if (!request.signal.aborted) alerts.value = result;
+      if (!request.signal.aborted && alertEpochAtStart === alertsEpoch) alerts.value = result;
       return;
     }
     if (loadInventory || !inventory.value) {
@@ -399,8 +402,12 @@ function switchDimension(next: AlertDimension) {
 async function acknowledge(row: MonitorAlert) {
   if (!row.key || acking.value) return;
   acking.value = row.key;
+  controller?.abort();
+  loading.value = false;
   try {
     const result = await ackMonitorAlert(row.key);
+    if (disposed) return;
+    alertsEpoch += 1;
     alerts.value = (alerts.value || []).map((item) =>
       item.key === row.key
         ? { ...item, acked: true, acked_by: result.acked_by, acked_at: result.acked_at }
@@ -410,9 +417,9 @@ async function acknowledge(row: MonitorAlert) {
     history.value = undefined;
     message.success('告警已确认');
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '告警确认失败');
+    if (!disposed) message.error(err instanceof Error ? err.message : '告警确认失败');
   } finally {
-    acking.value = '';
+    if (!disposed) acking.value = '';
   }
 }
 function selectEnvironment(id: number | null) {
@@ -459,6 +466,7 @@ onMounted(() => {
   );
 });
 onBeforeUnmount(() => {
+  disposed = true;
   controller?.abort();
   window.removeEventListener(
     'dfx-monitor-inventory-changed',

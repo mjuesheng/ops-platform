@@ -1018,4 +1018,24 @@ describe('MonitorProcessesPage · 模板复制', () => {
     expect(w.find('.n-modal-stub').exists()).toBe(false);
     w.unmount();
   });
+
+  it('复制请求在途时离开页面，返回后不再提示或写回模板列表', async () => {
+    let resolveCopy: (() => void) | undefined;
+    apiMocks.copyProcessTemplate.mockImplementation(
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveCopy = () =>
+            resolve({ code: 0, data: { description: '复制模板', essential: [], optional: [] } });
+        }),
+    );
+    const w = await activatePage({ clusterIp: CLUSTER_IP });
+    await findButton(w, '复制').trigger('click');
+    await flushPromises();
+    await findButton(w, '确定').trigger('click');
+    await flushPromises();
+    w.unmount();
+    resolveCopy?.();
+    await flushPromises();
+    expect(messageMocks.success).not.toHaveBeenCalledWith('模板复制成功：6.12.0-copy');
+  });
 });

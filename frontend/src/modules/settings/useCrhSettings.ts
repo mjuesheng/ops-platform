@@ -31,8 +31,8 @@ export function useCrhSettings() {
       const settings = data.data || {};
       syncFailureToCrh.value =
         settings.sync_failure_to_crh === 'true' || settings.sync_failure_to_crh === '1';
-    } catch {
-      syncFailureToCrh.value = false;
+    } catch (error) {
+      fb.notify(`读取系统设置失败: ${errorText(error)}`, 'error');
     }
   }
 

@@ -187,10 +187,6 @@ export function isFailureRecordClassifiable(row: PipelineInspectionRow | null | 
   return Boolean(id) && !String(id).startsWith('tmp-');
 }
 
-export function rowCaseName(row: PipelineInspectionRow): string {
-  return String(row.real_case_name || row.case_name || '-');
-}
-
 /** 详情跳转参数（与旧 showPipelineInspDetail 一致）。 */
 export function buildDetailNavParams(row: PipelineInspectionRow): {
   ok: boolean;
@@ -555,9 +551,4 @@ export function getPipelineInspWindow(): PipelineInspWindow {
 export function showPipelineInspToast(message: string, type?: string): void {
   const fn = getPipelineInspWindow().showToast;
   if (typeof fn === 'function') fn(message, type);
-}
-
-export function readInspectionId(): string {
-  const params = getPipelineInspWindow().getPageParams?.('pipeline-inspection');
-  return params && params.id ? String(params.id) : '';
 }

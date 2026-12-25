@@ -106,6 +106,9 @@ const floatEl = ref<HTMLElement | null>(null);
 let pendingSelection = '';
 let searchTimer: number | undefined;
 let searchSeq = 0;
+let treeSeq = 0;
+let statsSeq = 0;
+let commitsSeq = 0;
 let fileRequest = 0;
 let idIndexPromise: Promise<Record<string, string>> | null = null;
 let disposed = false;
@@ -218,21 +221,22 @@ function errorMessage(e: unknown): string {
 // ---------- 文件树 ----------
 
 async function loadFileTree(): Promise<void> {
+  const seq = ++treeSeq;
   treeLoading.value = true;
   treeError.value = '';
   try {
     const data = await getExperienceFiles();
-    if (disposed) return;
+    if (disposed || seq !== treeSeq) return;
     files.value = Array.isArray(data.files) ? data.files : [];
     branch.value = data.branch || '';
     head.value = data.head || '';
     syncWarning.value = elSyncWarningOf(data);
   } catch (e) {
-    if (disposed) return;
+    if (disposed || seq !== treeSeq) return;
     files.value = [];
     treeError.value = errorMessage(e);
   } finally {
-    if (!disposed) treeLoading.value = false;
+    if (!disposed && seq === treeSeq) treeLoading.value = false;
   }
 }
 
@@ -332,7 +336,10 @@ function onViewClick(ev: MouseEvent) {
 
 function loadIdIndex(): Promise<Record<string, string>> {
   if (!idIndexPromise) {
-    idIndexPromise = getExperienceIds().catch(() => ({}));
+    idIndexPromise = getExperienceIds().catch(() => {
+      idIndexPromise = null;
+      return {};
+    });
   }
   return idIndexPromise;
 }
@@ -417,36 +424,38 @@ function clearSearch(silent: boolean) {
 // ---------- 经验统计 ----------
 
 async function loadStats(): Promise<void> {
+  const seq = ++statsSeq;
   statsLoading.value = true;
   statsError.value = '';
   try {
     const data = await getExperienceStats();
-    if (disposed) return;
+    if (disposed || seq !== statsSeq) return;
     stats.value = data;
     syncWarning.value = elSyncWarningOf(data);
   } catch (e) {
-    if (!disposed) statsError.value = errorMessage(e);
+    if (!disposed && seq === statsSeq) statsError.value = errorMessage(e);
   } finally {
-    if (!disposed) statsLoading.value = false;
+    if (!disposed && seq === statsSeq) statsLoading.value = false;
   }
 }
 
 // ---------- 提交历史 ----------
 
 async function loadCommits(): Promise<void> {
+  const seq = ++commitsSeq;
   commitsLoading.value = true;
   commitsError.value = '';
   try {
     // 只取最近 20 条做概览，完整历史去仓库看
     const data = await getExperienceCommits();
-    if (disposed) return;
+    if (disposed || seq !== commitsSeq) return;
     commits.value = Array.isArray(data.commits) ? data.commits : [];
     commitLimit.value = Number(data.limit || 20);
     commitRepoUrl.value = String(data.repo_url || '').trim();
   } catch (e) {
-    if (!disposed) commitsError.value = errorMessage(e);
+    if (!disposed && seq === commitsSeq) commitsError.value = errorMessage(e);
   } finally {
-    if (!disposed) commitsLoading.value = false;
+    if (!disposed && seq === commitsSeq) commitsLoading.value = false;
   }
 }
 
@@ -593,7 +602,13 @@ async function refresh() {
 }
 
 onMounted(() => {
-  collapsedDirs.value = readCollapsedDirs(localStorage.getItem(EL_TREE_COLLAPSED_KEY));
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(EL_TREE_COLLAPSED_KEY);
+  } catch {
+    /* localStorage 不可用时忽略折叠状态 */
+  }
+  collapsedDirs.value = readCollapsedDirs(stored);
   document.addEventListener('mousedown', onDocumentMouseDown);
   window.addEventListener('resize', onWindowResize);
 });

@@ -97,10 +97,6 @@ export function createDefaultGridDoc(): GridDoc {
   };
 }
 
-export function columnCount(doc: GridDoc): number {
-  return doc.columns.length;
-}
-
 export function isInBounds(doc: GridDoc, r: number, c: number): boolean {
   return Number.isInteger(r) && Number.isInteger(c)
     && r >= 0 && r < doc.rowCount && c >= 0 && c < doc.columns.length;
@@ -218,7 +214,13 @@ export function mergeSelection(doc: GridDoc, selection: GridSelection): GridDoc 
   if (anchorText) cells[cellKey(target.r1, target.c1)] = anchorText;
 
   const merges = doc.merges.filter((merge) => !rectsIntersect(merge, target));
-  merges.push({ r1: target.r1, c1: target.c1, r2: target.r2, c2: target.c2 });
+  const newMerge = { r1: target.r1, c1: target.c1, r2: target.r2, c2: target.c2 };
+  const alreadyExists = doc.merges.some(
+    (merge) => merge.r1 === newMerge.r1 && merge.c1 === newMerge.c1
+      && merge.r2 === newMerge.r2 && merge.c2 === newMerge.c2,
+  );
+  if (!alreadyExists && merges.length >= MAX_MERGE_COUNT) return doc;
+  merges.push(newMerge);
   return { ...doc, cells, merges: sortMerges(merges) };
 }
 

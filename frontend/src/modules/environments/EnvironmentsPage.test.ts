@@ -747,6 +747,25 @@ describe('EnvironmentsPage', () => {
     expect(fetchEnvListMock).toHaveBeenCalledTimes(2);
   });
 
+  it('批量删除部分失败时保留勾选，便于重试失败项', async () => {
+    batchRemoveMock.mockResolvedValueOnce({ removed: 1, failed: 1 });
+    const wrapper = mountPage();
+    await flushPromises();
+
+    await selectRowCheckbox(wrapper, 0);
+    await selectRowCheckbox(wrapper, 1);
+    await flushPromises();
+    expect(wrapper.find('#env-batch-count').text()).toBe('已选 2 个环境');
+
+    await wrapper.find('#env-batch-delete-btn').trigger('click');
+    await flushPromises();
+
+    expect(messageMocks.warning).toHaveBeenCalledWith('批量删除完成：已删除 1 个，失败 1 个');
+    expect(messageMocks.success).not.toHaveBeenCalled();
+    expect(wrapper.find('#env-batch-count').text()).toBe('已选 2 个环境');
+    expect(wrapper.find('#env-batch-bar').isVisible()).toBe(true);
+  });
+
   it('取消选择清空勾选并隐藏批量条', async () => {
     const wrapper = mountPage();
     await flushPromises();

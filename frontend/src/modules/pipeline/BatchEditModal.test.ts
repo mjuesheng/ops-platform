@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { getCrhPipelineTree, getCrhProductTree, getPipelineCrhTimedTasks } from '../../api/pipeline';
+import {
+  batchEditPipelines,
+  getCrhPipelineTree,
+  getCrhProductTree,
+  getPipelineCrhTimedTasks,
+  getPipelineExecutors,
+} from '../../api/pipeline';
 import BatchEditModal from './BatchEditModal.vue';
 import type { SuiteRow } from './pipelineSuiteModel';
 
@@ -144,6 +150,8 @@ vi.mock('../../api/pipeline', () => ({
 const mockGetTree = vi.mocked(getCrhPipelineTree);
 const mockGetProductTree = vi.mocked(getCrhProductTree);
 const mockGetTimed = vi.mocked(getPipelineCrhTimedTasks);
+const mockBatchEdit = vi.mocked(batchEditPipelines);
+const mockGetExecutors = vi.mocked(getPipelineExecutors);
 
 const toastMock = vi.fn();
 
@@ -369,5 +377,56 @@ describe('BatchEditModal · 移动路径目录树竞态', () => {
 
     wrapper.unmount();
     expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe('BatchEditModal · 提交失效与执行机竞态', () => {
+  it('关闭弹窗后在途提交结果被丢弃，重开可再次提交', async () => {
+    const first = deferred<Record<string, unknown>>();
+    const second = deferred<Record<string, unknown>>();
+    mockBatchEdit.mockReturnValueOnce(first.promise as never).mockReturnValueOnce(second.promise as never);
+
+    const wrapper = mountModal([P1_ROW], ['p1']);
+    await button(wrapper, '批量修改并发数').trigger('click');
+    await button(wrapper, '提交').trigger('click');
+    expect(mockBatchEdit).toHaveBeenCalledTimes(1);
+    expect(button(wrapper, '提交中...').attributes('disabled')).toBeDefined();
+
+    await wrapper.setProps({ show: false });
+    await wrapper.setProps({ show: true });
+    await button(wrapper, '批量修改并发数').trigger('click');
+    await button(wrapper, '提交').trigger('click');
+    expect(mockBatchEdit).toHaveBeenCalledTimes(2);
+
+    first.resolve({ success: [{ name: 'A' }], failed: [] });
+    await flushPromises();
+    expect(toastMock).not.toHaveBeenCalled();
+
+    second.resolve({ success: [{ name: 'A' }], failed: [] });
+    await flushPromises();
+    expect(toastMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('旧的执行机标签查询结果不覆盖新结果', async () => {
+    const first = deferred<Record<string, unknown>>();
+    const second = deferred<Record<string, unknown>>();
+    mockGetExecutors.mockReturnValueOnce(first.promise as never).mockReturnValueOnce(second.promise as never);
+
+    const wrapper = mountModal([P1_ROW], ['p1']);
+    await button(wrapper, '修改执行机标签').trigger('click');
+    expect(mockGetExecutors).toHaveBeenCalledTimes(1);
+    await button(wrapper, '查询').trigger('click');
+    expect(mockGetExecutors).toHaveBeenCalledTimes(2);
+
+    second.resolve({ success: true, data: [{ label: '标签B', node: [1, 2] }] });
+    await flushPromises();
+    expect(wrapper.find('.batch-edit-note').text()).toBe('共 1 个执行机标签');
+    expect(wrapper.find('select').text()).toContain('标签B (2 节点)');
+
+    first.resolve({ success: true, data: [{ label: '标签A', node: [1] }] });
+    await flushPromises();
+    expect(wrapper.find('.batch-edit-note').text()).toBe('共 1 个执行机标签');
+    expect(wrapper.find('select').text()).toContain('标签B (2 节点)');
+    expect(wrapper.find('select').text()).not.toContain('标签A');
   });
 });

@@ -197,10 +197,6 @@ function scpBuildPreview() {
     toast('请填写必填字段（密码/版本号）', 'error');
     return;
   }
-  if (hciChips.value.length === 0) {
-    toast('请至少关联一个 HCI 集群（输入 HCI IP → 查找 UUID）', 'error');
-    return;
-  }
   scpPreview.ip = props.ip;
   scpPreview.user_name = scpUser.value.trim();
   scpPreview.password = scpPassword.value;

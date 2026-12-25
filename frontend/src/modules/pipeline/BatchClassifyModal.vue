@@ -113,6 +113,12 @@ watch(
 
 function onTestResultChange(value: string): void {
   form.value.test_result = value;
+  // 切换测试结果时清理互斥/关联字段，避免旧值随载荷写入后端
+  form.value.failed_reason = '';
+  form.value.failed_reason_detail = {};
+  form.value.blocked_reason = '';
+  form.value.blocked_reason_detail = '';
+  form.value.handle_result = value === 'auto_failed' ? form.value.handle_result : 'unhandle';
 }
 
 function onFailedReasonChange(event: Event): void {

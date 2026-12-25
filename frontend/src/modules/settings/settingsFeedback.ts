@@ -63,11 +63,3 @@ export function errorText(error: unknown, fallback = '操作失败'): string {
 export function isForbidden(error: unknown): boolean {
   return error instanceof ApiError && error.status === 403;
 }
-
-export function errorField(error: unknown, field: string): string {
-  if (!(error instanceof ApiError)) return '';
-  const payload = error.payload;
-  if (!payload || typeof payload !== 'object') return '';
-  const value = (payload as Record<string, unknown>)[field];
-  return typeof value === 'string' ? value : '';
-}

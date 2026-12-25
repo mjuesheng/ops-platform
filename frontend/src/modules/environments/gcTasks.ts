@@ -10,6 +10,7 @@ import { envOpsFinish, envOpsStart, envOpsSyncGc, envOpsTasks } from './envOps';
 import type { EnvOpsTask } from './envOps';
 
 const POLL_MS = 2000;
+const MAX_PROGRESS_STATES = 20;
 
 export interface GcProgressState {
   taskId: string;
@@ -25,6 +26,7 @@ export const gcProgressStates = ref<Record<string, GcProgressState>>({});
 interface Poller {
   timer: number;
   token: number;
+  inFlight: boolean;
 }
 
 const pollers = new Map<string, Poller>();
@@ -48,7 +50,14 @@ function setState(taskId: string, patch: Partial<GcProgressState>): GcProgressSt
     error: '',
   };
   const next = { ...base, ...patch };
-  gcProgressStates.value = { ...gcProgressStates.value, [taskId]: next };
+  const all: Record<string, GcProgressState> = { ...gcProgressStates.value, [taskId]: next };
+  const ids = Object.keys(all);
+  if (ids.length > MAX_PROGRESS_STATES) {
+    for (const stale of ids.slice(0, ids.length - MAX_PROGRESS_STATES)) {
+      if (!pollers.has(stale)) delete all[stale];
+    }
+  }
+  gcProgressStates.value = all;
   return next;
 }
 
@@ -90,7 +99,7 @@ export function startGcPolling(
     error: '',
   });
 
-  const entry: Poller = { timer: 0, token: 0 };
+  const entry: Poller = { timer: 0, token: 0, inFlight: false };
   pollers.set(taskId, entry);
 
   const stop = (): void => {
@@ -103,6 +112,8 @@ export function startGcPolling(
   };
 
   const tick = async (): Promise<void> => {
+    if (entry.inFlight) return;
+    entry.inFlight = true;
     const token = entry.token;
     try {
       const data = await fetchGcStatus(taskId);
@@ -140,6 +151,8 @@ export function startGcPolling(
       if (body.done) stop();
     } catch {
       /* 网络异常时保持轮询（旧实现同样忽略单次失败） */
+    } finally {
+      entry.inFlight = false;
     }
   };
 

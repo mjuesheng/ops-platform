@@ -170,6 +170,7 @@ let failuresSeq = 0;
 let aiSeq = 0;
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let aiPollTimer: ReturnType<typeof setInterval> | null = null;
+let aiPollInFlight = false;
 let rowKeySeq = 0;
 const rowKeys = new WeakMap<object, string>();
 
@@ -553,33 +554,16 @@ async function loadFailures(): Promise<void> {
 function startAiPolling(): void {
   stopAiPolling();
   aiPollTimer = setInterval(async () => {
+    if (aiPollInFlight) return;
     if (tab.value !== 'ai') {
       stopAiPolling();
       return;
     }
-    const pollId = inspectionId.value;
-    const pollSeq = ++aiSeq;
-    const status = await checkAiRunning(pollId);
-    if (
-      !active ||
-      tab.value !== 'ai' ||
-      inspectionId.value !== pollId ||
-      aiSeq !== pollSeq
-    ) {
-      return;
-    }
-    if (status.running && status.progress && typeof status.progress === 'object') {
-      aiProgress.value = status.progress as Record<string, unknown>;
-      return;
-    }
-    stopAiPolling();
-    aiAnalyzing.value = false;
-    if (!pollId) {
-      aiProgress.value = null;
-      return;
-    }
+    aiPollInFlight = true;
     try {
-      const result = await getInspectionAiAnalysis(pollId);
+      const pollId = inspectionId.value;
+      const pollSeq = ++aiSeq;
+      const status = await checkAiRunning(pollId);
       if (
         !active ||
         tab.value !== 'ai' ||
@@ -588,22 +572,45 @@ function startAiPolling(): void {
       ) {
         return;
       }
-      aiRows.value = normalizeAiRows(result.data);
-      aiProgress.value = null;
-      aiError.value = '';
-      showPipelineInspToast('AI 分析完成', 'success');
-    } catch {
-      if (
-        !active ||
-        tab.value !== 'ai' ||
-        inspectionId.value !== pollId ||
-        aiSeq !== pollSeq
-      ) {
+      if (status.running && status.progress && typeof status.progress === 'object') {
+        aiProgress.value = status.progress as Record<string, unknown>;
         return;
       }
-      aiProgress.value = null;
-      aiError.value = '结果拉取失败';
-      showPipelineInspToast('AI 分析已完成，但结果拉取失败，请手动刷新', 'error');
+      stopAiPolling();
+      aiAnalyzing.value = false;
+      if (!pollId) {
+        aiProgress.value = null;
+        return;
+      }
+      try {
+        const result = await getInspectionAiAnalysis(pollId);
+        if (
+          !active ||
+          tab.value !== 'ai' ||
+          inspectionId.value !== pollId ||
+          aiSeq !== pollSeq
+        ) {
+          return;
+        }
+        aiRows.value = normalizeAiRows(result.data);
+        aiProgress.value = null;
+        aiError.value = '';
+        showPipelineInspToast('AI 分析完成', 'success');
+      } catch {
+        if (
+          !active ||
+          tab.value !== 'ai' ||
+          inspectionId.value !== pollId ||
+          aiSeq !== pollSeq
+        ) {
+          return;
+        }
+        aiProgress.value = null;
+        aiError.value = '结果拉取失败';
+        showPipelineInspToast('AI 分析已完成，但结果拉取失败，请手动刷新', 'error');
+      }
+    } finally {
+      aiPollInFlight = false;
     }
   }, 2000);
 }

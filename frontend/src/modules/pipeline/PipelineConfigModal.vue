@@ -40,6 +40,7 @@ const emit = defineEmits<{ (e: 'update:show', value: boolean): void }>();
 const visible = computed({
   get: () => props.show,
   set: (value: boolean) => {
+    if (!value && saving.value) return;
     emit('update:show', value);
   },
 });
@@ -147,6 +148,7 @@ async function openConfig(): Promise<void> {
     if (seq !== loadSeq) return;
     loading.value = false;
     loadError.value = `读取同步配置失败：${errorText(error)}`;
+    controller.abort();
   } finally {
     if (loadController === controller) loadController = null;
   }
@@ -262,6 +264,7 @@ function open(): void {
 }
 
 function close(): void {
+  if (saving.value) return;
   emit('update:show', false);
 }
 
@@ -287,6 +290,8 @@ defineExpose({ open, close });
     preset="card"
     title="默认配置"
     :mask-closable="false"
+    :closable="!saving"
+    :close-on-esc="!saving"
     style="width: 760px; max-width: 95vw"
   >
     <div id="config-modal" class="pc-content">

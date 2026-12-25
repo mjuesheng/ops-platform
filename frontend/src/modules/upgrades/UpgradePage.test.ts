@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
 const mocks = vi.hoisted(() => ({
@@ -233,4 +233,60 @@ describe('UpgradePage · 子视图', () => {
     expect(w.text()).toContain('提交批次');
     w.unmount();
   });
+});
+
+describe('UpgradePage · 人工核对', () => {
+  it('提交核对记录失败时保留核对面板与已填内容', async () => {
+    const batch = { id: 'b1', name: '批次一', dry_run: false, created_at: '2026-01-01T00:00:00Z', total: 1, succeeded: 0, failed: 1, active: 0, cancelled: 0, attention: 1 };
+    const detail = {
+      name: '批次一',
+      targets: [{ id: 't1', cluster_ip: '10.0.0.1', status: 'uncertain', message: '等待人工核对', batch_id: 'b1', name: '目标一', updated_at: '2026-01-01T00:00:00Z' }],
+    };
+    let reconcileOk = false;
+    fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/platform-upgrade/overview') return apiResponse({ ...OVERVIEW, batches: [batch] });
+      if (url === '/api/platform-upgrade/batches/b1') return apiResponse(detail);
+      if (url === '/api/platform-upgrade/targets/t1/reconcile' && init?.method === 'POST') {
+        return reconcileOk ? apiResponse({}) : apiResponse(null, false, 1, '保存失败');
+      }
+      if (url.startsWith('/api/platform-upgrade/records')) return apiResponse([]);
+      return apiResponse(null, false, 1, 'unexpected');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const w = mount(UpgradePage);
+    await flushPromises();
+    await flushPromises();
+    Object.assign(mocks.route as Record<string, unknown>, {
+      name: 'upgrades', query: { tab: 'batch', id: 'b1' }, fullPath: '/upgrades?tab=batch&id=b1',
+    });
+    await flushPromises();
+    await flushPromises();
+    expect(w.text()).toContain('等待人工核对');
+    const start = w.findAll('button').find((b) => b.text() === '核对结果');
+    expect(start).toBeTruthy();
+    await start!.trigger('click');
+    expect(w.find('select').exists()).toBe(true);
+    const select = w.find('select');
+    await select.setValue('failed');
+    const note = w.find('input');
+    await note.setValue('已人工确认');
+    const save = w.findAll('button').find((b) => b.text() === '保存核对记录');
+    expect(save).toBeTruthy();
+    await save!.trigger('click');
+    await flushPromises();
+    const posted = fetchMock.mock.calls.filter((c) => c[0] === '/api/platform-upgrade/targets/t1/reconcile');
+    expect(posted).toHaveLength(1);
+    expect(JSON.parse(String(posted[0][1]?.body))).toEqual({ status: 'failed', evidence: '已人工确认' });
+    expect(w.text()).toContain('保存失败');
+    expect(w.find('select').exists()).toBe(true);
+    expect((w.find('select').element as HTMLSelectElement).value).toBe('failed');
+    expect((w.find('input').element as HTMLInputElement).value).toBe('已人工确认');
+    reconcileOk = true;
+    await w.findAll('button').find((b) => b.text() === '保存核对记录')!.trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('select').exists()).toBe(false);
+    w.unmount();
+  });
+
 });

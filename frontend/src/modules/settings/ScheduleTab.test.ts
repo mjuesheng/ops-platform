@@ -152,3 +152,24 @@ describe('ScheduleTab 定时任务配置', () => {
     expect(notifyMock).toHaveBeenCalledWith('定时任务配置已保存', 'success');
   });
 });
+
+describe('ScheduleTab 加载错误态', () => {
+  it('加载失败展示错误与重试按钮，重试成功后恢复表单', async () => {
+    api.getScheduleConfig.mockRejectedValueOnce(new Error('网络错误'));
+    wrapper = mount(ScheduleTab, { attachTo: document.body });
+    await flushPromises();
+    await (wrapper.vm as unknown as { reload: () => Promise<void> }).reload();
+    await flushPromises();
+    expect(wrapper.find('.settings-load-error').exists()).toBe(true);
+    expect(wrapper.get('.settings-load-error').text()).toContain('网络错误');
+    expect(wrapper.find('.settings-load-error button').exists()).toBe(true);
+
+    api.getScheduleConfig.mockResolvedValueOnce({
+      data: { inspect: { enabled: true, cron: '*/15 * * * *' } },
+    });
+    await wrapper.get('.settings-load-error button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.settings-load-error').exists()).toBe(false);
+    expect(wrapper.find('#inspect-interval-value').exists()).toBe(true);
+  });
+});

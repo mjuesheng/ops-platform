@@ -10,6 +10,7 @@ import {
   failRowKey,
   filterSimilarGroups,
   groupSimilarDetail,
+  handleResultTag,
   similarCaseName,
   similarDetailTime,
   similarPipelinesText,
@@ -61,14 +62,8 @@ const filteredGroups = computed<SimilarGroupRow[]>(() =>
 
 const detailGroups = computed(() => groupSimilarDetail(props.detailRows));
 
-function handleTagText(row: FailureRow): string {
-  return row.handle_result && row.handle_result !== 'unhandle' ? '已处理' : '未处理';
-}
-
-function handleTagClass(row: FailureRow): string {
-  return row.handle_result && row.handle_result !== 'unhandle'
-    ? 'fail-handle-done'
-    : 'fail-handle-undone';
+function handleTag(row: FailureRow) {
+  return handleResultTag(row.handle_result || row.process_status);
 }
 </script>
 
@@ -133,7 +128,7 @@ function handleTagClass(row: FailureRow): string {
               <div class="fail-detail-item-head">
                 <span class="fail-detail-case">{{ similarCaseName(item) }}</span>
                 <span class="fail-detail-right">
-                  <span :class="handleTagClass(item)">{{ handleTagText(item) }}</span>
+                  <span class="tag" :class="handleTag(item).cls">{{ handleTag(item).text }}</span>
                   <span v-if="similarDetailTime(item.last_occurrence)" class="fail-detail-time">
                     {{ similarDetailTime(item.last_occurrence) }}
                   </span>
@@ -320,14 +315,6 @@ function handleTagClass(row: FailureRow): string {
   gap: 8px;
   flex: 0 0 auto;
   font-size: var(--fs-fs-11);
-}
-
-.fail-handle-done {
-  color: var(--c2, var(--c));
-}
-
-.fail-handle-undone {
-  color: var(--r);
 }
 
 .fail-detail-time {

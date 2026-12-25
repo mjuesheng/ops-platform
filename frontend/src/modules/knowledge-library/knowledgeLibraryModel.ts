@@ -233,7 +233,9 @@ export function elResolveRelativeFile(currentFile: string | null | undefined, hr
   if (!elIsRelativeMd(href)) return null;
   const clean = href.split('#')[0].split('?')[0];
   const cur = currentFile || '';
-  const curDir = cur.includes('/') ? cur.slice(0, cur.lastIndexOf('/')) : '';
+  const curDir = clean.startsWith('/')
+    ? ''
+    : cur.includes('/') ? cur.slice(0, cur.lastIndexOf('/')) : '';
   return elNormalizeRelPath(curDir, clean);
 }
 

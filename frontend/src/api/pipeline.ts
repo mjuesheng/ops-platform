@@ -49,11 +49,6 @@ export function pipelineDelete<T = unknown>(path: string, query?: ApiQuery, head
   return legacyJson<T>(path, { method: 'DELETE', query, headers });
 }
 
-/** 严格校验 HTTP 状态的 GET（等价旧 fetch + response.ok 判断）。 */
-export function pipelineStrictGet<T = unknown>(path: string, query?: ApiQuery, signal?: AbortSignal): Promise<T> {
-  return apiJson<T>(path, { method: 'GET', query, signal });
-}
-
 /** 严格校验 HTTP 状态的 POST（等价旧 fetch + response.ok 判断）。 */
 export function pipelineStrictPost<T = unknown>(
   path: string,
@@ -273,11 +268,6 @@ export function getPipelines(params: ApiQuery = {}, signal?: AbortSignal): Promi
   return pipelineGet('/api/pipelines', params, signal);
 }
 
-/** 流水线列表详情（test-suite 套件列表合并字段用） GET /api/pipelines-detail/:id */
-export function getPipelineDetail(id: number | string, signal?: AbortSignal): Promise<LegacyResponse & { data?: PipelineRow }> {
-  return pipelineGet(`/api/pipelines-detail/${encodeURIComponent(String(id))}`, undefined, signal);
-}
-
 /** 流水线详情页基础信息 GET /api/pipelines/:id */
 export function getPipelineById(id: number | string, signal?: AbortSignal): Promise<PipelineRow & LegacyResponse> {
   return pipelineGet(`/api/pipelines/${encodeURIComponent(String(id))}`, undefined, signal);
@@ -286,11 +276,6 @@ export function getPipelineById(id: number | string, signal?: AbortSignal): Prom
 /** 失败记录列表 GET /api/failures/all */
 export function getFailures(params: ApiQuery = {}, signal?: AbortSignal): Promise<LegacyResponse & { data?: FailureRow[] }> {
   return pipelineGet('/api/failures/all', params, signal);
-}
-
-/** 失败筛选选项 GET /api/failures/filter-options */
-export function getFailureFilterOptions(signal?: AbortSignal): Promise<LegacyResponse & { data?: FailureFilterOptions }> {
-  return pipelineGet('/api/failures/filter-options', undefined, signal);
 }
 
 /**
@@ -372,50 +357,6 @@ export function getGitlabConfig(signal?: AbortSignal): Promise<GitlabConfig> {
 /** 失败 Issue 模板 GET /api/pipelines/failures/:id/issue-template */
 export function getPipelineFailureIssueTemplate(failureId: number | string, signal?: AbortSignal): Promise<FailureIssueTemplate> {
   return pipelineGet(`/api/pipelines/failures/${encodeURIComponent(String(failureId))}/issue-template`, undefined, signal);
-}
-
-/** 创建 GitLab Issue（按当前产品是否启用走服务端代理或直连） POST /api/issues/create 或直连 GitLab */
-export async function createGitlabIssue(options: {
-  baseUrl: string;
-  project: string;
-  token: string;
-  title: string;
-  description: string;
-  labels?: string;
-  assignee?: string;
-}): Promise<{ ok: boolean; status: number; data: IssueCreateResult }> {
-  const { baseUrl, project, token, title, description, labels, assignee } = options;
-  const scoped = Boolean(window.PlatformProduct?.current());
-  const path = scoped
-    ? '/api/issues/create'
-    : `${baseUrl}/api/v4/projects/${encodeURIComponent(project)}/issues`;
-  const body: Record<string, unknown> = scoped
-    ? { title, description, baseUrl, project, token, labels, assignee }
-    : { title, description, ...(labels ? { labels } : {}) };
-  if (!scoped && assignee) body.assignee_username = assignee;
-  const headers = scoped ? undefined : { 'PRIVATE-TOKEN': token };
-  let status = 0;
-  try {
-    const data = await apiJson<IssueCreateResult>(path, { method: 'POST', body, headers });
-    status = 200;
-    const payload = scoped && data && typeof data === 'object' && 'issue' in (data as Record<string, unknown>)
-      ? ((data as Record<string, unknown>).issue as IssueCreateResult)
-      : data;
-    return { ok: true, status, data: payload };
-  } catch (error) {
-    if (typeof error === 'object' && error !== null && 'status' in error) {
-      const err = error as { status?: number; payload?: unknown };
-      status = err.status || 0;
-      const payload = err.payload && typeof err.payload === 'object' ? (err.payload as IssueCreateResult) : {};
-      return { ok: false, status, data: payload };
-    }
-    throw error;
-  }
-}
-
-/** 更新日志 Issue 链接 PUT /api/ops/logs/:id */
-export function updateLogIssueUrl(recordId: number | string, issueUrl: string): Promise<LegacyResponse> {
-  return pipelinePut(`/api/ops/logs/${encodeURIComponent(String(recordId))}`, { issue_url: issueUrl });
 }
 
 // ==================== 凭据解析/保存（GitLab Token） ====================
@@ -501,6 +442,37 @@ export function syncPipelineBuilds(): Promise<LegacyResponse & { builds?: number
   return pipelinePost('/api/pipelines/sync-builds', {}, undefined);
 }
 
+/** 手动批量同步构建进度 GET /api/pipelines/sync-builds-progress */
+export interface ManualSyncProgress {
+  running?: boolean;
+  total?: number;
+  done?: number;
+  current?: string;
+  currentIndex?: number;
+  startedAt?: number;
+  finishedAt?: number;
+  errors?: Array<{ pipeline_id?: string; error?: string }>;
+  synced?: { pipelines?: number; builds?: number; cases?: number; failures?: number };
+  [key: string]: unknown;
+}
+
+/**
+ * 手动批量同步指定流水线的构建（后台跑，立即返回）。
+ * 返回 started=false 表示已有同步在跑（reason=manual_sync_busy）或没勾选（empty_selection）。
+ */
+export function startBatchBuildSync(
+  pipelineIds: Array<string | number>,
+): Promise<LegacyResponse & { started?: boolean; total?: number; reason?: string }> {
+  return pipelinePost('/api/pipelines/sync-builds-batch', { pipeline_ids: pipelineIds }, undefined);
+}
+
+/** 读取手动批量同步进度 */
+export function getBatchBuildSyncProgress(
+  signal?: AbortSignal,
+): Promise<LegacyResponse & { data?: ManualSyncProgress }> {
+  return pipelineGet('/api/pipelines/sync-builds-progress', undefined, signal);
+}
+
 /** 同步单条流水线构建 POST /api/pipelines/:id/sync-builds */
 export function syncPipelineBuildsById(id: number | string): Promise<LegacyResponse & { builds?: number; cases?: number; failures?: number; errors?: unknown[] }> {
   return pipelinePost(`/api/pipelines/${encodeURIComponent(String(id))}/sync-builds`, undefined, undefined);
@@ -538,44 +510,6 @@ export function batchMovePipelines(
   return pipelinePost('/api/pipelines/batch-move', { pipeline_ids: pipelineIds, target });
 }
 
-/** 可加入环境的流水线 GET /api/pipelines/available?env_ip=...&catalog=...&version=... */
-export function getAvailablePipelines(
-  params: { env_ip: string; catalog?: string; version?: string },
-  signal?: AbortSignal,
-): Promise<LegacyResponse & { data?: PipelineRow[] }> {
-  return pipelineGet('/api/pipelines/available', params, signal);
-}
-
-// ==================== 流水线配置（pipeline-configs） ====================
-
-/** 流水线配置选项 GET /api/pipeline-configs/options */
-export function getPipelineConfigOptions(signal?: AbortSignal): Promise<PipelineConfigOptions> {
-  return pipelineGet('/api/pipeline-configs/options', undefined, signal);
-}
-
-/** 流水线配置列表 GET /api/pipeline-configs?... */
-export function getPipelineConfigs(params: Record<string, string> = {}): Promise<LegacyResponse & { data?: PipelineConfigRow[] }> {
-  return pipelineGet('/api/pipeline-configs', params);
-}
-
-/** 流水线配置详情 GET /api/pipeline-configs/:id */
-export function getPipelineConfig(id: number | string): Promise<PipelineConfigRow> {
-  return pipelineGet(`/api/pipeline-configs/${encodeURIComponent(String(id))}`);
-}
-
-/** 更新流水线配置 PUT /api/pipeline-configs/:id */
-export function updatePipelineConfig(id: number | string, data: Record<string, unknown>): Promise<LegacyResponse> {
-  return pipelinePut(`/api/pipeline-configs/${encodeURIComponent(String(id))}`, data);
-}
-
-/** 批量导入流水线配置 POST /api/pipeline-configs/batch */
-export function batchImportPipelineConfigs(
-  configs: unknown[],
-  mode: string,
-): Promise<LegacyResponse & { successCount?: number; failedCount?: number; errors?: unknown[] }> {
-  return pipelinePost('/api/pipeline-configs/batch', { configs, mode });
-}
-
 // ==================== 环境流水线（env-pipelines） ====================
 
 /** 环境流水线列表 GET /api/env-pipelines?limit=10000 */
@@ -583,30 +517,11 @@ export function getEnvPipelines(limit = 10000): Promise<LegacyResponse & { data?
   return pipelineGet('/api/env-pipelines', { limit });
 }
 
-/** 环境流水线详情 GET /api/env-pipelines/:envIp */
-export function getEnvPipeline(envIp: string): Promise<EnvPipelineRow & LegacyResponse> {
-  return pipelineGet(`/api/env-pipelines/${encodeURIComponent(envIp)}`);
-}
-
-/** 更新环境流水线说明 PUT /api/env-pipelines/:envIp */
-export function updateEnvPipeline(envIp: string, data: { purpose?: string; remark?: string }): Promise<LegacyResponse> {
-  return pipelinePut(`/api/env-pipelines/${encodeURIComponent(envIp)}`, data);
-}
-
-/** 向环境添加流水线 POST /api/env-pipelines/:envIp/pipelines */
-export function addPipelinesToEnv(
-  envIp: string,
-  pipelineIds: Array<number | string>,
-  mode = 'add',
-): Promise<LegacyResponse & { successCount?: number }> {
-  return pipelinePost(`/api/env-pipelines/${encodeURIComponent(envIp)}/pipelines`, { pipeline_ids: pipelineIds, mode });
-}
-
 // ==================== 测试场景（test-scenes） ====================
 
 /** 场景列表 GET /api/test-scenes */
-export function getTestScenes(): Promise<LegacyResponse & { data?: TestSceneRow[] }> {
-  return pipelineGet('/api/test-scenes');
+export function getTestScenes(signal?: AbortSignal): Promise<LegacyResponse & { data?: TestSceneRow[] }> {
+  return pipelineGet('/api/test-scenes', undefined, signal);
 }
 
 /** 场景详情 GET /api/test-scenes/:id */
@@ -644,11 +559,6 @@ export function removeScenePipeline(sceneId: number | string, pipelineId: number
   return pipelineDelete(
     `/api/test-scenes/${encodeURIComponent(String(sceneId))}/pipelines/${encodeURIComponent(String(pipelineId))}`,
   );
-}
-
-/** 保存场景流水线 PUT /api/test-scenes/:id/pipelines */
-export function saveScenePipelines(sceneId: number | string, pipelineIds: Array<number | string>): Promise<LegacyResponse> {
-  return pipelinePut(`/api/test-scenes/${encodeURIComponent(String(sceneId))}/pipelines`, { pipeline_ids: pipelineIds });
 }
 
 /** 场景执行统计 GET /api/test-scenes/execution-stats?days=30 */

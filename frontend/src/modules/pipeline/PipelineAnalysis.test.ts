@@ -561,6 +561,57 @@ describe('PipelineAnalysis 相似原因视图', () => {
     expect(wrapper.find('#fail-similar-list').text()).toContain('无匹配数据');
   });
 
+  it('相似原因明细按主表口径显示处理状态并回退 process_status', async () => {
+    getFailuresByReasons.mockResolvedValue({
+      success: true,
+      data: [
+        { ...FAILURE_ROW, id: 101, case_name: '处理中用例', handle_result: 'handling', process_status: '处理中' },
+        {
+          ...FAILURE_ROW,
+          id: 102,
+          case_name: '等待修复用例',
+          handle_result: 'waiting_bug_to_fixed',
+          process_status: '等待bug解决',
+        },
+        { ...FAILURE_ROW, id: 103, case_name: '回退状态用例', handle_result: '', process_status: '等待资源' },
+      ],
+    });
+    const { wrapper, vm } = mountAnalysis();
+    await vm.loadView('failure', false);
+    await flushPromises();
+    await wrapper.find('#fail-view-similar-btn').trigger('click');
+    await flushPromises();
+    await wrapper.find('#fail-similar-list .fail-similar-item').trigger('click');
+    await flushPromises();
+
+    const items = wrapper.findAll('#fail-similar-detail .fail-detail-item');
+    expect(items).toHaveLength(3);
+    const byCase = new Map(items.map((item) => [item.find('.fail-detail-case').text(), item]));
+    expect(byCase.get('处理中用例')!.text()).toContain('处理中');
+    expect(byCase.get('处理中用例')!.find('.tag').classes()).toContain('tag-other');
+    expect(byCase.get('等待修复用例')!.text()).toContain('等待bug解决');
+    expect(byCase.get('等待修复用例')!.find('.tag').classes()).toContain('tag-bug');
+    expect(byCase.get('回退状态用例')!.text()).toContain('等待资源');
+    expect(byCase.get('回退状态用例')!.find('.tag').classes()).toContain('tag-env');
+  });
+
+  it('时间范围变化刷新相似原因时重置已选详情', async () => {
+    const { wrapper, vm } = mountAnalysis();
+    await vm.loadView('failure', false);
+    await flushPromises();
+    await wrapper.find('#fail-view-similar-btn').trigger('click');
+    await flushPromises();
+    await wrapper.find('#fail-similar-list .fail-similar-item').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('#fail-similar-detail').text()).toContain('验收失败用例');
+
+    await wrapper.find('#fail-date-range').setValue('yesterday');
+    await flushPromises();
+
+    expect(wrapper.find('#fail-similar-detail').text()).toContain('点击左侧原因查看详情');
+    expect(wrapper.find('#fail-similar-list .fail-similar-item.is-selected').exists()).toBe(false);
+  });
+
   it('相似原因接口异常时展示加载失败', async () => {
     getFailuresGroupedByReason.mockResolvedValue({ error: '服务不可用' });
     const { wrapper, vm } = mountAnalysis();
@@ -782,6 +833,42 @@ describe('PipelineAnalysis 生命周期清理', () => {
   it('卸载时中止进行中的请求', async () => {
     let captured: AbortSignal | undefined;
     getFailures.mockImplementation((_query: unknown, signal?: AbortSignal) => {
+      captured = signal;
+      return new Promise(() => {});
+    });
+    const { wrapper, vm } = mountAnalysis();
+    void vm.loadView('failure', false);
+    await flushPromises();
+
+    expect(captured).toBeDefined();
+    expect(captured?.aborted).toBe(false);
+    wrapper.unmount();
+    expect(captured?.aborted).toBe(true);
+  });
+
+  it('场景加载失败后再次加载会重试', async () => {
+    getTestScenes
+      .mockResolvedValueOnce({ error: '场景加载失败' })
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ success: true, data: [{ id: 1, name: '重试场景' }] });
+    const { wrapper, vm } = mountAnalysis();
+    await vm.loadView('failure', false);
+    await flushPromises();
+    expect(getTestScenes).toHaveBeenCalledTimes(1);
+
+    await vm.loadView('failure', false);
+    await flushPromises();
+    expect(getTestScenes).toHaveBeenCalledTimes(2);
+
+    await vm.loadView('failure', false);
+    await flushPromises();
+    expect(getTestScenes).toHaveBeenCalledTimes(3);
+    expect(wrapper.find('#fail-scene-filter').text()).toContain('重试场景');
+  });
+
+  it('卸载时中止进行中的场景加载请求', async () => {
+    let captured: AbortSignal | undefined;
+    getTestScenes.mockImplementation((signal?: AbortSignal) => {
       captured = signal;
       return new Promise(() => {});
     });

@@ -76,7 +76,7 @@ async function ensureDetail(key: string) {
     detailMap.value = { ...detailMap.value, [key]: text || '' };
   } catch {
     if (!alive) return;
-    detailMap.value = { ...detailMap.value, [key]: '' };
+    // 加载失败不缓存，保留下次展开重试的机会
   } finally {
     if (alive) {
       const next = { ...detailLoading.value };

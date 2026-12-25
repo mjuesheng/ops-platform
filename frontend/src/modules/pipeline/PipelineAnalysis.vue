@@ -18,7 +18,9 @@ import {
   getFailuresByReasons,
   getFailuresGroupedByReason,
   getFailuresOverview,
+  getBatchBuildSyncProgress,
   getRecentPipelineBuilds,
+  startBatchBuildSync,
   getTestScenes,
 } from '../../api/pipeline';
 import type { FailureRow, TestSceneRow } from '../../api/pipeline';
@@ -146,6 +148,17 @@ const recentSuiteIds = ref<string[]>([]);
 const casePageSize = ref<number>(DEFAULT_CASE_PAGE_SIZE);
 // 测试套配置弹窗
 const suiteConfigShow = ref(false);
+
+// 手动同步（按当前勾选的测试套同步构建）。
+// 后端是后台跑 + 轮询进度：单条流水线要 40~60 秒，同步 3 条就两三分钟，
+// 直接等响应会被网关超时切断。
+const syncRunning = ref(false);
+const syncTotal = ref(0);
+const syncDone = ref(0);
+const syncCurrent = ref('');
+const syncMessage = ref('');
+const syncMessageTone = ref<'info' | 'warn' | 'error'>('info');
+let syncTimer: number | null = null;
 
 // 批量模式
 const batchMode = ref(false);
@@ -283,11 +296,12 @@ async function loadScenes(): Promise<void> {
   scenesError.value = '';
   const controller = trackController();
   try {
-    const result = await getTestScenes();
+    const result = await getTestScenes(controller.signal);
     if (seq !== sceneSeq) return;
     if (responseErrorText(result)) {
       scenes.value = [];
       scenesError.value = '场景加载失败';
+      scenesLoaded.value = false;
       return;
     }
     scenes.value = Array.isArray(result.data) ? result.data : [];
@@ -296,6 +310,7 @@ async function loadScenes(): Promise<void> {
     if (seq !== sceneSeq) return;
     scenes.value = [];
     scenesError.value = '场景加载失败';
+    scenesLoaded.value = false;
   } finally {
     controllers.delete(controller);
   }
@@ -303,6 +318,14 @@ async function loadScenes(): Promise<void> {
 
 async function loadSimilarList(): Promise<void> {
   const seq = ++similarSeq;
+  detailSeq += 1;
+  selectedSignature.value = '';
+  detailSignature.value = '';
+  detailMemberCount.value = 0;
+  detailSelected.value = false;
+  detailRows.value = [];
+  detailError.value = '';
+  detailLoading.value = false;
   similarLoading.value = true;
   similarError.value = '';
   if (failureScopeEmpty.value) {
@@ -493,6 +516,96 @@ async function reloadRecentAndFailures(alsoSimilar: boolean): Promise<void> {
 }
 
 /** 配置弹窗里增删完成 → 重新拉白名单，勾选状态跟着收敛，再刷一次列表。 */
+/**
+ * 停止轮询（组件卸载、同步结束后都要清，否则定时器泄漏）。
+ */
+function stopSyncPolling(): void {
+  if (syncTimer !== null) {
+    window.clearInterval(syncTimer);
+    syncTimer = null;
+  }
+}
+
+/**
+ * 点「立即同步」：同步当前勾选的测试套。
+ *
+ * 请求只负责启动（后台跑），真正的进度靠 syncPollOnce 轮询。
+ * 同步结束后自动 refresh 一次，用户不需要再手动刷。
+ */
+async function onSyncSelected(): Promise<void> {
+  if (syncRunning.value) return;
+  const ids = recentSuiteIds.value.filter(Boolean);
+  if (!ids.length) {
+    syncMessage.value = '请先在上方勾选要同步的测试套';
+    syncMessageTone.value = 'warn';
+    return;
+  }
+
+  syncMessage.value = '';
+  syncMessageTone.value = 'info';
+
+  try {
+    const result = await startBatchBuildSync(ids);
+    if (!result?.started) {
+      syncMessage.value = String(result?.error || result?.message || '') || (result?.reason === 'manual_sync_busy'
+        ? '已有同步在进行中，请等当前这轮跑完'
+        : '同步启动失败');
+      syncMessageTone.value = 'warn';
+      return;
+    }
+    syncRunning.value = true;
+    syncTotal.value = Number(result.total || ids.length);
+    syncDone.value = 0;
+    syncCurrent.value = '';
+    syncMessage.value = `已开始同步 ${syncTotal.value} 个测试套，预计需要几分钟`;
+    syncMessageTone.value = 'info';
+    stopSyncPolling();
+    syncTimer = window.setInterval(() => { void syncPollOnce(); }, 3000);
+  } catch (error) {
+    void error;
+    syncMessage.value = '同步启动失败，请检查网络或后端日志';
+    syncMessageTone.value = 'error';
+    syncRunning.value = false;
+  }
+}
+
+/**
+ * 轮询一次同步进度；跑完就停轮询 + 刷新页面数据（同步的目的就是看到新数据）。
+ */
+async function syncPollOnce(): Promise<void> {
+  try {
+    const result = await getBatchBuildSyncProgress();
+    const data = result?.data || {};
+    syncTotal.value = Number(data.total || syncTotal.value || 0);
+    syncDone.value = Number(data.done || 0);
+    syncCurrent.value = String(data.current || '');
+
+    if (data.running) {
+      syncRunning.value = true;
+      return;
+    }
+
+    // 跑完了
+    stopSyncPolling();
+    syncRunning.value = false;
+    const errors = Array.isArray(data.errors) ? data.errors : [];
+    const synced = data.synced || {};
+    if (errors.length) {
+      syncMessage.value = `同步完成，${errors.length} 个测试套失败；新增构建 ${synced.builds || 0} 个`;
+      syncMessageTone.value = 'warn';
+    } else {
+      syncMessage.value = `同步完成：新增/更新构建 ${synced.builds || 0} 个，用例 ${synced.cases || 0} 条`;
+      syncMessageTone.value = 'info';
+    }
+    // 同步的意义就是把新数据拉进库，跑完必须重查，否则列表还是旧的
+    failPage.value = 1;
+    await reloadRecentAndFailures(failView.value === 'similar');
+  } catch (error) {
+    void error;
+    // 轮询失败不打断，下一轮再试；连续失败由用户自己刷新页面兜底
+  }
+}
+
 async function onSuiteConfigChanged(): Promise<void> {
   await loadRecentSuites();
   failPage.value = 1;
@@ -1228,6 +1341,7 @@ defineExpose({
 });
 
 onBeforeUnmount(() => {
+  stopSyncPolling();
   overviewSeq += 1;
   listSeq += 1;
   similarSeq += 1;
@@ -1346,6 +1460,16 @@ onBeforeUnmount(() => {
               <NButton v-if="recentKeyword" size="small" secondary @click="clearRecentKeyword">重置</NButton>
             </div>
             <NButton
+              id="recent-builds-sync"
+              class="recent-sync-btn"
+              size="small"
+              type="primary"
+              :loading="syncRunning"
+              :disabled="!recentSuiteIds.length"
+              :title="recentSuiteIds.length ? `同步勾选的 ${recentSuiteIds.length} 个测试套` : '先勾选测试套'"
+              @click="onSyncSelected"
+            >{{ syncRunning ? `同步中 ${syncDone}/${syncTotal}` : '立即同步' }}</NButton>
+            <NButton
               id="recent-builds-suite-config"
               class="recent-config-btn"
               size="small"
@@ -1353,6 +1477,13 @@ onBeforeUnmount(() => {
               @click="suiteConfigShow = true"
             >测试套配置</NButton>
           </div>
+        </div>
+
+        <div v-if="syncMessage" class="recent-sync-hint" :class="`recent-sync-hint-${syncMessageTone}`">
+          <span class="recent-sync-hint-text">{{ syncMessage }}</span>
+          <span v-if="syncRunning && syncTotal" class="recent-sync-hint-progress">
+            {{ syncDone }}/{{ syncTotal }}{{ syncCurrent ? ` · 当前 ${syncCurrent}` : '' }}
+          </span>
         </div>
 
         <div class="recent-builds-body">
@@ -1551,7 +1682,6 @@ onBeforeUnmount(() => {
         :failure-id="classifyId"
         :row="classifyRow"
         :failure-type="classifyFailureType"
-        :process-status="classifyProcessStatus"
         @update:show="classifyShow = $event"
         @saved="onClassifySaved"
       />
@@ -1728,7 +1858,44 @@ onBeforeUnmount(() => {
 }
 
 .recent-config-btn {
-  margin-left: auto;
+  margin-left: 0;
+}
+
+/* 「立即同步」是这一屏唯一的动作按钮，用主色区分；紧贴测试套配置，先选再同步 */
+.recent-sync-btn {
+  flex: none;
+}
+
+/* 同步进度提示条：和表体分开，避免和「加载中」混在一起读 */
+.recent-sync-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  border-top: 1px solid var(--bd);
+  background: var(--surface-2, #f7f8fa);
+}
+
+.recent-sync-hint-info {
+  color: var(--tx-2, #4e5969);
+}
+
+.recent-sync-hint-warn {
+  color: #ad6800;
+  background: #fffbe6;
+}
+
+.recent-sync-hint-error {
+  color: #a8071a;
+  background: #fff1f0;
+}
+
+.recent-sync-hint-progress {
+  font-variant-numeric: tabular-nums;
+  color: var(--tx-3, #86909c);
 }
 
 .recent-builds-body {

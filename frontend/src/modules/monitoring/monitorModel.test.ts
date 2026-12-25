@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  METRIC_DEFAULT_UNITS,
   MONITOR_COLUMNS_DEFAULT,
   NETWORK_COLUMNS_DEFAULT,
   capacityBar,
@@ -87,9 +88,10 @@ describe('monitorModel 采集器整理', () => {
       now,
     );
     expect(summary.enabledCount).toBe(2);
-    expect(summary.nodeExporterFail).toBe(1);
+    expect(summary.nodeExporterFail).toBe(0);
     expect(summary.notEnabled).toBe(1);
     expect(summary.collectTimeout).toBe(1);
+    expect(METRIC_DEFAULT_UNITS.disk_io).toBe('%');
   });
 
   it('capacityBar 计算进度与颜色', () => {

@@ -22,6 +22,7 @@ export const useConsole = defineStore('console', () => {
     }
   }
   async function load() {
+    error.value = '';
     try {
       const response = await window.PlatformProduct.catalog();
       if (!response.ok) throw Error('产品目录暂时不可用');

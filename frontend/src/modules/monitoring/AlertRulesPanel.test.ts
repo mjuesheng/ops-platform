@@ -404,4 +404,29 @@ describe('AlertRulesPanel · 告警规则配置', () => {
     expect(fetchMock.mock.calls.filter((call) => call[0] === '/api/platform-monitor/alert-rules').length).toBe(2);
     w.unmount();
   });
+
+  it('保存请求在途时卸载，不写回状态且不触发 saved', async () => {
+    let resolvePut: (() => void) | undefined;
+    fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        return new Promise<unknown>((resolve) => {
+          resolvePut = () =>
+            resolve({ ok: true, json: async () => ({ ...VIEW, applied: true }) });
+        });
+      }
+      if (url === '/api/platform-monitor/alert-rules') return response(VIEW);
+      return response({ error: 'not found' }, false, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const w = mount(AlertRulesPanel);
+    await flushPromises();
+    await w.find('.n-input-number-stub').setValue('90');
+    const saveButton = w.findAll('button').find((b) => b.text().includes('保存配置'));
+    expect(saveButton).toBeTruthy();
+    await saveButton!.trigger('click');
+    w.unmount();
+    resolvePut?.();
+    await flushPromises();
+    expect(w.emitted('saved')).toBeUndefined();
+  });
 });

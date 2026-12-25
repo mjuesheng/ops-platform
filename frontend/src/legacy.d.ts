@@ -68,7 +68,6 @@ declare global {
     destroyEnvironmentsPage?: () => void;
     goMonitorProcesses?: (clusterIp: string, isEdit?: boolean) => void;
     _leakCache?: Record<string, { total?: number }>;
-    _leakIssuePayloads?: Record<string, LeakIssuePayload>;
     _openLeakIssueModal?: (payload: LeakIssuePayload) => void;
     nicModelLabel?: (nic: Record<string, unknown> | null | undefined) => string;
     detailAllData?: { envs?: unknown[] } & Record<string, unknown>;

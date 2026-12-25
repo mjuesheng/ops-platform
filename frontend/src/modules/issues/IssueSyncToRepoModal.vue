@@ -201,7 +201,14 @@ async function submit() {
         </div>
         <div class="issues-sync-field">
           <span class="issues-sync-label">Token（可选）</span>
-          <NInput v-model:value="token" placeholder="留空则使用已保存的 Token" aria-label="Token" />
+          <NInput
+            v-model:value="token"
+            type="password"
+            show-password-on="click"
+            placeholder="留空则使用已保存的 Token"
+            aria-label="Token"
+            :input-props="{ autocomplete: 'new-password' }"
+          />
         </div>
         <NAlert type="info" :show-icon="true">
           Token 优先取上方填写的值；留空时按目标仓库域名读取「设置 → GitLab Token」中的配置。

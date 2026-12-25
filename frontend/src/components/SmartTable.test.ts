@@ -249,4 +249,12 @@ describe('SmartTable 适配层 · 实例挂回宿主', () => {
     w.unmount();
     expect((host as unknown as { table?: unknown }).table).toBeNull();
   });
+
+  it('卸载后清掉宿主注入的 dfxRefresh 回调', async () => {
+    makeContainer('c12');
+    const { w, host } = await mountWith({ containerId: 'c12', columns: COLUMNS });
+    expect(typeof (host as unknown as { dfxRefresh?: unknown }).dfxRefresh).toBe('function');
+    w.unmount();
+    expect((host as unknown as { dfxRefresh?: unknown }).dfxRefresh).toBeUndefined();
+  });
 });

@@ -142,8 +142,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearWait();
   table.value = null;
-  const h = props.host as unknown as { table?: LegacyTableInstance | null };
-  if (h) h.table = null;
+  const h = props.host as unknown as { table?: LegacyTableInstance | null; dfxRefresh?: () => void };
+  if (!h) return;
+  h.table = null;
+  if (h.dfxRefresh === rebuild) delete h.dfxRefresh;
 });
 </script>
 

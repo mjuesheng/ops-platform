@@ -998,6 +998,53 @@ describe('UpgradeModal 确认升级', () => {
     expect(buttonDisabled(wrapper, '#btn-confirm-upgrade')).toBe(true);
     wrapper.unmount();
   });
+
+  it('卸载时中止预检并清理超时定时器，不再启动升级', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    packagesMock.mockResolvedValue([
+      { filename: 'hci-8.0.3.pkg', path: PKG_PATH, sizeGB: 12.5, mtime: 0 },
+    ]);
+    const wrapper = mountModal();
+    await settle();
+    await wrapper.find('#tab-existing').trigger('click');
+    await settle();
+    await wrapper.find('.upgrade-pkg-select').trigger('click');
+    await wrapper.find('#btn-confirm-upgrade').trigger('click');
+    await settle();
+    expect(MockPrecheckStream.instances).toHaveLength(1);
+    wrapper.unmount();
+    expect(MockPrecheckStream.instances[0].closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1000);
+    await settle();
+    vi.useRealTimers();
+    expect(startUpgradeMock).not.toHaveBeenCalled();
+    expect(wrapper.emitted('started')).toBeFalsy();
+  });
+
+  it('startUpgrade 返回前卸载：不启动日志轮询也不 emit started', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let resolveStart: (value: { code: number; msg: string; record_id: string }) => void = () => {};
+    startUpgradeMock.mockImplementation(
+      () => new Promise<{ code: number; msg: string; record_id: string }>((resolve) => { resolveStart = resolve; }),
+    );
+    const wrapper = await setupReadyToUpgrade();
+    await wrapper.find('#btn-confirm-upgrade').trigger('click');
+    await flushPromises();
+    MockPrecheckStream.instances[0].emit(
+      'done',
+      JSON.stringify({ hasVms: false, fixed: false, vms: [] }),
+    );
+    await flushPromises();
+    expect(startUpgradeMock).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+    resolveStart({ code: 0, msg: '升级已启动', record_id: 'rec-late' });
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(6000);
+    await flushPromises();
+    vi.useRealTimers();
+    expect(wrapper.emitted('started')).toBeFalsy();
+    expect(statusMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('UpgradeModal 恢复视图、轮询与中断', () => {

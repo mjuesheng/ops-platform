@@ -20,6 +20,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+const SECRET_KEYS = new Set(['password', 'ssh_password', 'token', 'secret', 'apikey']);
+
+function maskSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(maskSecrets);
+  if (!isRecord(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    const normalized = key.toLowerCase();
+    const secret =
+      SECRET_KEYS.has(normalized)
+      || normalized.endsWith('_password')
+      || normalized.endsWith('_token')
+      || normalized.endsWith('_secret');
+    if (secret) {
+      out[key] = item === '' || item === null || item === undefined ? item : '***';
+    } else {
+      out[key] = maskSecrets(item);
+    }
+  }
+  return out;
+}
+
+function formatJson(value: unknown): string {
+  return JSON.stringify(maskSecrets(value), null, 2);
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -120,7 +146,7 @@ function nodeRow(uuid: string): NodeRow {
 
 const nodeRows = computed<NodeRow[]>(() => nodeUuids.value.map((uuid) => nodeRow(uuid)));
 
-const fallbackJson = computed(() => JSON.stringify(resource.value, null, 2));
+const fallbackJson = computed(() => formatJson(resource.value));
 
 function resetState() {
   generation += 1;
@@ -145,7 +171,7 @@ async function loadJson(token: number) {
     if (list.length === 0) {
       jsonText.value = `// 未在 CRH 资源池中查到 _id=${id} 的原始文档\n\n// 传入对象：\n${fallbackJson.value}`;
     } else {
-      jsonText.value = JSON.stringify(list[0], null, 2);
+      jsonText.value = formatJson(list[0]);
     }
   } catch (error) {
     if (token !== generation) return;
@@ -269,6 +295,7 @@ onBeforeUnmount(() => {
             </a>
           </div>
         </div>
+        <div class="rp-hint">敏感字段（password / ssh_password / token 等）已脱敏显示</div>
         <pre class="rp-json" data-testid="rp-json">{{ jsonText }}</pre>
       </div>
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils';
 import type { PropType } from 'vue';
+import { setPendingSshPassword, takePendingSshPassword } from './customEnvTransfer';
 
 const messageMocks = vi.hoisted(() => ({
   success: vi.fn(),
@@ -841,14 +842,17 @@ describe('MonitorProcessesPage · 自定义环境', () => {
   const customData = {
     cluster_ip: '10.0.0.8',
     product: 'scp',
-    nodes: [{ nodeIp: '10.0.0.10', ssh_user: 'root', ssh_port: 22, ssh_password: 'pwd' }],
+    nodes: [{ nodeIp: '10.0.0.10', ssh_user: 'root', ssh_port: 22 }],
     monitor_port: 9254,
     process_port: 9256,
   };
+  const mergedNodes = [{ ...customData.nodes[0], ssh_password: 'pwd' }];
 
   it('自定义环境使用存储的集群 IP 与节点，保存走 custom-env 并清理会话数据', async () => {
+    setPendingSshPassword('pwd');
     sessionStorage.setItem('customEnvData', JSON.stringify(customData));
     const w = await activatePage({ clusterIp: '10.0.0.9', isCustomEnv: 'true' });
+    expect(takePendingSshPassword()).toBe('');
     expect(apiMocks.getMonitorProcessesConfig).toHaveBeenCalledWith(
       '10.0.0.8',
       expect.objectContaining({
@@ -856,7 +860,7 @@ describe('MonitorProcessesPage · 自定义环境', () => {
         pageSize: 2000,
         search: '',
         groupBy: 'all',
-        custom_nodes: JSON.stringify(customData.nodes),
+        custom_nodes: JSON.stringify(mergedNodes),
         product: 'scp',
       }),
     );
@@ -874,7 +878,7 @@ describe('MonitorProcessesPage · 自定义环境', () => {
     expect(apiMocks.createCustomEnvEnv).toHaveBeenCalledWith({
       cluster_ip: '10.0.0.8',
       product: 'scp',
-      nodes: customData.nodes,
+      nodes: mergedNodes,
       monitor_port: 9254,
       monitor_processes: '/usr/bin/nginx',
     });
@@ -885,6 +889,7 @@ describe('MonitorProcessesPage · 自定义环境', () => {
   });
 
   it('自定义环境点击「取消」清理会话数据并返回监控列表', async () => {
+    setPendingSshPassword('pwd');
     sessionStorage.setItem('customEnvData', JSON.stringify(customData));
     const w = await activatePage({ clusterIp: '10.0.0.8', isCustomEnv: 'true' });
     const cancelButton = w

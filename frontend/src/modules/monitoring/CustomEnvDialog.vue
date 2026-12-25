@@ -4,15 +4,16 @@
  * openCustomEnvProcessConfig / submitCustomEnvForm）。
  * 对外：defineExpose({ open })，saved 事件在自定义环境添加成功后触发。
  */
-import { computed, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { NButton, NModal, useMessage } from 'naive-ui';
 import { createCustomEnvEnv, getMonitorProductTypes, type ProductTypeOption } from '../../api/monitor';
+import { clearPendingSshPassword, setPendingSshPassword } from './customEnvTransfer';
 
 interface CustomEnvNode {
   nodeIp: string;
   ssh_user: string;
   ssh_port: number;
-  ssh_password: string;
+  ssh_password?: string;
 }
 
 interface CustomEnvForm {
@@ -87,6 +88,7 @@ function resetForm(): void {
   monitorPort.value = '9100';
   processPort.value = '9256';
   lockedClusterIp.value = false;
+  clearPendingSshPassword();
 }
 
 async function open(options?: OpenOptions): Promise<void> {
@@ -134,11 +136,11 @@ function openProcessConfig(): void {
       nodeIp: ip,
       ssh_user: sshUser.value,
       ssh_port: parsePort(sshPort.value, 22),
-      ssh_password: sshPassword.value,
     })),
     monitor_port: parsePort(monitorPort.value, 9100),
     process_port: parsePort(processPort.value, 9256),
   };
+  setPendingSshPassword(sshPassword.value);
   sessionStorage.setItem('customEnvData', JSON.stringify(customEnvData));
   show.value = false;
   window.ConsoleRouter?.go('monitor-processes', {
@@ -148,6 +150,8 @@ function openProcessConfig(): void {
 }
 
 function close(): void {
+  clearPendingSshPassword();
+  sshPassword.value = '';
   show.value = false;
 }
 
@@ -174,6 +178,8 @@ async function submit(): Promise<void> {
     });
     if (res.code === 0 || res.code === 2) {
       message.success(res.msg || '自定义环境添加成功');
+      clearPendingSshPassword();
+      sshPassword.value = '';
       show.value = false;
       emit('saved');
     } else {
@@ -185,6 +191,10 @@ async function submit(): Promise<void> {
     submitting.value = false;
   }
 }
+
+onBeforeUnmount(() => {
+  sshPassword.value = '';
+});
 
 defineExpose({ open });
 </script>

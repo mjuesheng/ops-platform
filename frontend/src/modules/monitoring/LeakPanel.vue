@@ -490,28 +490,12 @@ function openLeakInstancesModal(key: string): void {
   instancesShow.value = true;
 }
 
-function storeLeakIssuePayload(payload: LeakIssuePayload): string {
-  window._leakIssuePayloads = window._leakIssuePayloads || {};
-  const payloadId = `leak_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  window._leakIssuePayloads[payloadId] = payload;
-  return payloadId;
-}
-
-function openLeakIssueModal(payloadId: string): void {
-  const payload = (window._leakIssuePayloads || {})[payloadId];
-  if (!payload) {
-    message.error('Issue 数据已失效，请重新打开列表');
-    return;
-  }
+function onInstanceIssue(payload: LeakIssuePayload): void {
   if (typeof window._openLeakIssueModal === 'function') {
     window._openLeakIssueModal(payload);
     return;
   }
   message.error('Issue 模块未加载');
-}
-
-function onInstanceIssue(payload: LeakIssuePayload): void {
-  openLeakIssueModal(storeLeakIssuePayload(payload));
 }
 
 function openKnownEditFromInstance(process: string, reason: string, tdId: string): void {

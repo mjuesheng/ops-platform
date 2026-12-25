@@ -328,4 +328,19 @@ describe('UpdateResourcePoolModal', () => {
     expect(fetchListMock).not.toHaveBeenCalled();
     closed.unmount();
   });
+
+  it('密码字段使用密码输入框，其余标量字段保持文本', async () => {
+    fetchListMock.mockResolvedValue({
+      success: true,
+      data: [recordOf({ cluster_ip: '10.0.0.1', password: 'secret-pwd', ssh_password: 'secret-ssh' })],
+    });
+    const wrapper = mountModal();
+    await flushPromises();
+    const inputs = scalarInputs(wrapper);
+    expect((inputs[11].element as HTMLInputElement).type).toBe('password');
+    expect((inputs[13].element as HTMLInputElement).type).toBe('password');
+    expect((inputs[0].element as HTMLInputElement).type).toBe('text');
+    expect((inputs[10].element as HTMLInputElement).type).toBe('text');
+    wrapper.unmount();
+  });
 });

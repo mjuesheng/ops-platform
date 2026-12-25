@@ -71,6 +71,11 @@ vi.mock('naive-ui', async () => {
 vi.mock('../../api/monitor', () => api);
 
 import CustomEnvDialog from './CustomEnvDialog.vue';
+import {
+  clearPendingSshPassword,
+  setPendingSshPassword,
+  takePendingSshPassword,
+} from './customEnvTransfer';
 
 const PRODUCT_TYPES: ProductTypeOption[] = [
   { value: 'hci', label: 'HCI', ssh_user: 'root', ssh_port: 22 },
@@ -98,6 +103,7 @@ async function fillRequired(wrapper: VueWrapper): Promise<void> {
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
+  clearPendingSshPassword();
   window.ConsoleRouter = { go: routerGo, replaceTab: vi.fn() };
   api.getMonitorProductTypes.mockResolvedValue({ code: 0, data: PRODUCT_TYPES });
   api.createCustomEnvEnv.mockResolvedValue({ code: 0, msg: '自定义环境添加成功' });
@@ -105,6 +111,7 @@ beforeEach(() => {
 
 afterEach(() => {
   sessionStorage.clear();
+  clearPendingSshPassword();
   const target = window as unknown as Record<string, unknown>;
   if (originalConsoleRouter === undefined) delete target.ConsoleRouter;
   else target.ConsoleRouter = originalConsoleRouter;
@@ -201,12 +208,17 @@ describe('CustomEnvDialog · 添加自定义环境', () => {
       cluster_ip: '10.0.0.1',
       product: 'hci',
       nodes: [
-        { nodeIp: '10.0.0.1', ssh_user: 'root', ssh_port: 22, ssh_password: 'secret' },
-        { nodeIp: '10.0.0.2', ssh_user: 'root', ssh_port: 22, ssh_password: 'secret' },
+        { nodeIp: '10.0.0.1', ssh_user: 'root', ssh_port: 22 },
+        { nodeIp: '10.0.0.2', ssh_user: 'root', ssh_port: 22 },
       ],
       monitor_port: 9200,
       process_port: 9300,
     });
+    const storedRaw = sessionStorage.getItem('customEnvData') ?? '';
+    expect(storedRaw).not.toContain('ssh_password');
+    expect(storedRaw).not.toContain('secret');
+    expect(takePendingSshPassword()).toBe('secret');
+    expect(takePendingSshPassword()).toBe('');
     expect(routerGo).toHaveBeenCalledWith('monitor-processes', {
       clusterIp: '10.0.0.1',
       isCustomEnv: 'true',
@@ -272,6 +284,16 @@ describe('CustomEnvDialog · 添加自定义环境', () => {
     expect(w.find('.n-modal-stub').attributes('data-show')).toBe('false');
     expect(w.emitted('saved')).toBeUndefined();
     expect(api.createCustomEnvEnv).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it('点击取消清理内存暂存的 SSH 密码', async () => {
+    const w = mount(CustomEnvDialog);
+    await openDialog(w);
+    setPendingSshPassword('secret');
+    const cancel = w.findAll('button').find((b) => b.text() === '取消');
+    await cancel!.trigger('click');
+    expect(takePendingSshPassword()).toBe('');
     w.unmount();
   });
 });

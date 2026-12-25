@@ -248,3 +248,28 @@ describe('人员管理页 · 跳转测试套', () => {
     expect(onOpenSuites).toHaveBeenCalledWith('张三');
   });
 });
+
+describe('人员管理页 · 卸载清理 window 桥接', () => {
+  it('挂载写入桥接函数，卸载后删除', async () => {
+    const w = mount(PersonnelPage, { props: { fetcher: okFetcher(SUITES) } });
+    await flushPromises();
+    const g = window as unknown as Record<string, unknown>;
+    expect(typeof g.__personnelOpenDetail).toBe('function');
+    expect(typeof g.__personnelOpenSuites).toBe('function');
+    w.unmount();
+    expect(g.__personnelOpenDetail).toBeUndefined();
+    expect(g.__personnelOpenSuites).toBeUndefined();
+  });
+
+  it('卸载时若全局被替换成别的函数则不删除', async () => {
+    const w = mount(PersonnelPage, { props: { fetcher: okFetcher(SUITES) } });
+    await flushPromises();
+    const g = window as unknown as Record<string, unknown>;
+    const replacement = vi.fn();
+    g.__personnelOpenDetail = replacement;
+    w.unmount();
+    expect(g.__personnelOpenDetail).toBe(replacement);
+    delete g.__personnelOpenDetail;
+    delete g.__personnelOpenSuites;
+  });
+});

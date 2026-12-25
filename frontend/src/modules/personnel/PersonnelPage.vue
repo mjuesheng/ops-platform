@@ -8,7 +8,7 @@
  * 详情弹窗拆到 OwnerDetailDialog.vue（独立展示单元，props 明确、好测）。
  */
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import OwnerDetailDialog from './OwnerDetailDialog.vue';
 import { PERSONNEL_ENDPOINTS, fetchPersonnelResource } from '../../api/personnel';
 import {
@@ -171,12 +171,21 @@ function onTableClick(event: MouseEvent): void {
 }
 
 onMounted(async () => {
-  // 表格单元格按钮走内联 onclick，需要挂到 window
+  // 保留 window 桥接兼容旧调用方（表格按钮走事件委托），卸载时清理
   (window as unknown as { __personnelOpenDetail?: (n: string) => void }).__personnelOpenDetail = openOwnerDetail;
   (window as unknown as { __personnelOpenSuites?: (n: string) => void }).__personnelOpenSuites = openSuites;
   // 先把列定义写上，接口慢/挂起时 SmartTable 不会误报「表格配置未就绪」
   syncTable([], false);
   await load();
+});
+
+onBeforeUnmount(() => {
+  const w = window as unknown as {
+    __personnelOpenDetail?: (n: string) => void;
+    __personnelOpenSuites?: (n: string) => void;
+  };
+  if (w.__personnelOpenDetail === openOwnerDetail) delete w.__personnelOpenDetail;
+  if (w.__personnelOpenSuites === openSuites) delete w.__personnelOpenSuites;
 });
 
 defineExpose({ load, openOwnerDetail, openSuites });

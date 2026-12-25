@@ -330,4 +330,49 @@ describe('ResourceDetailModal', () => {
 
     wrapper.unmount();
   });
+
+  it('完整 JSON 对 password / ssh_password / 嵌套 token 脱敏并给出提示', async () => {
+    fetchListMock.mockResolvedValue({
+      success: true,
+      data: [
+        {
+          _id: 'rp-mask',
+          status: 'idle',
+          descriptor: { password: 'p@ss-1', ssh_password: 'ssh-p@ss-1', nested: { token: 'tok-123' } },
+        },
+      ],
+    });
+    const wrapper = mountModal({ _id: 'rp-mask', descriptor: {} });
+    await flushPromises();
+    const json = wrapper.find('[data-testid="rp-json"]').text();
+    expect(json).toContain('"password": "***"');
+    expect(json).toContain('"ssh_password": "***"');
+    expect(json).toContain('"token": "***"');
+    expect(json).not.toContain('p@ss-1');
+    expect(json).not.toContain('ssh-p@ss-1');
+    expect(json).not.toContain('tok-123');
+    expect(wrapper.text()).toContain('敏感字段（password / ssh_password / token 等）已脱敏显示');
+    wrapper.unmount();
+  });
+
+  it('未注册资源与复制的 JSON 同样脱敏', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const wrapper = mountModal({
+      category: 'SCP',
+      descriptor: { ip: '10.9.9.9', password: 'raw-secret' },
+    });
+    await flushPromises();
+    const json = wrapper.find('[data-testid="rp-json"]').text();
+    expect(json).toContain('"password": "***"');
+    expect(json).not.toContain('raw-secret');
+    const copyBtn = wrapper.findAll('button').find((b) => b.text().includes('复制'));
+    await copyBtn!.trigger('click');
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const copied = writeText.mock.calls[0][0] as string;
+    expect(copied).toContain('"password": "***"');
+    expect(copied).not.toContain('raw-secret');
+    wrapper.unmount();
+  });
 });

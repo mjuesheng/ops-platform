@@ -218,6 +218,7 @@ export function useCscExecutor(
     };
     try {
       const result = await startCscSetup({ cloud_ip: ip, cloud_password: password });
+      if (disposed) return;
       if (!result.ok || !result.session) {
         setup.value = {
           visible: true,
@@ -245,6 +246,7 @@ export function useCscExecutor(
         void pollSetup(sid);
       }, CSC_SETUP_POLL_MS);
     } catch (error) {
+      if (disposed) return;
       setup.value = {
         visible: true,
         phase: 'failed',

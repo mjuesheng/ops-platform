@@ -164,6 +164,9 @@ describe('RegisterResourcePoolModal', () => {
     );
     expect(inputByValue(wrapper, '10.0.0.1')?.exists()).toBe(true);
     expect(inputByValue(wrapper, 'V1.0')?.exists()).toBe(true);
+    expect(inputByValue(wrapper, 'pwd')?.attributes('type')).toBe('password');
+    expect(inputByValue(wrapper, 'ssh-pwd')?.attributes('type')).toBe('password');
+    expect(inputByValue(wrapper, 'V1.0')?.attributes('type')).toBe('text');
     expect(checkboxByText(wrapper, '是否虚拟化')?.props('checked')).toBe(true);
     expect(checkboxByText(wrapper, '启用 VS')?.props('checked')).toBe(false);
 
@@ -353,6 +356,8 @@ describe('RegisterResourcePoolModal', () => {
     expect(inputByValue(wrapper, '10.1.1.1')?.exists()).toBe(true);
     expect(inputByValue(wrapper, 'admin')?.exists()).toBe(true);
     expect(inputByValue(wrapper, 'acmp-pass')?.exists()).toBe(true);
+    expect(inputByValue(wrapper, 'acmp-pass')?.attributes('type')).toBe('password');
+    expect(inputByValue(wrapper, 'admin')?.attributes('type')).toBe('text');
     expect(inputByValue(wrapper, 'aCMP5.8.5')?.exists()).toBe(true);
     expect(wrapper.findAll('.rp-uuid-item')).toHaveLength(1);
     expect(wrapper.find('.rp-uuid-list').text()).toContain('abcdef1234567890');

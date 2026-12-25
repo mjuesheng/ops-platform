@@ -383,8 +383,10 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     if (!force && credentials.value !== null) return;
     try {
       const d = await listCredentials();
+      if (disposed) return;
       credentials.value = Array.isArray(d.credentials) ? d.credentials : [];
     } catch {
+      if (disposed) return;
       credentials.value = null;
     }
   }
@@ -660,6 +662,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     if (!branch) return;
     try {
       const d = await getWorkspaceSkillsDebug(id, { branch, tags: scopeTagsOf(id) });
+      if (disposed) return;
       if (d.success === false) return;
       applyDebugListPayload(id, d);
     } catch {
@@ -690,6 +693,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     const branch = dbg.branch.trim();
     try {
       const d = await getWorkspaceSkillsDebug(id, { branch: branch || undefined, tags: scopeTagsOf(id) });
+      if (disposed) return;
       if (d.success === false) throw new Error(d.message || d.error || '查询失败');
       const st = debugStateText(d);
       dbg.state = st.text;
@@ -703,6 +707,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       }
       if (branch && d.results) applyDebugListPayload(id, d);
     } catch (error) {
+      if (disposed) return;
       dbg.state = `查询调试状态失败：${errorText(error)}`;
       dbg.stateTone = 'var(--r)';
     }
@@ -712,6 +717,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     const dbg = debugOf(id);
     try {
       const d = await getWorkspaceSkillsDebug(id, { tags: scopeTagsOf(id) });
+      if (disposed) return;
       if (d.success === false) return;
       const slugs = Object.keys(d.state || {});
       if (!slugs.length) {
@@ -1200,6 +1206,7 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       if (disposed) return;
       applyKnowledgePayload(id, d.knowledge_inject || {});
     } catch (error) {
+      if (disposed) return;
       const k = knowledgeOf(id);
       k.verdict = { text: `状态查询失败：${errorText(error)}`, tone: 'var(--r)', title: '' };
     }
@@ -1479,8 +1486,10 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
     loadFailed.value = false;
     try {
       const d = await listWorkspaceAgents();
+      if (disposed) return;
       agents.value = d.workspace_agents || [];
     } catch {
+      if (disposed) return;
       loadFailed.value = true;
       return;
     }
@@ -1492,7 +1501,9 @@ export function useWorkspaceAgents(options: WorkspaceAgentsOptions) {
       skillHint[a.id] = { text: '', tone: 'var(--t3)', itemType: '' };
       delete baselineOverride[a.id];
     }
+    if (disposed) return;
     await loadCredentials(true);
+    if (disposed) return;
     for (const a of agents.value) {
       void refreshSkillStatus(a.id);
       void syncDebugPanel(a.id);

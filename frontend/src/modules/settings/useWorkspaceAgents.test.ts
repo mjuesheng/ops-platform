@@ -397,3 +397,59 @@ describe('自动更新弹窗', () => {
     expect(state.autoDialog.branchText).toBe('env-ops@dev');
   });
 });
+
+describe('析构后的异步结果不写回', () => {
+  it('列表请求返回前 dispose：不写入 agents，也不再加载凭据与状态', async () => {
+    let resolveAgents: (value: { workspace_agents: WorkspaceAgent[] }) => void = () => {};
+    api.listWorkspaceAgents.mockImplementation(
+      () => new Promise<{ workspace_agents: WorkspaceAgent[] }>((resolve) => { resolveAgents = resolve; }),
+    );
+    const state = makeState();
+    const loading = state.load();
+    state.dispose();
+    resolveAgents({ workspace_agents: [baseAgent] });
+    await loading;
+    await flushPromises();
+    expect(state.agents.value).toHaveLength(0);
+    expect(api.listCredentials).not.toHaveBeenCalled();
+    expect(api.getWorkspaceSkillStatus).not.toHaveBeenCalled();
+  });
+
+  it('凭据请求返回前 dispose：凭据不写回且不发起技能/知识查询', async () => {
+    let resolveCred: (value: { credentials: unknown[] }) => void = () => {};
+    api.listCredentials.mockImplementation(
+      () => new Promise<{ credentials: unknown[] }>((resolve) => { resolveCred = resolve; }),
+    );
+    const state = makeState();
+    const loading = state.load();
+    await flushPromises();
+    expect(api.listCredentials).toHaveBeenCalledTimes(1);
+    state.dispose();
+    resolveCred({ credentials: [] });
+    await loading;
+    await flushPromises();
+    expect(state.credentials.value).toBeNull();
+    expect(api.getWorkspaceSkillStatus).not.toHaveBeenCalled();
+    expect(api.getKnowledgeStatus).not.toHaveBeenCalled();
+  });
+
+  it('调试面板状态返回前 dispose：不写回 localStorage', async () => {
+    let resolveDebug: (value: unknown) => void = () => {};
+    api.getWorkspaceSkillsDebug.mockImplementation(
+      () => new Promise<unknown>((resolve) => { resolveDebug = resolve; }),
+    );
+    const state = makeState();
+    await state.load();
+    expect(api.getWorkspaceSkillsDebug).toHaveBeenCalledTimes(1);
+    state.dispose();
+    resolveDebug({
+      success: true,
+      state: { 'env-ops': { branch: 'dev', commit: 'abc' } },
+      results: {},
+      candidates: [],
+      items: [],
+    });
+    await flushPromises();
+    expect(localStorage.getItem(WA_DEBUG_UI_KEY)).toBeNull();
+  });
+});

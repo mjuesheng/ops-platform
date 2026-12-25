@@ -83,7 +83,7 @@ function createDefaults(): AcgForm {
     collect_password: '',
     acg_username: 'admin',
     acg_password: '',
-    front_password: 'Admin@123',
+    front_password: '',
     product_version: '',
     env_category: '',
     env_usage: '',
@@ -131,7 +131,7 @@ function fillForm() {
       collect_password: textOf(env.collect_password),
       acg_username: textOf(env.acg_username) || 'admin',
       acg_password: textOf(env.acg_password),
-      front_password: textOf(env.front_password) || 'Admin@123',
+      front_password: textOf(env.front_password),
       product_version: version === '-' ? '' : version,
       env_category: textOf(env.category),
       env_usage: textOf(env.purpose),
@@ -311,8 +311,10 @@ onBeforeUnmount(() => {
             </label>
             <NInput
               v-model:value="form.collect_password"
+              type="password"
+              show-password-on="click"
               :placeholder="passwordPlaceholder"
-              :input-props="{ id: 'acg-collect-password', 'aria-label': 'SSH 密码', autocomplete: 'off' }"
+              :input-props="{ id: 'acg-collect-password', 'aria-label': 'SSH 密码', autocomplete: 'new-password' }"
             />
           </div>
         </div>
@@ -336,8 +338,10 @@ onBeforeUnmount(() => {
             </label>
             <NInput
               v-model:value="form.acg_password"
+              type="password"
+              show-password-on="click"
               :placeholder="passwordPlaceholder"
-              :input-props="{ id: 'acg-password', 'aria-label': 'XASSOS 密码', autocomplete: 'off' }"
+              :input-props="{ id: 'acg-password', 'aria-label': 'XASSOS 密码', autocomplete: 'new-password' }"
             />
           </div>
 
@@ -345,8 +349,10 @@ onBeforeUnmount(() => {
             <label class="acg-field-label" for="acg-front-password">前端密码</label>
             <NInput
               v-model:value="form.front_password"
-              placeholder="默认 Admin@123"
-              :input-props="{ id: 'acg-front-password', 'aria-label': '前端密码', autocomplete: 'off' }"
+              type="password"
+              show-password-on="click"
+              placeholder="请输入前端密码"
+              :input-props="{ id: 'acg-front-password', 'aria-label': '前端密码', autocomplete: 'new-password' }"
             />
           </div>
         </div>

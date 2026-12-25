@@ -128,6 +128,10 @@ const scpPreview = reactive<Record<ScpFieldKey, string>>({
 });
 const scpPreviewLanguage = ref('zh');
 const scpPreviewSerial = ref('free');
+
+function previewInputType(key: string): 'password' | 'text' {
+  return key === 'password' || key === 'ssh_password' ? 'password' : 'text';
+}
 const scpClusters = ref<string[]>([]);
 
 function reset() {
@@ -415,7 +419,12 @@ onBeforeUnmount(() => {
           <div class="rp-grid">
             <div v-for="f in SCP_FIELDS" :key="f.key" class="rp-field">
               <label class="rp-label">{{ f.label }}</label>
-              <NInput v-model:value="scpPreview[f.key]" />
+              <NInput
+                v-model:value="scpPreview[f.key]"
+                :type="previewInputType(f.key)"
+                :show-password-on="previewInputType(f.key) === 'password' ? 'click' : undefined"
+                :input-props="{ autocomplete: 'off' }"
+              />
             </div>
             <div class="rp-field">
               <label class="rp-label">语言</label>
@@ -443,7 +452,12 @@ onBeforeUnmount(() => {
           <div class="rp-grid">
             <div v-for="f in HCI_FIELDS" :key="f.key" class="rp-field">
               <label class="rp-label">{{ f.label }}</label>
-              <NInput v-model:value="hciFields[f.key]" />
+              <NInput
+                v-model:value="hciFields[f.key]"
+                :type="previewInputType(f.key)"
+                :show-password-on="previewInputType(f.key) === 'password' ? 'click' : undefined"
+                :input-props="{ autocomplete: 'off' }"
+              />
             </div>
             <div class="rp-bools">
               <NCheckbox v-model:checked="hciBools.is_virtual">是否虚拟化</NCheckbox>

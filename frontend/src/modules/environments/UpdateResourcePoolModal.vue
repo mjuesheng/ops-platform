@@ -15,6 +15,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: []; updated: [] }>();
 
+const SECRET_KEYS: ReadonlySet<string> = new Set(['password', 'ssh_password']);
+
 const SCALAR_FIELDS = [
   { key: 'cluster_ip', label: '集群 IP' },
   { key: 'version', label: '版本号' },
@@ -231,7 +233,13 @@ onBeforeUnmount(() => {
         <div class="rp-grid">
           <div v-for="f in SCALAR_FIELDS" :key="f.key" class="rp-field">
             <label class="rp-label">{{ f.label }}</label>
-            <NInput v-model:value="fields[f.key]" size="small" />
+            <NInput
+              v-model:value="fields[f.key]"
+              size="small"
+              :type="SECRET_KEYS.has(f.key) ? 'password' : 'text'"
+              :show-password-on="SECRET_KEYS.has(f.key) ? 'click' : undefined"
+              :input-props="{ autocomplete: 'off' }"
+            />
           </div>
           <div class="rp-bools">
             <NCheckbox v-for="b in BOOL_FIELDS" :key="b.key" v-model:checked="bools[b.key]">

@@ -59,6 +59,7 @@ import {
 } from './monitorModel';
 import type { MonitorColumnDef } from './monitorModel';
 import CustomEnvDialog from './CustomEnvDialog.vue';
+import { clearPendingSshPassword, takePendingSshPassword } from './customEnvTransfer';
 
 type ViewState = 'loading' | 'empty-ip' | 'no-nodes' | 'incomplete' | 'error' | 'ready';
 
@@ -263,7 +264,14 @@ function activate(): void {
   if (custom) {
     const storedData = readCustomEnvData();
     if (storedData) {
-      customNodes = Array.isArray(storedData.nodes) ? storedData.nodes : null;
+      const nodes = Array.isArray(storedData.nodes) ? storedData.nodes : null;
+      if (nodes) {
+        const pendingPassword = takePendingSshPassword();
+        customNodes = nodes.map((node) => ({
+          ...node,
+          ssh_password: node.ssh_password ?? pendingPassword,
+        }));
+      }
       // 页面参数与存储不一致时以存储的集群 IP 为准（与旧逻辑一致）
       if (clusterIp !== storedData.cluster_ip) {
         clusterIp = typeof storedData.cluster_ip === 'string' ? storedData.cluster_ip : null;
@@ -295,6 +303,7 @@ function deactivate(): void {
   isEnableMode.value = false;
   isCustomEnv.value = false;
   viewState.value = 'loading';
+  clearPendingSshPassword();
 }
 
 // ==================== 数据加载 ====================
@@ -745,6 +754,8 @@ async function mpSave(): Promise<void> {
         // 自定义环境：返回到监控总览页
         if (isCustomEnv.value) {
           sessionStorage.removeItem('customEnvData');
+          clearPendingSshPassword();
+          mpCustomNodes.value = null;
           window.ConsoleRouter?.go('monitor', {});
         } else {
           window.ConsoleRouter?.go('environments', {});
@@ -774,6 +785,8 @@ async function mpSave(): Promise<void> {
 // 取消自定义环境配置，返回到监控列表
 function mpCancelCustomEnv(): void {
   sessionStorage.removeItem('customEnvData');
+  clearPendingSshPassword();
+  mpCustomNodes.value = null;
   window.ConsoleRouter?.go('monitor', {});
 }
 

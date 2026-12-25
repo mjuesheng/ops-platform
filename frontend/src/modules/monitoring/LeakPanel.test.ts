@@ -144,7 +144,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   delete window._openLeakIssueModal;
-  delete window._leakIssuePayloads;
 });
 
 async function mountPanel() {
@@ -585,9 +584,8 @@ describe('LeakPanel · 详情与实例弹窗', () => {
     expect(w.findAll('#leak-instances-modal .lk-known-badge')).toHaveLength(1);
   });
 
-  it('实例 Issue 按钮保存 payload 到窗口并调用 _openLeakIssueModal，未加载时提示', async () => {
+  it('实例 Issue 按钮直接把 payload 传给 _openLeakIssueModal，未加载时提示且不写窗口临时存储', async () => {
     mockGetLeakList.mockResolvedValue({ code: 0, data: [LEAK_CLUSTER] });
-    vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const openIssue = vi.fn<(payload: LeakIssuePayload) => void>();
     window._openLeakIssueModal = openIssue;
     const w = await mountPanel();
@@ -614,17 +612,14 @@ describe('LeakPanel · 详情与实例弹窗', () => {
       fromTs: '1700000000000',
       toTs: '1700604800000',
     });
-    const store = window._leakIssuePayloads || {};
-    const keys = Object.keys(store);
-    expect(keys).toHaveLength(1);
-    expect(keys[0]).toMatch(/^leak_\d+_[a-z0-9]+$/);
-    expect(store[keys[0]]).toBe(payload);
+    expect((window as unknown as Record<string, unknown>)._leakIssuePayloads).toBeUndefined();
 
     delete window._openLeakIssueModal;
     await issueButtons[1].trigger('click');
     await flushPromises();
     expect(messageMock.error).toHaveBeenCalledWith('Issue 模块未加载');
-    expect(Object.keys(window._leakIssuePayloads || {})).toHaveLength(2);
+    expect((window as unknown as Record<string, unknown>)._leakIssuePayloads).toBeUndefined();
+    w.unmount();
   });
 
   it('实例弹窗「标注为已知」打开编辑弹窗，保存后关闭、刷新列表并更新实例缓存', async () => {

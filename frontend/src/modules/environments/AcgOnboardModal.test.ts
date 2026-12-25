@@ -121,10 +121,13 @@ describe('AcgOnboardModal create 模式', () => {
     expect((wrapper.find('#acg-username').element as HTMLInputElement).value).toBe('admin');
     expect((wrapper.find('#acg-collect-password').element as HTMLInputElement).value).toBe('');
     expect((wrapper.find('#acg-password').element as HTMLInputElement).value).toBe('');
-    expect((wrapper.find('#acg-front-password').element as HTMLInputElement).value).toBe(
-      'Admin@123',
-    );
-    expect(wrapper.find('#acg-front-password').attributes('placeholder')).toBe('默认 Admin@123');
+    expect((wrapper.find('#acg-front-password').element as HTMLInputElement).value).toBe('');
+    expect(wrapper.find('#acg-front-password').attributes('placeholder')).toBe('请输入前端密码');
+    for (const id of ['#acg-collect-password', '#acg-password', '#acg-front-password']) {
+      const input = wrapper.find(id);
+      expect(input.attributes('type')).toBe('password');
+      expect(input.attributes('autocomplete')).toBe('new-password');
+    }
     expect((wrapper.find('#acg-product-version').element as HTMLInputElement).value).toBe('');
     expect(wrapper.findComponent(NInputNumber).props('value')).toBe(22);
     const selects = wrapper.findAllComponents(NSelect);
@@ -359,9 +362,7 @@ describe('AcgOnboardModal edit 模式', () => {
     expect(wrapper.findComponent(NInputNumber).props('value')).toBe(22);
     expect((wrapper.find('#acg-ssh-user').element as HTMLInputElement).value).toBe('root');
     expect((wrapper.find('#acg-username').element as HTMLInputElement).value).toBe('admin');
-    expect((wrapper.find('#acg-front-password').element as HTMLInputElement).value).toBe(
-      'Admin@123',
-    );
+    expect((wrapper.find('#acg-front-password').element as HTMLInputElement).value).toBe('');
     expect((wrapper.find('#acg-product-version').element as HTMLInputElement).value).toBe('');
     expect(wrapper.findAllComponents(NSelect)[0]?.props('value')).toBe('CLUSTER');
   });

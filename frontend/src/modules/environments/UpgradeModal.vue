@@ -137,6 +137,7 @@ let pollTimer: number | null = null;
 let downloadTimer: number | null = null;
 let sessionClusterIp = '';
 const activePrecheckControllers = new Set<AbortController>();
+const activePrecheckCancels = new Set<() => void>();
 let disposed = false;
 
 const dialogWidth = computed(() =>
@@ -642,9 +643,11 @@ function runVmPrecheck(clusterIp: string, user: string, pass: string): Promise<P
     let resolved = false;
     let settledByTimeout = false;
     let timer: number | null = null;
+    let cancelPrecheck: () => void = () => {};
     const cleanup = (): void => {
       if (timer !== null) clearTimeout(timer);
       activePrecheckControllers.delete(controller);
+      activePrecheckCancels.delete(cancelPrecheck);
     };
     const safeResolve = (value: PrecheckResult): void => {
       if (resolved) return;
@@ -652,6 +655,11 @@ function runVmPrecheck(clusterIp: string, user: string, pass: string): Promise<P
       cleanup();
       resolve(value);
     };
+    cancelPrecheck = (): void => {
+      controller.abort();
+      safeResolve({ code: 1, msg: '预检已取消' });
+    };
+    activePrecheckCancels.add(cancelPrecheck);
     timer = window.setTimeout(() => {
       settledByTimeout = true;
       appendLog('预检测超时（5 分钟），终止 SSE 连接', 'error');
@@ -743,6 +751,7 @@ async function confirmStartUpgrade(): Promise<void> {
   } catch {
     hasGitLabToken = false;
   }
+  if (disposed) return;
   if (!hasGitLabToken) {
     const confirmed = window.confirm(
       '尚未配置 GitLab Token，升级结果将无法发送 DIM 通知。\n\n是否前往「设置」页面配置？',
@@ -802,6 +811,7 @@ async function confirmStartUpgrade(): Promise<void> {
       password: pass,
       platform_url: platform,
     });
+    if (disposed) return;
     if (res.code === 0 || res.success) {
       const extra = res as { record_id?: unknown };
       const rawId = extra.record_id ?? res.data?.id;
@@ -818,6 +828,7 @@ async function confirmStartUpgrade(): Promise<void> {
       toast(res.msg || '启动升级失败', 'error');
     }
   } catch (err) {
+    if (disposed) return;
     const msg = errorMessage(err);
     appendLog(`启动失败: ${msg}`, 'error');
     toast('启动升级失败: ' + msg, 'error');
@@ -968,6 +979,8 @@ onBeforeUnmount(() => {
   stopPolling();
   stopDownloadTimer();
   uploadGeneration += 1;
+  for (const cancel of activePrecheckCancels) cancel();
+  activePrecheckCancels.clear();
   for (const controller of activePrecheckControllers) {
     controller.abort();
   }

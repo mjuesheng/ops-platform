@@ -46,6 +46,7 @@ export function readSseChunk(reader: ReadableStreamDefaultReader<Uint8Array>): P
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      void reader.cancel('AI 响应超时（5 分钟无数据）').catch(() => undefined);
       reject(new Error('AI 响应超时（5 分钟无数据）'));
     }, SSE_IDLE_TIMEOUT_MS);
     reader.read().then(
@@ -172,30 +173,39 @@ export function useAssistantChat() {
     const decoder = new TextDecoder();
     let buffer = '';
     let fullContent = '';
-    for (;;) {
-      const { done, value } = await readSseChunk(reader);
-      if (done) break;
-      if (!value) continue;
-      buffer += decoder.decode(value, { stream: false });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        const json = parseChatStreamLine(line);
-        if (!json) continue;
-        if (json.content) {
-          fullContent += json.content;
-          streamingContent.value = fullContent;
-          scrollToBottom();
+    try {
+      for (;;) {
+        const { done, value } = await readSseChunk(reader);
+        if (done) break;
+        if (!value) continue;
+        buffer += decoder.decode(value, { stream: false });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          const json = parseChatStreamLine(line);
+          if (!json) continue;
+          if (json.content) {
+            fullContent += json.content;
+            streamingContent.value = fullContent;
+            scrollToBottom();
+          }
+          if (json.error) {
+            fullContent += `\n\n❌ 错误: ${json.error}`;
+            streamingContent.value = fullContent;
+            scrollToBottom();
+          }
+          if (json.done && json.session_id) cscSessionId.value = json.session_id;
         }
-        if (json.error) {
-          fullContent += `\n\n❌ 错误: ${json.error}`;
-          streamingContent.value = fullContent;
-          scrollToBottom();
-        }
-        if (json.done && json.session_id) cscSessionId.value = json.session_id;
+      }
+      return fullContent;
+    } finally {
+      void reader.cancel().catch(() => undefined);
+      try {
+        reader.releaseLock();
+      } catch {
+        // 流已释放
       }
     }
-    return fullContent;
   }
 
   function finishReply(fullContent: string): void {

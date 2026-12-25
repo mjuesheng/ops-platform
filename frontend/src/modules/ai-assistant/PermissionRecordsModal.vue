@@ -9,7 +9,12 @@ import type { DataTableColumns } from 'naive-ui';
 import { NDataTable, NModal } from 'naive-ui';
 import { getSessionPermissions, type AiPermissionRecord } from '../../api/aiAssistant';
 
-const props = defineProps<{ show: boolean; cid: string | null }>();
+const props = defineProps<{
+  show: boolean;
+  cid: string | null;
+  /** 当前工作区（非预置工作区时接口需带 workspace_agent_id，否则查的是预置工作区的 daemon） */
+  workspaceAgentId?: string | number;
+}>();
 
 const emit = defineEmits<{ (e: 'update:show', value: boolean): void }>();
 
@@ -47,7 +52,7 @@ async function load(): Promise<void> {
   hintText.value = '';
   loading.value = true;
   try {
-    const data = await getSessionPermissions(cid);
+    const data = await getSessionPermissions(cid, props.workspaceAgentId);
     const list = data.permissions || [];
     records.value = list;
     if (list.length) hintText.value = `共 ${list.length} 条；删除会话时会一并删除`;

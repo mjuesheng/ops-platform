@@ -12,6 +12,7 @@ import {
   fetchUpgradeRecords,
   fetchUpgradeStatus,
   hasGitlabCredential,
+  postUpgradeCheckVms,
   respondUpgradeInterrupt,
   startDownloadUpgradePkg,
   startUpgrade,
@@ -27,6 +28,7 @@ vi.mock('../../api/environments', () => ({
   fetchUpgradeRecords: vi.fn(),
   fetchUpgradeStatus: vi.fn(),
   hasGitlabCredential: vi.fn(),
+  postUpgradeCheckVms: vi.fn(),
   respondUpgradeInterrupt: vi.fn(),
   startDownloadUpgradePkg: vi.fn(),
   startUpgrade: vi.fn(),
@@ -44,45 +46,71 @@ const startDownloadMock = vi.mocked(startDownloadUpgradePkg);
 const progressMock = vi.mocked(fetchDownloadProgress);
 const startUpgradeMock = vi.mocked(startUpgrade);
 const uploadMock = vi.mocked(uploadUpgradeFile);
+const postCheckVmsMock = vi.mocked(postUpgradeCheckVms);
 
 const CLUSTER_IP = '192.168.1.100';
 const PKG_PATH = '/pkg/hci-8.0.3.pkg';
 
 type UploadHandler = NonNullable<Parameters<typeof uploadUpgradeFile>[1]>;
 type UploadResult = Awaited<ReturnType<typeof uploadUpgradeFile>>;
-type EventListenerFn = (event: Event) => void;
 
-class MockEventSource {
-  static instances: MockEventSource[] = [];
+/** 模拟 POST /api/upgrade/check-vms 的 fetch 流响应（SSE 行协议） */
+class MockPrecheckStream {
+  static instances: MockPrecheckStream[] = [];
 
-  readonly url: string;
-  readonly listeners = new Map<string, EventListenerFn[]>();
-  onerror: EventListenerFn | null = null;
+  readonly clusterIp: string;
+  readonly username: string;
+  readonly password: string;
+  readonly stream: ReadableStream<Uint8Array>;
   closed = false;
+  private controller!: ReadableStreamDefaultController<Uint8Array>;
+  private readonly encoder = new TextEncoder();
+  private finished = false;
 
-  constructor(url: string) {
-    this.url = url;
-    MockEventSource.instances.push(this);
+  constructor(clusterIp: string, username: string, password: string, signal?: AbortSignal) {
+    this.clusterIp = clusterIp;
+    this.username = username;
+    this.password = password;
+    this.stream = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        this.controller = controller;
+      },
+    });
+    signal?.addEventListener('abort', () => {
+      this.abort();
+    });
+    MockPrecheckStream.instances.push(this);
   }
 
-  addEventListener(type: string, listener: EventListenerFn): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
-
-  close(): void {
+  private abort(): void {
     this.closed = true;
+    this.finished = true;
+    try {
+      this.controller.error(new Error('aborted'));
+    } catch {
+      // 流已关闭
+    }
   }
 
   emit(type: string, data: string): void {
-    const event = { data } as unknown as Event;
-    for (const listener of this.listeners.get(type) ?? []) listener(event);
-    if (type === 'error' && this.onerror) this.onerror(event);
+    if (this.finished) return;
+    this.controller.enqueue(this.encoder.encode(`event: ${type}\ndata: ${data}\n\n`));
+    if (type === 'done') {
+      this.closed = true;
+      this.finished = true;
+      this.controller.close();
+    }
+  }
+
+  /** 模拟连接中断 */
+  fail(): void {
+    this.closed = true;
+    this.finished = true;
+    this.controller.error(new Error('SSE错误'));
   }
 
   static reset(): void {
-    MockEventSource.instances = [];
+    MockPrecheckStream.instances = [];
   }
 }
 
@@ -196,8 +224,7 @@ beforeEach(() => {
   goMock = vi.fn();
   window.ConsoleRouter = { go: goMock, replaceTab: vi.fn() };
 
-  MockEventSource.reset();
-  vi.stubGlobal('EventSource', MockEventSource);
+  MockPrecheckStream.reset();
 
   recordsMock.mockReset();
   envInfoMock.mockReset();
@@ -210,6 +237,15 @@ beforeEach(() => {
   progressMock.mockReset();
   startUpgradeMock.mockReset();
   uploadMock.mockReset();
+  postCheckVmsMock.mockReset();
+  postCheckVmsMock.mockImplementation((clusterIp, username, password, signal) => {
+    const stream = new MockPrecheckStream(clusterIp, username, password, signal);
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      body: stream.stream,
+    } as unknown as Response);
+  });
 
   recordsMock.mockResolvedValue([]);
   envInfoMock.mockResolvedValue({
@@ -471,8 +507,8 @@ describe('UpgradeModal 文件来源', () => {
     // 上传成功后的 path 用于启动升级
     await wrapper.find('#btn-confirm-upgrade').trigger('click');
     await flushPromises();
-    expect(MockEventSource.instances).toHaveLength(1);
-    MockEventSource.instances[0].emit(
+    expect(MockPrecheckStream.instances).toHaveLength(1);
+    MockPrecheckStream.instances[0].emit(
       'done',
       JSON.stringify({ hasVms: false, fixed: false, vms: [] }),
     );
@@ -707,7 +743,7 @@ describe('UpgradeModal 确认升级', () => {
     expect(hasGitlabMock).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith('请先选择、上传或下载升级包', 'error');
     expect(startUpgradeMock).not.toHaveBeenCalled();
-    expect(MockEventSource.instances).toHaveLength(0);
+    expect(MockPrecheckStream.instances).toHaveLength(0);
     wrapper.unmount();
   });
 
@@ -718,7 +754,7 @@ describe('UpgradeModal 确认升级', () => {
     await flushPromises();
     expect(showToast).toHaveBeenCalledWith('请输入登录密码', 'warn');
     expect(startUpgradeMock).not.toHaveBeenCalled();
-    expect(MockEventSource.instances).toHaveLength(0);
+    expect(MockPrecheckStream.instances).toHaveLength(0);
     expect(buttonText(wrapper, '#btn-confirm-upgrade')).toBe('确认升级');
     wrapper.unmount();
   });
@@ -733,15 +769,15 @@ describe('UpgradeModal 确认升级', () => {
     expect(confirmSpy.mock.calls[0][0]).toContain('尚未配置 GitLab Token');
     expect(wrapper.emitted('close')).toHaveLength(1);
     expect(goMock).toHaveBeenCalledWith('settings', { tab: 'gitlab' });
-    expect(MockEventSource.instances).toHaveLength(0);
+    expect(MockPrecheckStream.instances).toHaveLength(0);
     expect(startUpgradeMock).not.toHaveBeenCalled();
 
     confirmSpy.mockReturnValue(false);
     await wrapper.find('#btn-confirm-upgrade').trigger('click');
     await flushPromises();
     expect(confirmSpy).toHaveBeenCalledTimes(2);
-    expect(MockEventSource.instances).toHaveLength(1);
-    MockEventSource.instances[0].emit(
+    expect(MockPrecheckStream.instances).toHaveLength(1);
+    MockPrecheckStream.instances[0].emit(
       'done',
       JSON.stringify({ hasVms: false, fixed: false, vms: [] }),
     );
@@ -750,7 +786,7 @@ describe('UpgradeModal 确认升级', () => {
     wrapper.unmount();
   });
 
-  it('确认升级：SSE 预检通过后调用 startUpgrade 并轮询日志', async () => {
+  it('确认升级：POST 预检通过后调用 startUpgrade 并轮询日志', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const startedRes = { code: 0, msg: '升级已启动', record_id: 'rec-1' };
     startUpgradeMock.mockResolvedValue(startedRes);
@@ -759,26 +795,32 @@ describe('UpgradeModal 确认升级', () => {
     await wrapper.find('#btn-confirm-upgrade').trigger('click');
     await flushPromises();
 
-    expect(MockEventSource.instances).toHaveLength(1);
-    expect(MockEventSource.instances[0].url).toBe(
-      '/api/upgrade/check-vms?clusterIp=192.168.1.100&username=admin&password=Hci%40123',
+    expect(MockPrecheckStream.instances).toHaveLength(1);
+    expect(MockPrecheckStream.instances[0].clusterIp).toBe(CLUSTER_IP);
+    expect(MockPrecheckStream.instances[0].username).toBe('admin');
+    expect(MockPrecheckStream.instances[0].password).toBe('Hci@123');
+    expect(postCheckVmsMock).toHaveBeenCalledWith(
+      CLUSTER_IP,
+      'admin',
+      'Hci@123',
+      expect.any(AbortSignal),
     );
     expect(buttonText(wrapper, '#btn-confirm-upgrade')).toBe('升级中');
     expect(buttonDisabled(wrapper, '#btn-confirm-upgrade')).toBe(true);
     expect(logTexts(wrapper)).toContain('开始升级...');
     expect(logTexts(wrapper)).toContain('预检测虚拟机状态...');
 
-    MockEventSource.instances[0].emit('message', '正在检查虚拟机...');
+    MockPrecheckStream.instances[0].emit('message', '正在检查虚拟机...');
     await flushPromises();
     expect(logTexts(wrapper)).toContain('正在检查虚拟机...');
 
-    MockEventSource.instances[0].emit(
+    MockPrecheckStream.instances[0].emit(
       'done',
       JSON.stringify({ hasVms: false, fixed: false, vms: [] }),
     );
     await flushPromises();
 
-    expect(MockEventSource.instances[0].closed).toBe(true);
+    expect(MockPrecheckStream.instances[0].closed).toBe(true);
     expect(startUpgradeMock).toHaveBeenCalledWith({
       clusterIp: CLUSTER_IP,
       upgrade_file: PKG_PATH,
@@ -849,7 +891,7 @@ describe('UpgradeModal 确认升级', () => {
     const wrapper = await setupReadyToUpgrade();
     await wrapper.find('#btn-confirm-upgrade').trigger('click');
     await flushPromises();
-    MockEventSource.instances[0].emit(
+    MockPrecheckStream.instances[0].emit(
       'done',
       JSON.stringify({ hasVms: true, fixed: false, vms: [{ name: 'vm-1' }, { name: 'vm-2' }] }),
     );
@@ -879,7 +921,7 @@ describe('UpgradeModal 确认升级', () => {
     const wrapper = await setupReadyToUpgrade();
     await wrapper.find('#btn-confirm-upgrade').trigger('click');
     await flushPromises();
-    MockEventSource.instances[0].emit(
+    MockPrecheckStream.instances[0].emit(
       'done',
       JSON.stringify({ hasVms: true, fixed: true, vms: [{ name: 'vm-1' }] }),
     );
@@ -900,10 +942,10 @@ describe('UpgradeModal 确认升级', () => {
     const wrapper = await setupReadyToUpgrade();
     await wrapper.find('#btn-confirm-upgrade').trigger('click');
     await flushPromises();
-    MockEventSource.instances[0].emit('error', '');
+    MockPrecheckStream.instances[0].fail();
     await flushPromises();
 
-    expect(MockEventSource.instances[0].closed).toBe(true);
+    expect(MockPrecheckStream.instances[0].closed).toBe(true);
     expect(logTexts(wrapper)).toContain('预检测连接中断: SSE错误');
     expect(logTexts(wrapper)).toContain('预检测失败: SSE连接失败，继续升级...');
     expect(
@@ -941,14 +983,14 @@ describe('UpgradeModal 确认升级', () => {
     await wrapper.find('#btn-confirm-upgrade').trigger('click');
     await settle();
 
-    expect(MockEventSource.instances).toHaveLength(1);
+    expect(MockPrecheckStream.instances).toHaveLength(1);
     expect(buttonText(wrapper, '#btn-confirm-upgrade')).toBe('升级中');
     expect(startUpgradeMock).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     await settle();
 
-    expect(MockEventSource.instances[0].closed).toBe(true);
+    expect(MockPrecheckStream.instances[0].closed).toBe(true);
     expect(logTexts(wrapper)).toContain('预检测超时（5 分钟），终止 SSE 连接');
     expect(logTexts(wrapper)).toContain('预检测失败: 预检测超时，继续升级...');
     expect(startUpgradeMock).toHaveBeenCalledTimes(1);

@@ -519,3 +519,29 @@ describe('左栏宽度拖拽', () => {
     expect(api.getAiRuntimeRows).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('删除会话 · 当前工作区参数透传', () => {
+  it('单个删除带 workspace_agent_id，删当前会话后清空并刷新列表', async () => {
+    // 删除后服务端列表不再包含该会话：当前会话应保持空，不被 loadSessions 自动回选。
+    mockSessionApi([]);
+    api.deleteAiSession.mockResolvedValue({});
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    r.currentCid.value = 'p1';
+    await r.deleteSession('p1');
+    expect(api.deleteAiSession).toHaveBeenCalledWith('p1', '6');
+    expect(api.listAiSessions).toHaveBeenLastCalledWith('6');
+    expect(r.currentCid.value).toBeNull();
+  });
+
+  it('删除非当前会话不清空当前会话，但仍按工作区传参', async () => {
+    mockSessionApi([PARENT, { ...PARENT, id: 'p2', title: '另一个会话' }]);
+    api.deleteAiSession.mockResolvedValue({});
+    const r = createRuntime();
+    r.workspaceAgentId.value = '6';
+    r.currentCid.value = 'p1';
+    await r.deleteSession('p2');
+    expect(api.deleteAiSession).toHaveBeenCalledWith('p2', '6');
+    expect(r.currentCid.value).toBe('p1');
+  });
+});

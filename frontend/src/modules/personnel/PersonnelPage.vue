@@ -76,13 +76,16 @@ function tableOptions(rows: OwnerStats[]): Record<string, unknown> {
     renderCell: (row: Record<string, unknown>, col: { key: string }) => {
       if (col.key === 'name') return `<td><strong>${escapeCell(row.name)}</strong></td>`;
       if (col.key === 'actions') {
+        // 人名只放进 data-* 属性（HTML 属性上下文转义），不拼进 onclick 的 JS 字符串，
+        // 避免 `');alert(1);//` 这类人名在浏览器解码后逃逸成可执行脚本。点击由容器委托处理。
+        const owner = escapeCell(row.name);
         return '<td>'
-          + `<button class="action-btn" onclick="window.__personnelOpenDetail('${escapeCell(row.name)}')">详情</button>`
-          + `<button class="action-btn" onclick="window.__personnelOpenSuites('${escapeCell(row.name)}')">测试套</button>`
+          + `<button type="button" class="action-btn" data-owner="${owner}" data-action="detail">详情</button>`
+          + `<button type="button" class="action-btn" data-owner="${owner}" data-action="suites">测试套</button>`
           + '</td>';
       }
       const val = row[col.key];
-      return `<td>${val || '-'}</td>`;
+      return `<td>${escapeCell(val || '-')}</td>`;
     },
     onFilterChange: (next: OwnerStats[]) => {
       filteredRows.value = next;
@@ -157,6 +160,16 @@ function openSuites(ownerName: string) {
   props.onOpenSuites?.(ownerName);
 }
 
+/** 表格单元格按钮的事件委托：读取 data-owner(原始人名) 后走同样的打开逻辑 */
+function onTableClick(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null;
+  const btn = target?.closest?.('button.action-btn') as HTMLElement | null;
+  if (!btn) return;
+  const owner = btn.dataset.owner ?? '';
+  if (btn.dataset.action === 'detail') openOwnerDetail(owner);
+  else if (btn.dataset.action === 'suites') openSuites(owner);
+}
+
 onMounted(async () => {
   // 表格单元格按钮走内联 onclick，需要挂到 window
   (window as unknown as { __personnelOpenDetail?: (n: string) => void }).__personnelOpenDetail = openOwnerDetail;
@@ -205,7 +218,7 @@ defineExpose({ load, openOwnerDetail, openSuites });
     <div class="owner-table-wrap">
       <!-- 表格容器必须是真实存在的 DOM：SmartTable 靠 getElementById 找它。
            这个 id 与原 detail.js 用的一致，样式和外部查询都不受影响。 -->
-      <div id="detail-owner-table-container"></div>
+      <div id="detail-owner-table-container" @click="onTableClick"></div>
       <dfx-smart-table ref="tableEl"></dfx-smart-table>
     </div>
 

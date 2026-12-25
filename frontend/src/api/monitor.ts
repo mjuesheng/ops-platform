@@ -336,13 +336,15 @@ export function saveMonitorMetrics(
 
 // ===== 进程配置 =====
 
-/** 进程配置扫描：GET /api/monitor/processes/config */
+/** 进程配置扫描：POST /api/monitor/processes/config/scan（自定义节点含 SSH 凭据，只走请求体） */
 export function getMonitorProcessesConfig(
   clusterIp: string,
   params: ApiQuery = {},
 ): Promise<CodeResult<ProcessConfigData>> {
-  const query: ApiQuery = { clusterIp, ...params };
-  return legacyJson<ProcessConfigData>('/api/monitor/processes/config', { query });
+  return legacyJson<ProcessConfigData>('/api/monitor/processes/config/scan', {
+    method: 'POST',
+    body: { clusterIp, ...params } as ApiBody,
+  });
 }
 
 /** 保存进程配置：POST /api/monitor/processes/config */

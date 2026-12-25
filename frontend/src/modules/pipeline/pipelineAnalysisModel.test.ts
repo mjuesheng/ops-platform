@@ -219,7 +219,7 @@ describe('pipelineAnalysisModel 失败列表查询与排序', () => {
       }),
     ).toEqual({
       page: 1,
-      limit: 50,
+      limit: 10,
       sort: 'failure_count_desc',
       group_similar: '1',
       date_range: 'all',

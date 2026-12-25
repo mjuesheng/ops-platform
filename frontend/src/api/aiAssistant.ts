@@ -233,10 +233,13 @@ export function getSessionMessages(
   );
 }
 
-export function getSessionPermissions(cid: string): Promise<{ permissions?: AiPermissionRecord[] }> {
+export function getSessionPermissions(
+  cid: string,
+  workspaceAgentId?: string | number,
+): Promise<{ permissions?: AiPermissionRecord[] }> {
   return apiJson<{ permissions?: AiPermissionRecord[] }>(
     `/api/ai/sessions/${encodeURIComponent(cid)}/permissions`,
-    { parse: 'json-safe' },
+    { query: wsQuery(workspaceAgentId), parse: 'json-safe' },
   );
 }
 
@@ -251,9 +254,13 @@ export function postSessionPrompt(
   );
 }
 
-export function deleteAiSession(cid: string): Promise<unknown> {
+export function deleteAiSession(
+  cid: string,
+  workspaceAgentId?: string | number,
+): Promise<unknown> {
   return apiJson<unknown>(`/api/ai/sessions/${encodeURIComponent(cid)}`, {
     method: 'DELETE',
+    query: wsQuery(workspaceAgentId),
     parse: 'json-safe',
   });
 }

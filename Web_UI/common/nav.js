@@ -105,6 +105,11 @@ function rememberAuthReturnHash() {
         const h = location.hash || '';
         if (!h || h === '#dashboard' || /auth_error/.test(h)) return;
         sessionStorage.setItem('ops_auth_return_hash', h);
+        // 同时记住完整地址：OAuth 回调只跳回 /test/，产品参数 platform_product 会丢，
+        // 只恢复 hash 会让 ACG 掉回 HCI&SCP。platform-product.js 在启动时优先恢复整条地址。
+        if (!/[?&]auth_error=/.test(location.search)) {
+            sessionStorage.setItem('platform-login-return', location.href);
+        }
     } catch (e) {
         // sessionStorage 不可用（隐私模式等）时放弃恢复
     }

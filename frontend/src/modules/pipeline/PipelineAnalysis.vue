@@ -10,26 +10,30 @@
  * #env-fail-table-container 等）保持与旧实现一致，供 e2e 与旧样式复用。
  */
 import { computed, h, onBeforeUnmount, ref } from 'vue';
-import { NButton, NDataTable, NInput, type DataTableColumns } from 'naive-ui';
+import { NButton, NDataTable, NInput, NSelect, type DataTableColumns } from 'naive-ui';
 import {
+  getAnalysisSuites,
   getCasesEnvironments,
   getFailures,
   getFailuresByReasons,
   getFailuresGroupedByReason,
   getFailuresOverview,
+  getRecentPipelineBuilds,
   getTestScenes,
 } from '../../api/pipeline';
 import type { FailureRow, TestSceneRow } from '../../api/pipeline';
 import {
+  CASE_PAGE_SIZE_OPTIONS,
   DATE_RANGE_OPTIONS,
-  ENV_PAGE_SIZE,
-  FAIL_PAGE_SIZE,
+  DEFAULT_CASE_PAGE_SIZE,
   FAILURE_TYPE_FILTER_OPTIONS,
   HANDLE_RESULT_FILTER_OPTIONS,
   TEST_RESULT_FILTER_OPTIONS,
   batchSelectedCountText,
+  buildDurationText,
   buildFailureListQuery,
   buildSimilarQuery,
+  buildStatusBadge,
   envRowKey,
   errorMessage,
   failRowKeyById,
@@ -41,11 +45,16 @@ import {
   isAutoFailed,
   isFailDateRange,
   isFailViewMode,
+  normalizeAnalysisSuiteCandidates,
+  normalizeAnalysisSuites,
+  normalizeCasePageSize,
   normalizeEnvRows,
   normalizeOverview,
+  normalizeRecentBuilds,
   parseColumnFilters,
   parseServerSort,
   parseSimilarGroups,
+  recentBuildSummaryText,
   responseErrorText,
   testResultBadge,
   truncateText,
@@ -55,10 +64,13 @@ import {
   type FailDateRange,
   type FailViewMode,
   type FailureOverviewData,
+  type AnalysisSuiteRowView,
+  type RecentBuildRow,
   type SimilarGroupRow,
   type SortDirection,
 } from './pipelineAnalysisModel';
 import PipelineFailSimilar from './PipelineFailSimilar.vue';
+import AnalysisSuiteConfigModal from './AnalysisSuiteConfigModal.vue';
 import PipelineClassifyModal from './PipelineClassifyModal.vue';
 import BatchClassifyModal from './BatchClassifyModal.vue';
 
@@ -81,7 +93,7 @@ const failSortColumn = ref('failure_count');
 const failSortDirection = ref<SortDirection>('desc');
 const failFilters = ref<Record<string, string[]>>({});
 const groupSimilar = ref(true);
-const dateRange = ref<FailDateRange>('all');
+const dateRange = ref<FailDateRange>('today');
 const searchInput = ref('');
 const searchQuery = ref('');
 
@@ -109,6 +121,32 @@ const envLoading = ref(false);
 const envError = ref('');
 const envPage = ref(1);
 
+// 最近执行（失败分析页顶部：先看最近跑过哪些流水线，再点进去看某一次的详情）
+const recentRows = ref<RecentBuildRow[]>([]);
+const recentLoading = ref(false);
+const recentError = ref('');
+/**
+ * 上方列表手动勾选的构建（row.__key）。
+ * 空数组 = 不额外收窄，下方失败用例跟随「时间 + 测试套 → 列出来的全部构建」。
+ */
+const recentCheckedKeys = ref<string[]>([]);
+const recentKeyword = ref('');
+const recentKeywordInput = ref('');
+// 需要分析的测试套（后端 analysis_suite 白名单）。只读展示 + 页内多选筛选，
+// 增删在「测试套配置」弹窗里做。
+const recentSuites = ref<AnalysisSuiteRowView[]>([]);
+/**
+ * 该产品下「全部可选」的流水线（后端 available，来自 pipeline_info）。
+ * 下拉框用它做候选，所以除了已配置的测试套，还能勾选其它流水线；
+ * 已配置的那几条默认勾上，用户不动就是「分析配置的测试套」。
+ */
+const recentSuiteCandidates = ref<AnalysisSuiteRowView[]>([]);
+const recentSuiteIds = ref<string[]>([]);
+// 用例列表每页条数：10/20/50，默认 10
+const casePageSize = ref<number>(DEFAULT_CASE_PAGE_SIZE);
+// 测试套配置弹窗
+const suiteConfigShow = ref(false);
+
 // 批量模式
 const batchMode = ref(false);
 const batchSelected = ref<FailureRow[]>([]);
@@ -128,6 +166,7 @@ let similarSeq = 0;
 let detailSeq = 0;
 let envSeq = 0;
 let sceneSeq = 0;
+let recentSeq = 0;
 const controllers = new Set<AbortController>();
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -147,9 +186,26 @@ async function loadOverview(): Promise<void> {
   const seq = ++overviewSeq;
   overviewStatus.value = 'loading';
   overviewData.value = null;
+  // 筛选范围里没有任何执行记录 → 总览必须归零，不能显示全量历史
+  if (failureScopeEmpty.value) {
+    overviewData.value = normalizeOverview({});
+    overviewStatus.value = 'loaded';
+    return;
+  }
   const controller = trackController();
   try {
-    const raw = await getFailuresOverview(controller.signal);
+    /*
+     * 总览必须和列表同口径：带上当前时间范围 + 勾选的测试套 + 勾选的构建。
+     * 依赖 recentRows/failureScopeBuildIds，所以调用方必须先 await loadRecentBuilds()。
+     */
+    const raw = await getFailuresOverview(
+      {
+        dateRange: failureScopeBuildIds.value.length > 0 ? 'all' : dateRange.value,
+        pipelineIds: recentSuiteIds.value,
+        buildIds: failureScopeBuildIds.value,
+      },
+      controller.signal,
+    );
     if (seq !== overviewSeq) return;
     if (responseErrorText(raw)) {
       overviewStatus.value = 'error';
@@ -169,7 +225,8 @@ async function loadOverview(): Promise<void> {
 function currentListQuery(): ReturnType<typeof buildFailureListQuery> {
   return buildFailureListQuery({
     page: failPage.value,
-    limit: FAIL_PAGE_SIZE,
+    // 用用户选的每页条数，否则切了 20/50 仍按 10 条请求，翻页会错位
+    limit: casePageSize.value,
     dateRange: dateRange.value,
     groupSimilar: groupSimilar.value,
     sceneId: sceneFilterId.value,
@@ -177,6 +234,8 @@ function currentListQuery(): ReturnType<typeof buildFailureListQuery> {
     sortColumn: failSortColumn.value,
     sortDirection: failSortDirection.value,
     filters: failFilters.value,
+    pipelineIds: recentSuiteIds.value,
+    buildIds: failureScopeBuildIds.value,
   });
 }
 
@@ -184,6 +243,13 @@ async function loadFailureList(): Promise<void> {
   const seq = ++listSeq;
   failLoading.value = true;
   failError.value = '';
+  // 同上：范围内没跑过流水线，失败用例就是 0 条
+  if (failureScopeEmpty.value) {
+    failRows.value = [];
+    failTotal.value = 0;
+    failLoading.value = false;
+    return;
+  }
   const controller = trackController();
   try {
     const result = await getFailures(currentListQuery(), controller.signal);
@@ -239,10 +305,19 @@ async function loadSimilarList(): Promise<void> {
   const seq = ++similarSeq;
   similarLoading.value = true;
   similarError.value = '';
+  if (failureScopeEmpty.value) {
+    similarGroups.value = [];
+    similarLoading.value = false;
+    return;
+  }
   const controller = trackController();
   try {
     const result = await getFailuresGroupedByReason(
-      buildSimilarQuery({ dateRange: dateRange.value, sceneId: sceneFilterId.value }),
+      buildSimilarQuery({
+        dateRange: dateRange.value,
+        sceneId: sceneFilterId.value,
+        buildIds: failureScopeBuildIds.value,
+      }),
       controller.signal,
     );
     if (seq !== similarSeq) return;
@@ -277,9 +352,15 @@ async function selectSimilar(group: SimilarGroupRow): Promise<void> {
   const controller = trackController();
   try {
     const rawReasons = group.member_reasons.join('||');
+    const scopeBuildIds = failureScopeBuildIds.value;
     const result = await getFailuresByReasons(
       rawReasons,
-      { limit: '500', date_range: dateRange.value },
+      {
+        limit: '500',
+        // 有构建集合时时间已经由构建集合表达，不要再拿 cf.create_time 二次截断
+        date_range: scopeBuildIds.length > 0 ? 'all' : dateRange.value,
+        build_ids: scopeBuildIds.length > 0 ? scopeBuildIds.join(',') : undefined,
+      },
       controller.signal,
     );
     if (seq !== detailSeq) return;
@@ -327,11 +408,168 @@ async function loadEnvStats(): Promise<void> {
 
 // ==================== 对外方法 ====================
 
+async function loadRecentBuilds(): Promise<void> {
+  const seq = ++recentSeq;
+  recentLoading.value = true;
+  recentError.value = '';
+  const controller = trackController();
+  try {
+    const result = await getRecentPipelineBuilds(
+      {
+        range: dateRange.value,
+        pipeline_id: recentKeyword.value,
+        suiteIds: recentSuiteIds.value,
+        onlySuites: !recentSuiteIds.value.length,
+        limit: 200,
+      },
+      controller.signal,
+    );
+    if (seq !== recentSeq) return;
+    const errorText = responseErrorText(result);
+    if (errorText) {
+      recentRows.value = [];
+      recentError.value = errorText;
+      return;
+    }
+    recentRows.value = normalizeRecentBuilds(result.data);
+  } catch (error) {
+    void error;
+    if (seq !== recentSeq) return;
+    recentRows.value = [];
+    recentError.value = '加载失败';
+  } finally {
+    controllers.delete(controller);
+    if (seq === recentSeq) recentLoading.value = false;
+  }
+}
+
+/**
+ * 拉取「需要分析的测试套」白名单。
+ * 首次加载默认全选：用户打开页面就看到配置的三个测试套今天跑了什么，
+ * 不需要先去筛选框里勾一遍。
+ */
+async function loadRecentSuites(): Promise<void> {
+  try {
+    const result = await getAnalysisSuites();
+    const list = normalizeAnalysisSuites(result.data);
+    recentSuites.value = list;
+    // available 是该产品下全部流水线，拿来做下拉候选（含没进白名单的）
+    const candidates = normalizeAnalysisSuiteCandidates(result.available);
+    recentSuiteCandidates.value = candidates.length ? candidates : list;
+    const configured = list.filter((row) => !row.missing).map((row) => row.pipeline_id);
+    // 默认勾选「已配置的测试套」；用户之前勾过的若仍可选就保留
+    const selectable = new Set(recentSuiteCandidates.value.filter((r) => !r.missing).map((r) => r.pipeline_id));
+    const keep = recentSuiteIds.value.filter((id) => selectable.has(id));
+    recentSuiteIds.value = keep.length ? keep : configured.filter((id) => selectable.has(id));
+  } catch (error) {
+    void error;
+    recentSuites.value = [];
+    recentSuiteCandidates.value = [];
+  }
+}
+
+/**
+ * 测试套多选变化：这是「要分析哪些测试套」的唯一入口。
+ * 上面「最近执行」列表和下面失败用例列表都按它过滤，两边保持一致。
+ */
+function onRecentSuitesChange(value: unknown): void {
+  recentSuiteIds.value = Array.isArray(value)
+    ? value.map((item) => String(item)).filter(Boolean)
+    : [];
+  failPage.value = 1;
+  // 构建集合变了 → 失败用例的统计范围跟着变，必须先拉完「最近执行」再查下面。
+  void reloadRecentAndFailures(failView.value === 'similar');
+}
+
+/** 先刷新「最近执行」（决定统计范围），再刷新下方依赖它的列表。 */
+async function reloadRecentAndFailures(alsoSimilar: boolean): Promise<void> {
+  await loadRecentBuilds();
+  // 总览卡片和列表同口径，构建集合一变就必须一起刷，否则卡片数字和列表对不上
+  if (alsoSimilar) {
+    await Promise.all([loadOverview(), loadSimilarList()]);
+    return;
+  }
+  await Promise.all([loadOverview(), loadFailureList()]);
+}
+
+/** 配置弹窗里增删完成 → 重新拉白名单，勾选状态跟着收敛，再刷一次列表。 */
+async function onSuiteConfigChanged(): Promise<void> {
+  await loadRecentSuites();
+  failPage.value = 1;
+  await reloadRecentAndFailures(failView.value === 'similar');
+}
+
+/** 候选里所有可选项（= 全部可选流水线，不含已删除的）。 */
+const selectableSuiteIds = computed<string[]>(() => {
+  const rows = recentSuiteCandidates.value.length ? recentSuiteCandidates.value : recentSuites.value;
+  return rows.filter((row) => !row.missing).map((row) => row.pipeline_id);
+});
+
+/** 已配置的测试套（默认勾选的那几个）。 */
+const configuredSuiteIds = computed<string[]>(() =>
+  recentSuites.value.filter((row) => !row.missing).map((row) => row.pipeline_id),
+);
+
+/** 当前勾选是否等于「默认那三个」。 */
+const isDefaultSuiteSelection = computed<boolean>(() => {
+  const d = configuredSuiteIds.value;
+  const cur = recentSuiteIds.value;
+  if (d.length !== cur.length) return false;
+  const set = new Set(d);
+  return cur.every((id) => set.has(id));
+});
+
+/** 勾选全部可选流水线。 */
+function selectAllRecentSuites(): void {
+  recentSuiteIds.value = [...selectableSuiteIds.value];
+  failPage.value = 1;
+  void reloadRecentAndFailures(failView.value === 'similar');
+}
+
+/** 回到「默认只分析已配置的测试套」。 */
+function resetRecentSuites(): void {
+  recentSuiteIds.value = [...configuredSuiteIds.value];
+  failPage.value = 1;
+  void reloadRecentAndFailures(failView.value === 'similar');
+}
+
+/** 用例列表每页条数变化：两个分页都回到第一页，避免停在已不存在的页码。 */
+function onCasePageSizeChange(value: unknown): void {
+  const size = normalizeCasePageSize(value);
+  if (size === casePageSize.value) return;
+  casePageSize.value = size;
+  failPage.value = 1;
+  envPage.value = 1;
+}
+
+function onRecentKeywordInput(value: unknown): void {
+  recentKeywordInput.value = value == null ? '' : String(value);
+}
+
+function applyRecentKeyword(): void {
+  recentKeyword.value = recentKeywordInput.value.trim();
+  failPage.value = 1;
+  void reloadRecentAndFailures(failView.value === 'similar');
+}
+
+function clearRecentKeyword(): void {
+  recentKeywordInput.value = '';
+  recentKeyword.value = '';
+  failPage.value = 1;
+  void reloadRecentAndFailures(failView.value === 'similar');
+}
+
 async function loadFailureTab(force: boolean): Promise<void> {
-  const tasks: Array<Promise<void>> = [loadOverview(), loadFailureList()];
+  // 顺序不能变：白名单 → 「最近执行」构建集合 → 总览/失败列表。
+  // 总览和失败列表都按同一组 build_ids 过滤，构建集合没出来之前查它们没有意义。
+  const tasks: Array<Promise<void>> = [loadRecentSuites()];
   if (!scenesLoaded.value) tasks.push(loadScenes());
-  if (force) tasks.push(loadSimilarList());
   await Promise.all(tasks);
+  await loadRecentBuilds();
+  // 相似原因列表同样按构建集合统计，必须等「最近执行」定好范围再查
+  const followUps: Array<Promise<void>> = [loadOverview(), loadFailureList()];
+  if (force) followUps.push(loadSimilarList());
+  await Promise.all(followUps);
 }
 
 async function loadView(next?: AnalysisView, force = false): Promise<void> {
@@ -348,6 +586,8 @@ async function refresh(): Promise<void> {
     await loadEnvStats();
     return;
   }
+  await loadRecentSuites();
+  await loadRecentBuilds();
   await Promise.all([loadOverview(), loadFailureList(), loadSimilarList()]);
 }
 
@@ -419,15 +659,15 @@ function onSceneFilterChange(event: Event): void {
   void loadFailureList();
 }
 
+/**
+ * 时间范围变化：上面的「最近执行」和下面的失败列表共用同一个 dateRange，
+ * 所以这里要同时刷新两边，保证用户看到的是同一时间窗口下的结果。
+ */
 function onDateRangeChange(event: Event): void {
   const value = (event.target as HTMLSelectElement).value;
-  dateRange.value = isFailDateRange(value) ? value : 'all';
-  if (failView.value === 'similar') {
-    void loadSimilarList();
-    return;
-  }
+  dateRange.value = isFailDateRange(value) ? value : 'today';
   failPage.value = 1;
-  void loadFailureList();
+  void reloadRecentAndFailures(failView.value === 'similar');
 }
 
 async function switchFailView(mode: FailViewMode): Promise<void> {
@@ -718,15 +958,191 @@ const failColumns = computed<DataTableColumns<FailureRow>>(() => {
 
 const failPagination = computed(() => ({
   page: failPage.value,
-  pageSize: FAIL_PAGE_SIZE,
+  pageSize: casePageSize.value,
   itemCount: failTotal.value,
-  showSizePicker: false,
+  showSizePicker: true,
+  pageSizes: CASE_PAGE_SIZE_OPTIONS.map((size) => ({ label: `每页 ${size} 条`, value: size })),
   prefix: (info: { itemCount?: number }) => `共 ${info.itemCount ?? 0} 条`,
   'onUpdate:page': onPageUpdate,
+  'onUpdate:pageSize': onCasePageSizeChange,
 }));
 
-// ==================== 执行统计列定义 ====================
+// 下拉候选：全部可选流水线；已配置的那几条排前面并带标记，方便一眼认出「默认这三个」
+const recentSuiteSelectOptions = computed(() => {
+  const configured = new Set(recentSuites.value.filter((r) => !r.missing).map((r) => r.pipeline_id));
+  const rows = recentSuiteCandidates.value.length ? recentSuiteCandidates.value : recentSuites.value;
+  const ordered = [...rows].sort((a, b) => {
+    const ac = configured.has(a.pipeline_id) ? 0 : 1;
+    const bc = configured.has(b.pipeline_id) ? 0 : 1;
+    if (ac !== bc) return ac - bc;
+    return a.pipeline_name.localeCompare(b.pipeline_name);
+  });
+  return ordered.map((row) => ({
+    label: row.missing
+      ? row.pipeline_id + '（流水线已不存在）'
+      : (configured.has(row.pipeline_id) ? '★ ' : '') +
+        (row.pipeline_name || row.pipeline_id) +
+        (row.version ? ' · ' + row.version : ''),
+    value: row.pipeline_id,
+    disabled: row.missing,
+  }));
+});
 
+// ==================== 最近执行列定义 ====================
+// 一行 = 某流水线的一次构建。列设计目标：一眼看出「哪条流水线、什么时候、跑完多少、挂了多少」，
+// 点行进入详情页看这一次构建的用例与失败原因。
+const recentColumns = computed<DataTableColumns<RecentBuildRow>>(() => [
+  { type: 'selection' },
+  {
+    key: 'pipeline_name',
+    title: '流水线',
+    minWidth: 220,
+    render: (row) =>
+      h('div', { class: 'recent-pipeline-cell' }, [
+        h(
+          'span',
+          { class: 'recent-pipeline-name', title: row.pipeline_name || row.pipeline_id },
+          row.pipeline_name || row.pipeline_id || '-',
+        ),
+        h('span', { class: 'recent-pipeline-id' }, row.pipeline_id),
+      ]),
+  },
+  {
+    key: 'build_number',
+    title: '构建',
+    width: 150,
+    render: (row) => {
+      const label = row.build_number || row.build_id || '-';
+      if (!row.build_url) return h('span', { class: 'recent-build-no' }, label);
+      return h(
+        'a',
+        {
+          class: 'recent-build-no recent-build-link',
+          href: row.build_url,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: '在 CRH 打开该构建',
+        },
+        label,
+      );
+    },
+  },
+  {
+    key: 'build_status',
+    title: '状态',
+    width: 96,
+    render: (row) => {
+      const badge = buildStatusBadge(row.build_status, row.end_time);
+      return h('span', { class: `fail-status-badge ${badge.cls}` }, badge.text);
+    },
+  },
+  {
+    key: 'start_time',
+    title: '开始时间',
+    width: 150,
+    render: (row) => h('span', { class: 'fail-time-cell' }, formatDateTime(row.start_time)),
+  },
+  {
+    key: 'end_time',
+    title: '结束时间',
+    width: 150,
+    render: (row) => h('span', { class: 'fail-time-cell' }, formatDateTime(row.end_time)),
+  },
+  {
+    key: 'duration',
+    title: '耗时',
+    width: 110,
+    render: (row) => h('span', { class: 'fail-muted-cell' }, buildDurationText(row.start_time, row.end_time)),
+  },
+  {
+    key: 'total',
+    title: '用例数',
+    width: 90,
+    align: 'right',
+    render: (row) => h('span', null, formatNumber(row.total)),
+  },
+  {
+    key: 'failed',
+    title: '失败',
+    width: 90,
+    align: 'right',
+    render: (row) =>
+      h(
+        'span',
+        { class: row.failed > 0 ? 'recent-failed-count' : 'fail-muted-cell' },
+        formatNumber(row.failed),
+      ),
+  },
+  {
+    key: 'pass_rate',
+    title: '通过率',
+    width: 100,
+    align: 'right',
+    render: (row) => {
+      const rate = Number(row.pass_rate) || 0;
+      const cls = rate >= 95 ? 'fail-env-yes' : rate >= 80 ? 'fail-status-warning' : 'fail-env-no';
+      return h('span', { class: cls }, `${rate}%`);
+    },
+  },
+]);
+
+const recentSummaryText = computed<string>(() => recentBuildSummaryText(recentRows.value));
+
+// ==================== 上下联动：失败用例落在哪几次构建上 ====================
+
+/** 上方列表里勾选的构建；勾选了但行已不在列表里就忽略（换时间范围后常见）。 */
+const recentCheckedRows = computed<RecentBuildRow[]>(() => {
+  const keys = new Set(recentCheckedKeys.value);
+  if (keys.size === 0) return [];
+  return recentRows.value.filter((row) => keys.has(row.__key));
+});
+
+/**
+ * 下方失败列表 / 相似原因 / 相似原因详情共用的构建集合。
+ * - 勾选了具体构建：只看这几次执行；
+ * - 没勾选：跟随上面按「时间 + 测试套 + 流水线关键词」筛出来的全部构建。
+ * 这样「时间/测试套筛出哪些流水线跑了 → 这些执行挂的用例」是一条链路，不再脱钩。
+ */
+const failureScopeBuildIds = computed<string[]>(() => {
+  const source = recentCheckedRows.value.length > 0 ? recentCheckedRows.value : recentRows.value;
+  const ids = source.map((row) => row.build_id).filter(Boolean);
+  return Array.from(new Set(ids));
+});
+
+// failScopeText 在下方定义（依赖 recentLoading / recentRows / recentCheckedRows）
+const failScopeText = computed<string>(() => {
+  if (recentLoading.value) return '正在确定本次统计范围...';
+  if (recentRows.value.length === 0) return '当前筛选没有执行记录，失败用例不统计';
+  const picked = recentCheckedRows.value.length;
+  if (picked > 0) return `统计范围：勾选的 ${picked} 次构建`;
+  return `统计范围：上方 ${recentRows.value.length} 次构建`;
+});
+
+/**
+ * 「统计范围是否已经确定」：加载中或加载失败时都不算确定，
+ * 此时不能拿空集合当结论（否则会闪一下空列表再跳回真实数据）。
+ */
+const failureScopeReady = computed<boolean>(() => !recentLoading.value && !recentError.value);
+
+/**
+ * 范围已确定、但筛选出来的构建集合是空的 —— 说明「这个时间 + 这些测试套」
+ * 根本没有执行记录。这时候失败用例必须是 0 条，
+ * 绝对不能退化成「只按时间 + 测试套查 case_failure」，
+ * 否则页面上会冒出与本次筛选无关的历史失败（用户会认为两边脱钩）。
+ */
+const failureScopeEmpty = computed<boolean>(() => failureScopeReady.value && failureScopeBuildIds.value.length === 0);
+
+function onRecentCheckedKeysChange(keys: Array<string | number>): void {
+  recentCheckedKeys.value = keys.map((key) => String(key));
+  failPage.value = 1;
+  if (failView.value === 'similar') {
+    void Promise.all([loadOverview(), loadSimilarList()]);
+    return;
+  }
+  void Promise.all([loadOverview(), loadFailureList()]);
+}
+
+// ==================== 执行统计列定义 ====================
 function compareText(a: unknown, b: unknown): number {
   return String(a ?? '').localeCompare(String(b ?? ''));
 }
@@ -787,12 +1203,14 @@ const envColumns = computed<DataTableColumns<EnvStatRow>>(() => [
 
 const envPagination = computed(() => ({
   page: envPage.value,
-  pageSize: ENV_PAGE_SIZE,
+  pageSize: casePageSize.value,
   itemCount: envRows.value.length,
-  showSizePicker: false,
+  showSizePicker: true,
+  pageSizes: CASE_PAGE_SIZE_OPTIONS.map((size) => ({ label: `每页 ${size} 条`, value: size })),
   'onUpdate:page': (page: number) => {
     envPage.value = page;
   },
+  'onUpdate:pageSize': onCasePageSizeChange,
 }));
 
 defineExpose({
@@ -856,6 +1274,114 @@ onBeforeUnmount(() => {
       :class="{ active: view === 'failure' }"
       v-show="view === 'failure'"
     >
+      <!-- 最近执行：先看最近跑过哪些流水线，点一行进入该次构建的详情 -->
+      <AnalysisSuiteConfigModal
+        v-model:show="suiteConfigShow"
+        @changed="onSuiteConfigChanged"
+      />
+
+      <section id="recent-builds-section" class="recent-builds-section" aria-label="最近执行的流水线">
+        <div class="recent-builds-head">
+          <div class="recent-builds-title">
+            <span class="recent-builds-heading">最近执行</span>
+            <span id="recent-builds-summary" class="recent-builds-summary">{{ recentSummaryText }}</span>
+          </div>
+          <div class="recent-builds-controls">
+            <div class="recent-control">
+              <span class="recent-control-label">时间</span>
+              <select
+                id="fail-date-range"
+                class="recent-builds-days"
+                :value="dateRange"
+                title="时间范围"
+                aria-label="时间范围"
+                @change="onDateRangeChange"
+              >
+                <option v-for="opt in DATE_RANGE_OPTIONS" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+            <div class="recent-control">
+              <span class="recent-control-label">流水线</span>
+              <NSelect
+                id="recent-builds-suites"
+                class="recent-builds-suites"
+                multiple
+                :value="recentSuiteIds"
+                :options="recentSuiteSelectOptions"
+                :max-tag-count="1"
+                :placeholder="selectableSuiteIds.length ? '选择测试套 / 流水线' : '暂无可选流水线'"
+                aria-label="按测试套筛选"
+                @update:value="onRecentSuitesChange"
+              />
+              <NButton
+                v-if="selectableSuiteIds.length && recentSuiteIds.length !== selectableSuiteIds.length"
+                size="tiny"
+                secondary
+                @click="selectAllRecentSuites"
+              >全选</NButton>
+              <NButton
+                v-if="configuredSuiteIds.length && !isDefaultSuiteSelection"
+                size="tiny"
+                secondary
+                @click="resetRecentSuites"
+              >恢复默认</NButton>
+            </div>
+            <div class="recent-control">
+              <NInput
+                :value="recentKeywordInput"
+                size="small"
+                class="recent-builds-search"
+                placeholder="流水线ID / 名称"
+                :input-props="{ id: 'recent-builds-keyword', 'aria-label': '按流水线ID或名称筛选' }"
+                @update:value="onRecentKeywordInput"
+                @keyup.enter="applyRecentKeyword"
+              />
+              <NButton size="small" secondary @click="applyRecentKeyword">筛选</NButton>
+              <NButton v-if="recentKeyword" size="small" secondary @click="clearRecentKeyword">重置</NButton>
+            </div>
+            <NButton
+              id="recent-builds-suite-config"
+              class="recent-config-btn"
+              size="small"
+              secondary
+              @click="suiteConfigShow = true"
+            >测试套配置</NButton>
+          </div>
+        </div>
+
+        <div class="recent-builds-body">
+        <div v-if="recentLoading" class="recent-builds-state">加载中...</div>
+        <div v-else-if="recentError" class="recent-builds-state recent-builds-state-error">{{ recentError }}</div>
+        <div v-else-if="recentRows.length === 0" class="recent-builds-empty">
+          <template v-if="!selectableSuiteIds.length">
+            该产品下还没有可分析的流水线
+          </template>
+          <template v-else>
+            所选流水线在该时间范围内没有执行记录
+          </template>
+        </div>
+        <div v-else id="recent-builds-table">
+          <div class="recent-builds-hint">
+            时间/测试套筛选出上方构建；勾选具体构建后，下方失败分析按勾选的构建统计
+          </div>
+          <NDataTable
+            :columns="recentColumns"
+            :data="recentRows"
+            :row-key="(row: RecentBuildRow) => row.__key"
+            :max-height="356"
+            :bordered="false"
+            :single-line="false"
+            size="small"
+            :checked-row-keys="recentCheckedKeys"
+
+            @update:checked-row-keys="onRecentCheckedKeysChange"
+          />
+        </div>
+        </div>
+      </section>
+
       <div id="fail-overview-cards" class="fail-overview-cards">
         <template v-if="overviewStatus === 'loading' || overviewStatus === 'idle'">
           <div v-for="n in 4" :key="n" class="fail-card loading">加载中...</div>
@@ -865,7 +1391,7 @@ onBeforeUnmount(() => {
         </template>
         <template v-else-if="overviewData">
           <div class="fail-card">
-            <div class="fail-card-label">失败总数</div>
+            <div class="fail-card-label">失败总次数</div>
             <div class="fail-card-value">{{ formatNumber(overviewData.total) }}</div>
             <div class="fail-card-sub">已挂 Issue {{ formatNumber(overviewData.issue_linked_count) }} 条</div>
           </div>
@@ -916,23 +1442,16 @@ onBeforeUnmount(() => {
         >
           按相似原因
         </button>
-        <select
-          id="fail-date-range"
-          class="fail-date-select"
-          :value="dateRange"
-          title="按失败时间过滤"
-          aria-label="按失败时间过滤"
-          @change="onDateRangeChange"
-        >
-          <option v-for="opt in DATE_RANGE_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
       </div>
 
       <div id="fail-view-list" v-show="failView === 'list'">
         <div class="fail-list-head">
-          <span id="test-suite-count" class="fail-count-text">共 {{ failTotal }} 条</span>
+          <span
+            id="test-suite-count"
+            class="fail-count-text"
+            title="同一流水线、同一用例、同一失败原因归并为一条"
+          >共 {{ failTotal }} 条</span>
+          <span id="fail-scope-hint" class="fail-scope-hint">{{ failScopeText }}</span>
         </div>
         <div id="test-suite-table-container" class="fail-list-container">
           <div class="fail-filter-bar">
@@ -1096,6 +1615,269 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
+/* ==================== 最近执行 ==================== */
+
+.recent-builds-section {
+  margin-bottom: 16px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--bd);
+  border-radius: var(--pa-radius-10);
+}
+
+/* 头部：标题 + 筛选，和表体之间用一条分隔线断开，避免控件和表头糊在一起 */
+.recent-builds-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  background: var(--surface-2, #f7f8fa);
+  border-bottom: 1px solid var(--bd);
+}
+
+.recent-builds-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.recent-builds-heading {
+  position: relative;
+  padding-left: 9px;
+  font-size: var(--pa-fs-13);
+  font-weight: var(--pa-fw-600);
+  color: var(--t);
+  white-space: nowrap;
+}
+
+/* 标题左侧竖条：一眼定位区块起点 */
+.recent-builds-heading::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 13px;
+  background: var(--c);
+  border-radius: 2px;
+  transform: translateY(-50%);
+}
+
+.recent-builds-summary {
+  font-size: var(--pa-fs-12);
+  color: var(--t2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.recent-builds-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* 每个筛选项加一个小标签，控件再多也读得懂谁管谁 */
+.recent-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.recent-control-label {
+  font-size: var(--pa-fs-12);
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+.recent-builds-days {
+  width: 104px;
+  height: 28px;
+  padding: 0 6px;
+  font-size: var(--pa-fs-12);
+  color: var(--t);
+  background: var(--surface);
+  border: 1px solid var(--bd);
+  border-radius: var(--pa-radius-6);
+  cursor: pointer;
+}
+
+.recent-builds-suites {
+  width: 320px;
+}
+.recent-builds-suites :deep(.n-base-selection-tags) {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.recent-builds-suites :deep(.n-base-selection-tag-wrapper) {
+  max-width: 210px;
+  overflow: hidden;
+}
+
+.recent-builds-search {
+  width: 180px;
+}
+
+.recent-config-btn {
+  margin-left: auto;
+}
+
+.recent-builds-body {
+  padding: 12px 16px 14px;
+}
+
+.recent-builds-state {
+  padding: 28px 0;
+  text-align: center;
+  font-size: var(--pa-fs-12);
+  color: var(--t2);
+}
+
+.recent-builds-state-error {
+  color: var(--r);
+}
+
+.recent-builds-hint {
+  font-size: var(--pa-fs-12);
+  color: var(--t2);
+  padding: 0 0 8px;
+}
+
+.recent-builds-empty {
+  padding: 28px 0;
+  text-align: center;
+  color: var(--t2);
+  font-size: var(--pa-fs-12);
+}
+
+/* 表头浅底、首行不贴边，和下方总览卡片拉开层次 */
+.recent-builds-section :deep(.n-data-table-th) {
+  background: var(--surface-2, #f7f8fa);
+  font-weight: var(--pa-fw-600);
+  font-size: var(--pa-fs-12);
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+.recent-builds-section :deep(.n-data-table-td) {
+  font-size: var(--pa-fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.recent-builds-section :deep(.n-data-table-tr:hover .n-data-table-td) {
+  background: color-mix(in srgb, var(--c) 6%, transparent);
+}
+
+.recent-builds-section :deep(.recent-pipeline-cell) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.recent-builds-section :deep(.recent-pipeline-name) {
+  font-size: var(--pa-fs-12);
+  color: var(--t);
+  font-weight: var(--pa-fw-600);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-builds-section :deep(.recent-pipeline-id) {
+  font-size: var(--pa-fs-11);
+  color: var(--t2);
+  font-family: var(--mono, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-builds-section :deep(.recent-build-no) {
+  font-size: var(--pa-fs-12);
+  color: var(--t2);
+  font-family: var(--mono, monospace);
+}
+
+.recent-builds-section :deep(.recent-build-link) {
+  color: var(--c);
+  text-decoration: none;
+}
+
+.recent-builds-section :deep(.recent-build-link:hover) {
+  text-decoration: underline;
+}
+
+.recent-builds-section :deep(.recent-failed-count) {
+  color: var(--r);
+  font-weight: var(--pa-fw-600);
+}
+
+.recent-builds-section :deep(.fail-time-cell),
+.recent-builds-section :deep(.fail-muted-cell) {
+  font-size: var(--pa-fs-12);
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+/* 徽标样式原来只挂在 .fail-list-container 下，最近执行表里会裸奔，这里补齐 */
+.recent-builds-section :deep(.fail-status-badge) {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--pa-radius-10);
+  font-size: var(--pa-fs-11);
+  font-weight: var(--pa-fw-600);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.recent-builds-section :deep(.fail-status-success) {
+  color: var(--g);
+  background: color-mix(in srgb, var(--g) 14%, transparent);
+}
+
+.recent-builds-section :deep(.fail-status-fail) {
+  color: var(--r);
+  background: color-mix(in srgb, var(--r) 14%, transparent);
+}
+
+.recent-builds-section :deep(.fail-status-running) {
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+}
+
+.recent-builds-section :deep(.fail-status-warning) {
+  color: var(--y);
+  background: color-mix(in srgb, var(--y) 14%, transparent);
+}
+
+.recent-builds-section :deep(.fail-status-pending) {
+  color: var(--t2);
+  background: color-mix(in srgb, var(--t2) 12%, transparent);
+}
+
+.recent-builds-section :deep(.fail-env-yes) {
+  color: var(--g);
+  font-weight: var(--pa-fw-600);
+}
+
+.recent-builds-section :deep(.fail-env-no) {
+  color: var(--r);
+  font-weight: var(--pa-fw-600);
+}
+
+.recent-builds-section :deep(.action-btn) {
+  padding: 3px 8px;
+  font-size: var(--pa-fs-12);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
 .fail-view-switch .tab-btn {
   padding: 4px 12px;
   font-size: var(--pa-fs-12);
@@ -1128,6 +1910,12 @@ onBeforeUnmount(() => {
 .fail-count-text {
   font-size: var(--pa-fs-12);
   color: var(--t2);
+}
+
+.fail-scope-hint {
+  font-size: var(--pa-fs-12);
+  color: var(--t2);
+  margin-left: 12px;
 }
 
 .fail-list-container {

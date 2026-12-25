@@ -79,6 +79,9 @@ function buildDateRangeClause(dateRange) {
     } else if (dr === '7d') {
         start = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
         end = new Date(now.getTime() + 24 * 3600 * 1000);
+    } else if (dr === '30d') {
+        start = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
+        end = new Date(now.getTime() + 24 * 3600 * 1000);
     } else {
         return { sql: '', params: [] };
     }
@@ -384,8 +387,13 @@ router.get('/api/pipelines', async (req, res) => {
       c.tlx_tag as config_tlx_tag,
       c.env_version as config_env_version,
       c.description as config_description,
-      (SELECT COUNT(*) FROM ${source(req.productCode, 'case_failure', 'cf')} WHERE cf.pipeline_id = p.pipeline_id) as issue_count
+      COALESCE(cf_agg.issue_count, 0) as issue_count
       FROM ${source(req.productCode, 'pipeline_info', 'p')}
+      LEFT JOIN (
+        SELECT pipeline_id, COUNT(*) as issue_count
+        FROM ${source(req.productCode, 'case_failure', 'cf')}
+        GROUP BY pipeline_id
+      ) cf_agg ON cf_agg.pipeline_id = p.pipeline_id
       LEFT JOIN ${source(req.productCode, 'pipeline_config', 'c')} ON p.pipeline_id = c.pipeline_id
       WHERE 1=1`;
     const params = [];
@@ -517,6 +525,193 @@ router.get('/api/pipelines/failure-stats', async (req, res) => {
 
     res.json({ data: statsMap });
   } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ==================== 最近跑过的流水线构建 ====================
+// 失败分析页顶部列表：先让人看到「最近这段时间哪些流水线跑过、跑成什么样」，
+// 再点进去看某一条的执行情况（跳 pipeline-detail）。
+//
+// 为什么不复用 pipeline_info.last_execution_*：那两个字段由同步任务按流水线维护，
+// 多环境/多构建并行时会指向「最后写入的那条」而不是「最近跑完的那条」，
+// 且 pipeline_build.status 会滞留 ongoing（实测 84341 的 end_time 已到 04:22 仍是 ongoing），
+// 所以这里以 case_result 里出现过的 (pipeline_id, build_id) 为准实时聚合并左连 pipeline_build 补充状态。
+//
+// 时间口径：start_time 取 pipeline_build.start_time（构建真实触发时间），
+// 缺失时回退到用例最早开始时间；end_time 反过来优先用例最晚结束时间。
+// 过滤用 GREATEST 兜住「跨天还在跑」的构建：一次构建 12-21 20:22 开始、23:50 结束，
+// 只按 start_time 过滤会漏掉「最近一天里结束的」，只按 end_time 过滤会漏掉「最近一天里刚开始的」。
+//
+// 注意：必须注册在 /:id 之前，否则 "recent-builds" 会被当成 pipeline_id。
+// 注意：必须注册在 /:id 之前，否则 "recent-builds" 会被当成 pipeline_id。
+router.get('/api/pipelines/recent-builds', async (req, res) => {
+  try {
+    // 注意：source() 无论传不传 alias 都会自己补一个表名别名，
+    // 所以别名必须通过第三个参数传进去。若写成 `${source(...)} c`，
+    // 未带产品头时会拼成 `case_result c`（碰巧合法），带了产品头就变成
+    // `(...) case_result c` 双别名 → 语法错，只在页面上才暴露。
+    const resultTable = (alias) => source(req.productCode, 'case_result', alias);
+    const buildTable = (alias) => source(req.productCode, 'pipeline_build', alias);
+
+    // 时间范围：默认「今天」。全部走固定 SQL 片段（键来自白名单，不接受用户拼接），避免注入。
+    // 用 CURDATE() 而不是 NOW() - INTERVAL N DAY：「今天」要的是自然日边界，
+    // 用 NOW()-1DAY 会把昨天同一时刻之后的数据也算进来，页面上显示的时间段就对不上。
+    const RANGE_SQL = {
+      today: { ge: 'CURDATE()', lt: 'CURDATE() + INTERVAL 1 DAY' },
+      yesterday: { ge: 'CURDATE() - INTERVAL 1 DAY', lt: 'CURDATE()' },
+      '7d': { ge: 'CURDATE() - INTERVAL 6 DAY', lt: 'CURDATE() + INTERVAL 1 DAY' },
+      '30d': { ge: 'CURDATE() - INTERVAL 29 DAY', lt: 'CURDATE() + INTERVAL 1 DAY' },
+      all: { ge: "'1970-01-01'", lt: 'CURDATE() + INTERVAL 1 DAY' },
+    };
+    let range = String(req.query.range ?? '').trim();
+    if (!RANGE_SQL[range]) {
+      // 兼容旧调用：只传 days 时折算成区间；非 1/7/30 的天数动态生成片段
+      const rawDays = Number.parseInt(String(req.query.days ?? ''), 10);
+      if (Number.isFinite(rawDays) && rawDays > 0) {
+        const d = Math.min(Math.max(rawDays, 1), 90);
+        if (d === 1) range = 'today';
+        else if (d === 7) range = '7d';
+        else if (d === 30) range = '30d';
+        else {
+          range = `d${d}`;
+          RANGE_SQL[range] = {
+            ge: `CURDATE() - INTERVAL ${d} DAY`,
+            lt: 'CURDATE() + INTERVAL 1 DAY',
+          };
+        }
+      } else {
+        range = 'today';
+      }
+    }
+    const rangeSql = RANGE_SQL[range];
+
+    const keyword = String(req.query.pipeline_id ?? '').trim();
+    const rawLimit = Number.parseInt(String(req.query.limit ?? '200'), 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 1000) : 200;
+
+    // 测试套白名单过滤：
+    //  - suite_ids=a,b,c：显式指定要看哪几个测试套
+    //  - only_suites=1：直接用 analysis_suite 里配置的启用项（失败分析页的默认口径）
+    // 本系统里「测试套」和「流水线」是同一实体（pipeline_info 一行），所以两者共用 pipeline_id。
+    let suiteIds = String(req.query.suite_ids ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const onlySuites = String(req.query.only_suites ?? '') === '1';
+    if (!suiteIds.length && onlySuites) {
+      const analysisSuite = require('./analysis_suite');
+      suiteIds = await analysisSuite.getSuiteIds(pool);
+      if (!suiteIds.length) {
+        // 白名单为空时不能静默退化成全量（用户会以为过滤失效），明确返回空并带说明
+        return res.json({
+          data: [],
+          range,
+          total: 0,
+          scope: 'suites',
+          suite_ids: [],
+          message: '尚未配置需要分析的测试套',
+        });
+      }
+    }
+
+    // 参数顺序必须与 SQL 中 ? 的出现顺序一致：scope 在先，keyword 次之，limit 最后。
+    // 时间条件用固定片段直接拼进 SQL，不占位符。
+    const params = [];
+    let scopeSql = '';
+    if (suiteIds.length) {
+      scopeSql = ` AND p.pipeline_id IN (${suiteIds.map(() => '?').join(',')})`;
+      params.push(...suiteIds);
+    }
+    let keywordSql = '';
+    if (keyword) {
+      // 支持按 pipeline_id 精确/包含匹配，也顺带支持按名称搜（用户手里有时只有名字）
+      keywordSql = ' AND (p.pipeline_id LIKE ? OR p.name LIKE ?)';
+      params.push(`%${keyword}%`, `%${keyword}%`);
+    }
+    params.push(limit);
+
+    const [rows] = await pool.query(
+      `SELECT p.pipeline_id,
+              p.name AS pipeline_name,
+              COALESCE(p.product, '') AS product,
+              COALESCE(p.version, '') AS version,
+              agg.build_id,
+              COALESCE(pb.status, '') AS build_status,
+              COALESCE(pb.start_time, agg.min_start) AS start_time,
+              COALESCE(agg.max_end, pb.end_time) AS end_time,
+              pb.build_url,
+              pb.build_number,
+              agg.total,
+              agg.passed,
+              agg.failed
+       FROM (
+         -- 先把「落在所选时间范围内」的构建挑出来，再回表统计整次构建的完整用例数。
+         -- 不能把时间条件直接写进下面这层聚合：一次构建可能跨天（84341 从 12-21 11:45 跑到 12-22 04:22），
+         -- 时间条件会把窗口之前那些用例行剔掉，总数就从 3957 变成 1108，通过率也跟着失真。
+         SELECT c.pipeline_id,
+                c.build_id,
+                COUNT(*) AS total,
+                SUM(CASE WHEN c.status = 'passed' THEN 1 ELSE 0 END) AS passed,
+                SUM(CASE WHEN c.status = 'failed' THEN 1 ELSE 0 END) AS failed,
+                MIN(c.start_time) AS min_start,
+                MAX(c.end_time) AS max_end,
+                MAX(c.id) AS last_id
+         FROM ${resultTable('c')}
+         JOIN (
+           SELECT DISTINCT pipeline_id, build_id
+           FROM ${resultTable('pick_src')}
+           WHERE build_id IS NOT NULL AND build_id != ''
+             -- 与时间范围有交集即算命中：开始时间早于区间上界，且结束（或开始）时间不早于下界
+             AND start_time < ${rangeSql.lt}
+             AND COALESCE(end_time, start_time) >= ${rangeSql.ge}
+         ) pick ON pick.pipeline_id = c.pipeline_id AND pick.build_id = c.build_id
+         GROUP BY c.pipeline_id, c.build_id
+       ) agg
+       JOIN ${source(req.productCode, 'pipeline_info', 'p')} ON p.pipeline_id = agg.pipeline_id
+       LEFT JOIN ${buildTable('pb')} ON pb.pipeline_id = agg.pipeline_id AND pb.build_id = agg.build_id
+       WHERE GREATEST(
+               COALESCE(pb.start_time, agg.min_start, '1970-01-01'),
+               COALESCE(agg.max_end, pb.end_time, '1970-01-01')
+             ) >= ${rangeSql.ge}
+         AND GREATEST(
+               COALESCE(pb.start_time, agg.min_start, '1970-01-01'),
+               COALESCE(agg.max_end, pb.end_time, '1970-01-01')
+             ) < ${rangeSql.lt}${scopeSql}${keywordSql}
+       ORDER BY GREATEST(
+                  COALESCE(pb.start_time, agg.min_start, '1970-01-01'),
+                  COALESCE(agg.max_end, pb.end_time, '1970-01-01')
+                ) DESC,
+                agg.last_id DESC
+       LIMIT ?`,
+      params
+    );
+
+    const data = rows.map((r) => {
+      const total = Number.parseInt(r.total, 10) || 0;
+      const passed = Number.parseInt(r.passed, 10) || 0;
+      const failed = Number.parseInt(r.failed, 10) || 0;
+      return {
+        pipeline_id: r.pipeline_id == null ? '' : String(r.pipeline_id),
+        pipeline_name: r.pipeline_name || '',
+        product: r.product || '',
+        version: r.version || '',
+        build_id: r.build_id == null ? '' : String(r.build_id),
+        build_number: r.build_number == null ? '' : String(r.build_number),
+        build_url: r.build_url || '',
+        build_status: r.build_status || '',
+        start_time: r.start_time,
+        end_time: r.end_time,
+        total,
+        passed,
+        failed,
+        pass_rate: total > 0 ? Math.round((passed / total) * 1000) / 10 : 0,
+      };
+    });
+
+    res.json({ data, range, total: data.length, suite_ids: suiteIds, scope: suiteIds.length ? 'suites' : 'all' });
+  } catch (error) {
+    log.error('[recent-builds] 错误:', error);
     res.status(500).json({ error: error.message });
   }
 });
@@ -2514,6 +2709,13 @@ router.get('/api/pipelines/:pipeline_id/cases/aggregated', async (req, res) => {
   try {
     const { pipeline_id } = req.params;
 
+    // 可选 build_id：失败分析页的「最近执行」列表点进来时只统计那一次构建。
+    // 不传则维持原口径（该流水线全部历史构建聚合），页面上的「查看全部」走这条分支。
+    const buildId = String(req.query.build_id ?? '').trim();
+    const hasBuild = buildId !== '';
+    const buildClause = hasBuild ? ' AND build_id = ?' : '';
+    const buildClauseCr = hasBuild ? ' AND cr.build_id = ?' : '';
+
     // 提高 group_concat_max_len，避免 JSON_ARRAYAGG 在 1024 字节处截断 build_details 数组
     // MySQL 默认 group_concat_max_len=1024，每条 build_details JSON 约 100 字节，截断后只剩约 10 条
     // pool.query 每次可能拿不同连接，SET SESSION 只对当前连接有效，所以用 getConnection 锁定同一连接
@@ -2531,10 +2733,10 @@ router.get('/api/pipelines/:pipeline_id/cases/aggregated', async (req, res) => {
               MAX(CASE WHEN status = 'failed' THEN failure_reason END) as last_failure_reason,
               MAX(execute_time) as last_execute_time
        FROM ${source(req.productCode, 'case_result')}
-       WHERE pipeline_id = ? AND real_case_name IS NOT NULL AND real_case_name != ''
+       WHERE pipeline_id = ? AND real_case_name IS NOT NULL AND real_case_name != ''${buildClause}
        GROUP BY TRIM(TRAILING ' ' FROM SUBSTRING_INDEX(real_case_name, ' (', 1))
        ORDER BY fail_count DESC, real_case_name`,
-      [pipeline_id]
+      hasBuild ? [pipeline_id, buildId] : [pipeline_id]
     );
 
     // 获取失败用例的详细失败原因（聚合），包含 issue_url 和分类信息
@@ -2557,9 +2759,9 @@ router.get('/api/pipelines/:pipeline_id/cases/aggregated', async (req, res) => {
               MAX(cr.id) as representative_cr_id,
               MAX(cr.pipeline_id) as pipeline_id
        FROM ${source(req.productCode, 'case_result', 'cr')}
-       WHERE cr.pipeline_id = ? AND cr.status = 'failed' AND cr.real_case_name IS NOT NULL AND cr.real_case_name != ''
+       WHERE cr.pipeline_id = ? AND cr.status = 'failed' AND cr.real_case_name IS NOT NULL AND cr.real_case_name != ''${buildClauseCr}
        GROUP BY TRIM(TRAILING ' ' FROM SUBSTRING_INDEX(cr.real_case_name, ' (', 1)), cr.failure_reason`,
-      [pipeline_id]
+      hasBuild ? [pipeline_id, buildId] : [pipeline_id]
     );
 
     // 用 representative_cr_id 批量拉对应的 case_failure 元数据（一次查全部，避免 N+1）
@@ -2806,6 +3008,132 @@ router.get('/api/pipelines/:pipeline_id/cases/aggregated', async (req, res) => {
 });
 
 // 环境统计
+// ==================== 最新一次构建概况 ====================
+
+// 失败分析页顶部区块的数据源：返回该流水线「最近一次执行」的构建元信息、
+// 成功/失败统计与失败用例明细，用于把「这次跑挂了什么」与历史累计列表区分开。
+//
+// 取 build 的优先级：
+//   1) pipeline_build：有状态/耗时/构建链接等元信息，按 start_time 倒序取最新
+//   2) case_result 兜底：定时同步可能只落了执行明细没有构建记录，此时按 execute_time 推
+router.get('/api/pipelines/:pipeline_id/latest-build', async (req, res) => {
+  let conn = null;
+  try {
+    const { pipeline_id } = req.params;
+    // 别名必须走 source() 的第三个参数：它自己会补表名别名，外面再写一个就成了双别名。
+    const buildTable = (alias) => source(req.productCode, 'pipeline_build', alias);
+    const resultTable = (alias) => source(req.productCode, 'case_result', alias);
+
+    // 可选 build_id：从失败分析页的「最近执行」列表点进来时看的是指定那一次构建，
+    // 不能再用 ORDER BY ... LIMIT 1 去猜「最新」——用户点的可能就是历史构建。
+    const buildId = String(req.query.build_id ?? '').trim();
+    const hasBuild = buildId !== '';
+    const buildWhere = hasBuild ? ' AND build_id = ?' : '';
+
+    // 选取「最新一次有执行结果的构建」。
+    // 以 case_result 里出现过的 build_id 为准再左连 pipeline_build：构建刚触发时已有记录但用例结果还没同步，
+    // 直接按 pipeline_build 取最新会拿到 0/0/0 的空壳。
+    // 排序用真实 start_time，不用 execute_time——后者是同步写入时间，后补同步会把它改成更晚的值。
+    // end_time 反过来优先取用例实际结束时间：pipeline_build.end_time 记的是构建记录写入时间，实测偏早数小时。
+    const [rows] = await pool.query(
+      `SELECT agg.build_id,
+              agg.total,
+              agg.passed,
+              agg.failed,
+              COALESCE(pb.start_time, agg.min_start) AS start_time,
+              COALESCE(agg.max_end, pb.end_time) AS end_time,
+              pb.duration,
+              pb.status,
+              pb.build_number,
+              pb.build_url
+       FROM (
+         SELECT build_id,
+                COUNT(*) AS total,
+                SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END) AS passed,
+                SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+                MIN(start_time) AS min_start,
+                MAX(end_time) AS max_end,
+                MAX(id) AS last_id
+         FROM ${resultTable('agg_src')}
+         WHERE pipeline_id = ? AND build_id IS NOT NULL AND build_id != ''${buildWhere}
+         GROUP BY build_id
+       ) agg
+       LEFT JOIN ${buildTable('pb')}
+         ON pb.pipeline_id = ? AND pb.build_id = agg.build_id
+       ORDER BY COALESCE(pb.start_time, agg.min_start) DESC, agg.last_id DESC
+       LIMIT 1`,
+      hasBuild ? [pipeline_id, buildId, pipeline_id] : [pipeline_id, pipeline_id]
+    );
+
+    if (rows.length === 0) {
+      return res.json({ data: { has_build: false } });
+    }
+
+    const row = rows[0];
+
+    // 失败用例按「用例名」归并，同一 case 在多环境执行只出现一行。
+    // 环境从 real_case_name 末尾的 " (ACG:10.x.x.x gw0)" 后缀解析——env_info 列整表为空，不能用。
+    // 多环境时把环境集合一并返回，页面据此看出「是哪几个环境挂的」。
+    conn = await pool.getConnection();
+    await conn.query('SET SESSION group_concat_max_len = 1000000');
+
+    const [failureRows] = await conn.query(
+      `SELECT TRIM(TRAILING ' ' FROM SUBSTRING_INDEX(real_case_name, ' (', 1)) AS case_name,
+              COUNT(*) AS failure_rows,
+              COUNT(DISTINCT CASE WHEN real_case_name LIKE '% (%)'
+                    THEN TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(real_case_name, ' (', -1), ')', 1))
+                    ELSE NULL END) AS env_count,
+              GROUP_CONCAT(DISTINCT CASE WHEN real_case_name LIKE '% (%)'
+                    THEN TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(real_case_name, ' (', -1), ')', 1))
+                    ELSE NULL END ORDER BY 1 SEPARATOR '||') AS env_list,
+              MAX(failure_reason) AS failure_reason
+       FROM ${resultTable('agg_src')}
+       WHERE pipeline_id = ? AND build_id = ? AND status = 'failed'
+         AND real_case_name IS NOT NULL AND real_case_name != ''
+       GROUP BY TRIM(TRAILING ' ' FROM SUBSTRING_INDEX(real_case_name, ' (', 1))
+       ORDER BY env_count DESC, failure_rows DESC, case_name
+       LIMIT 300`,
+      [pipeline_id, row.build_id]
+    );
+    res.json({
+      data: {
+        has_build: true,
+        build: {
+          build_id: row.build_id,
+          build_number: row.build_number || row.build_id,
+          status: row.status || '',
+          start_time: row.start_time,
+          end_time: row.end_time,
+          duration: row.duration == null ? null : parseInt(row.duration, 10),
+          build_url: row.build_url || ''
+        },
+        summary: {
+          total: parseInt(row.total, 10) || 0,
+          passed: parseInt(row.passed, 10) || 0,
+          failed: parseInt(row.failed, 10) || 0,
+          pass_rate:
+            parseInt(row.total, 10) > 0
+              ? Math.round((parseInt(row.passed, 10) / parseInt(row.total, 10)) * 1000) / 10
+              : 0,
+          failed_case_count: failureRows.length
+        },
+        failures: failureRows.map((r) => ({
+          case_name: r.case_name || '',
+          failure_reason: r.failure_reason || '',
+          env_count: parseInt(r.env_count, 10) || 0,
+          envs: (r.env_list || '').split('||').filter(Boolean),
+          failure_rows: parseInt(r.failure_rows, 10) || 0
+        }))
+      }
+    });
+  } catch (error) {
+    log.error('[latest-build] 错误:', error);
+    res.status(500).json({ error: error.message });
+  } finally {
+    if (conn) conn.release();
+  }
+});
+
 router.get('/api/pipelines/:pipeline_id/env-stats', async (req, res) => {
   try {
     const { pipeline_id } = req.params;
@@ -3078,15 +3406,68 @@ router.post('/api/failures/:id/issue', async (req, res) => {
  */
 router.get('/api/failures/overview', async (req, res) => {
   try {
-    // 1) failure_type 分布 + 未分类统计（按 reason 聚合的 case_failure 表）
+    /*
+     * 过滤口径必须和 /api/failures 列表完全一致，否则「卡片说 100 条、列表只有 20 条」。
+     * 前端把用户选的时间范围 + 测试套 + 勾选的构建一起送进来：
+     *   date_range   today/yesterday/7d/30d/all
+     *   pipeline_ids 逗号分隔（测试套多选）
+     *   build_ids    逗号分隔（上方列表勾选的构建）
+     * case_failure 没有 build_id，用 case_result(build_id, case_id) 半连接，和列表同一写法。
+     */
+    const {
+      date_range = 'all',
+      pipeline_ids,
+      build_ids,
+    } = req.query;
+
+    const cfTable = source(req.productCode, 'case_failure', 'cf');
+    let scopeSql = '';
+    const scopeParams = [];
+
+    if (pipeline_ids) {
+      const ids = String(pipeline_ids).split(',').map((s) => s.trim()).filter(Boolean);
+      if (ids.length === 0) {
+        return res.json({
+          total: 0, unclassified_count: 0, unclassified_pct: 0,
+          top_failure_type: { name: '-', count: 0 }, top_pipeline: { name: '-', count: 0 },
+          issue_linked_count: 0, type_distribution: [], process_distribution: [],
+        });
+      }
+      scopeSql += ` AND cf.pipeline_id IN (${ids.map(() => '?').join(',')})`;
+      scopeParams.push(...ids);
+    }
+
+    if (build_ids) {
+      const bids = String(build_ids).split(',').map((s) => s.trim()).filter(Boolean);
+      if (bids.length === 0) {
+        return res.json({
+          total: 0, unclassified_count: 0, unclassified_pct: 0,
+          top_failure_type: { name: '-', count: 0 }, top_pipeline: { name: '-', count: 0 },
+          issue_linked_count: 0, type_distribution: [], process_distribution: [],
+        });
+      }
+      const crTable = source(req.productCode, 'case_result', 'cr');
+      scopeSql += ` AND (cf.pipeline_id, cf.case_id) IN (
+        SELECT cr.pipeline_id, cr.case_id FROM ${crTable}
+        WHERE cr.build_id IN (${bids.map(() => '?').join(',')})
+      )`;
+      scopeParams.push(...bids);
+    }
+
+    const dr = buildDateRangeClause(date_range);
+    const whereSql = `WHERE 1=1${dr.sql}${scopeSql}`;
+    const whereParams = [...dr.params, ...scopeParams];
+
+    // 1) failure_type 分布 + 未分类统计
     const [typeRows] = await pool.query(`
       SELECT
-        COALESCE(NULLIF(failure_type, ''), '待确认') AS ft,
-        SUM(failure_count) AS cnt
-      FROM ${source(req.productCode, 'case_failure')}
+        COALESCE(NULLIF(cf.failure_type, ''), '待确认') AS ft,
+        SUM(cf.failure_count) AS cnt
+      FROM ${cfTable}
+      ${whereSql}
       GROUP BY ft
       ORDER BY cnt DESC
-    `);
+    `, whereParams);
 
     let total = 0;
     let unclassifiedCount = 0;
@@ -3101,35 +3482,39 @@ router.get('/api/failures/overview', async (req, res) => {
     const unclassifiedPct = total > 0 ? Math.round(unclassifiedCount * 100 / total) : 0;
     const topFailureType = typeDist.find(d => d.name !== '待确认') || { name: '-', count: 0 };
 
-    // 2) Top1 失败流水线（按失败记录数 COUNT，关联 pipeline_info 拿 name）
+    // 2) Top1 失败流水线（在当前筛选范围内）
+    const piTable = source(req.productCode, 'pipeline_info', 'pi');
     const [pipelineRows] = await pool.query(`
-      SELECT cf.pipeline_id, pi.name AS pipeline_name, COUNT(*) AS cnt
-      FROM ${source(req.productCode, 'case_failure', 'cf')}
-      LEFT JOIN ${source(req.productCode, 'pipeline_info', 'pi')} ON pi.pipeline_id = cf.pipeline_id
-      WHERE cf.pipeline_id IS NOT NULL AND cf.pipeline_id != ''
+      SELECT cf.pipeline_id, pi.name AS pipeline_name, SUM(cf.failure_count) AS cnt
+      FROM ${cfTable}
+      LEFT JOIN ${piTable} ON pi.pipeline_id = cf.pipeline_id
+      ${whereSql}
+        AND cf.pipeline_id IS NOT NULL AND cf.pipeline_id != ''
       GROUP BY cf.pipeline_id, pi.name
       ORDER BY cnt DESC
       LIMIT 1
-    `);
+    `, whereParams);
     const topPipeline = pipelineRows[0]
       ? { name: pipelineRows[0].pipeline_name || pipelineRows[0].pipeline_id, count: Number(pipelineRows[0].cnt) }
       : { name: '-', count: 0 };
 
-    // 3) 已挂 Issue 数（issue_url 非空）
+    // 3) 已挂 Issue 数
     const [issueRow] = await pool.query(`
-      SELECT COUNT(*) AS cnt FROM ${source(req.productCode, 'case_failure')} WHERE issue_url IS NOT NULL AND issue_url != ''
-    `);
+      SELECT COUNT(*) AS cnt FROM ${cfTable}
+      ${whereSql} AND cf.issue_url IS NOT NULL AND cf.issue_url != ''
+    `, whereParams);
     const issueLinkedCount = Number(issueRow[0].cnt);
 
     // 4) process_status 分布
     const [procRows] = await pool.query(`
       SELECT
-        COALESCE(NULLIF(process_status, ''), '待确认') AS ps,
-        SUM(failure_count) AS cnt
-      FROM ${source(req.productCode, 'case_failure')}
+        COALESCE(NULLIF(cf.process_status, ''), '待确认') AS ps,
+        SUM(cf.failure_count) AS cnt
+      FROM ${cfTable}
+      ${whereSql}
       GROUP BY ps
       ORDER BY cnt DESC
-    `);
+    `, whereParams);
     const procDist = procRows.map(r => ({ name: r.ps, count: Number(r.cnt) }));
 
     res.json({
@@ -3153,7 +3538,7 @@ router.get('/api/failures/overview', async (req, res) => {
  */
 router.get('/api/failures/all', async (req, res) => {
   try {
-    const { page = 1, limit = 20, pipeline_id, version, suite_type, case_name, failure_reason, failure_type, process_status, handle_result, pipeline_name, test_result, scene_id, group_similar = '0', date_range = 'all', sort = 'failure_count_desc' } = req.query;
+    const { page = 1, limit = 20, pipeline_id, pipeline_ids, build_ids, version, suite_type, case_name, failure_reason, failure_type, process_status, handle_result, pipeline_name, test_result, scene_id, group_similar = '0', date_range = 'all', sort = 'failure_count_desc' } = req.query;
 
     let whereClause = 'WHERE 1=1';
     const params = [];
@@ -3167,6 +3552,33 @@ router.get('/api/failures/all', async (req, res) => {
     if (pipeline_id) {
       whereClause += ' AND cf.pipeline_id = ?';
       params.push(pipeline_id);
+    }
+    /*
+     * 按构建过滤：前端选中「哪几次执行」后，下方失败用例必须只显示那几次构建的用例。
+     * case_failure 没有 build_id，只有 case_id，所以用 case_result(build_id, case_id) 做半连接。
+     * 用 IN 子查询而不是 JOIN，避免一个用例在多次构建里重复时把失败次数放大。
+     */
+    if (build_ids) {
+      const bids = String(build_ids).split(',').map((item) => item.trim()).filter(Boolean);
+      if (bids.length === 0) {
+        return res.json({ data: [], total: 0, page: parseInt(page), limit: parseInt(limit) });
+      }
+      // source() 传入 alias 时它自己会补上别名，不能再手动加 'cr'
+      const crTable = source(req.productCode, 'case_result', 'cr');
+      whereClause += ` AND (cf.pipeline_id, cf.case_id) IN (
+        SELECT cr.pipeline_id, cr.case_id FROM ${crTable}
+        WHERE cr.build_id IN (${bids.map(() => '?').join(',')})
+      )`;
+      params.push(...bids);
+    }
+    // 多流水线过滤：前端「测试套多选」直接映射到这里（测试套 == 流水线）
+    if (pipeline_ids) {
+      const ids = String(pipeline_ids).split(',').map((item) => item.trim()).filter(Boolean);
+      if (ids.length === 0) {
+        return res.json({ data: [], total: 0, page: parseInt(page), limit: parseInt(limit) });
+      }
+      whereClause += ` AND cf.pipeline_id IN (${ids.map(() => '?').join(',')})`;
+      params.push(...ids);
     }
     if (scene_id) {
       // 按场景过滤：取场景内所有 pipeline_id，匹配任一即可
@@ -3445,7 +3857,7 @@ router.get('/api/failures/crh-options', (req, res) => {
  */
 router.get('/api/failures/grouped-by-reason', async (req, res) => {
   try {
-    const { keyword, pipeline_id, min_count = 1, limit = 100, group_similar = '0', date_range = 'all' } = req.query;
+    const { keyword, pipeline_id, pipeline_ids, build_ids, min_count = 1, limit = 100, group_similar = '0', date_range = 'all' } = req.query;
     const params = [];
     let where = "WHERE cf.test_result = 'auto_failed'";
     if (keyword) {
@@ -3455,6 +3867,23 @@ router.get('/api/failures/grouped-by-reason', async (req, res) => {
     if (pipeline_id) {
       where += ' AND cf.pipeline_id = ?';
       params.push(pipeline_id);
+    }
+    if (pipeline_ids) {
+      const ids = String(pipeline_ids).split(',').map((item) => item.trim()).filter(Boolean);
+      if (ids.length === 0) return res.json({ data: [], total: 0 });
+      where += ` AND cf.pipeline_id IN (${ids.map(() => '?').join(',')})`;
+      params.push(...ids);
+    }
+    // 同上：与失败列表共用同一批构建，保证「上方列出的执行」和「下方相似原因」口径一致
+    if (build_ids) {
+      const bids = String(build_ids).split(',').map((item) => item.trim()).filter(Boolean);
+      if (bids.length === 0) return res.json({ data: [], total: 0 });
+      const crTable = source(req.productCode, 'case_result', 'cr');
+      where += ` AND (cf.pipeline_id, cf.case_id) IN (
+        SELECT cr.pipeline_id, cr.case_id FROM ${crTable}
+        WHERE cr.build_id IN (${bids.map(() => '?').join(',')})
+      )`;
+      params.push(...bids);
     }
     const dr = buildDateRangeClause(date_range);
     if (dr.sql) {
@@ -3542,7 +3971,7 @@ router.get('/api/failures/grouped-by-reason', async (req, res) => {
  */
 router.get('/api/failures/by-reasons', async (req, res) => {
   try {
-    const { reasons, pipeline_id, limit = 200, date_range = 'all' } = req.query;
+    const { reasons, pipeline_id, pipeline_ids, build_ids, limit = 200, date_range = 'all' } = req.query;
     if (!reasons) return res.json({ data: [], total: 0 });
     const reasonList = String(reasons).split('||').filter(Boolean);
     if (reasonList.length === 0) return res.json({ data: [], total: 0 });
@@ -3554,6 +3983,23 @@ router.get('/api/failures/by-reasons', async (req, res) => {
     if (pipeline_id) {
       where += ' AND cf.pipeline_id = ?';
       params.push(pipeline_id);
+    }
+    if (pipeline_ids) {
+      const ids = String(pipeline_ids).split(',').map((item) => item.trim()).filter(Boolean);
+      if (ids.length === 0) return res.json({ data: [], total: 0 });
+      where += ` AND cf.pipeline_id IN (${ids.map(() => '?').join(',')})`;
+      params.push(...ids);
+    }
+    // 相似原因右侧详情也要落在同一批构建上，否则点开分组看到的用例和上方列表对不上
+    if (build_ids) {
+      const bids = String(build_ids).split(',').map((item) => item.trim()).filter(Boolean);
+      if (bids.length === 0) return res.json({ data: [], total: 0 });
+      const crTable = source(req.productCode, 'case_result', 'cr');
+      where += ` AND (cf.pipeline_id, cf.case_id) IN (
+        SELECT cr.pipeline_id, cr.case_id FROM ${crTable}
+        WHERE cr.build_id IN (${bids.map(() => '?').join(',')})
+      )`;
+      params.push(...bids);
     }
     const dr = buildDateRangeClause(date_range);
     if (dr.sql) {
@@ -4585,9 +5031,9 @@ router.get('/api/crh/product-tree', async (req, res) => {
 });
 
 // 验证CRH令牌有效性（需要CRH令牌+IPD令牌）
-router.get('/api/crh/validate-token', async (req, res) => {
+router.post('/api/crh/validate-token', async (req, res) => {
   try {
-    const { ipd_token, authorization } = req.query;
+    const { ipd_token, authorization } = req.body || {};
     if (!ipd_token || !authorization) {
       return res.json({ code: -1, error: 'ipd_token 和 authorization 参数不能为空', data: { valid: false, message: '令牌参数不完整' } });
     }

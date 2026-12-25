@@ -26,7 +26,7 @@ for line in sys.stdin:
 ---
 
 
-## modules/monitor.js（13 个）
+## modules/monitor.js（14 个）
 
 | 方法 | 路径 | 文件 |
 |------|------|------|
@@ -43,6 +43,7 @@ for line in sys.stdin:
 | POST | /api/monitor/processes/templates | monitor.js |
 | DELETE | /api/monitor/processes/templates | monitor.js |
 | POST | /api/monitor/processes/config | monitor.js |
+| POST | /api/monitor/processes/config/scan | monitor.js |
 
 ## dfx_platform/ai.js
 

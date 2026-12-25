@@ -32,15 +32,20 @@ GET /api/upgrade/packages
 
 ### 2.1 预检测挂起虚拟机
 ```
-GET /api/upgrade/check-vms?clusterIp=xxx&username=&password=
+POST /api/upgrade/check-vms
+Content-Type: application/json
+
+{ "clusterIp": "xxx", "username": "", "password": "" }
 ```
 
-**Query 参数**：
+**请求体参数**：
 | 参数 | 类型 | 说明 |
 |------|------|------|
-| clusterIp | string | 环境 IP（必填） |
+| clusterIp | string | 环境 IP（必填；缺失返回 400 `{ code: 1, msg: '缺少clusterIp参数' }`） |
 | username | string | 平台用户名（可选，传入则通过环境变量传给脚本） |
-| password | string | 平台密码（可选） |
+| password | string | 平台密码（可选；仅从请求体读取，不接受 URL query） |
+
+**响应**：SSE 流（`Content-Type: text/event-stream`）。`message` 事件为脚本日志行，结束事件 `event: done` 携带 `{"hasVms":false,"fixed":false,"vms":[],"error":null}`；连接中断/超时（5 分钟）时客户端按失败处理。
 
 **说明**：异步任务模式。请求立即返回 `taskId`，后台 spawn `scripts/upgrade/fix_suspended_vm.js` 检测并尝试关闭挂起的 VM，输出写入 `<logDir>/<clusterIp>.log`。脚本根据 stdout 文本判定是否有挂起 VM、是否已修复。
 

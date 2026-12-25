@@ -22,5 +22,5 @@ pipeline_sync:
     - product: ACG
       version: ACG1.1.0
       paths:
-        - 官方/testclaw/20-性能
-        - 官方/testclaw/21-稳定性
+        - testclaw/20-性能
+        - testclaw/21-稳定性

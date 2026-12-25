@@ -162,9 +162,11 @@ function validateUserInfo(userInfo) {
         return { valid: false, error: 'userid 和 name 字段都缺失' };
     }
 
-    // 检查 userid 格式（应该是纯数字）
+    // 检查 userid 格式：历史工号是纯数字，但 IDTrust 现在返回字母开头的账号（如 w80794），
+    // 原纯数字校验会把刚写入的合法 cookie 判成脏数据，导致 userinfo 返回 authRequired、
+    // 前端重新跳 SSO，形成"一直刷新"的死循环。这里只挡空格/控制字符/超长。
     const userid = userInfo.userid || userInfo.name;
-    if (userid && !/^\d+$/.test(String(userid))) {
+    if (userid && !/^[A-Za-z0-9_.-]{1,64}$/.test(String(userid))) {
         return { valid: false, error: `userid 格式异常: ${userid}` };
     }
 

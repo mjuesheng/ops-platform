@@ -139,13 +139,19 @@ describe('监控详情接口', () => {
 });
 
 describe('进程配置与模板接口', () => {
-  it('getMonitorProcessesConfig 合并 clusterIp 与扫描参数', async () => {
-    await getMonitorProcessesConfig('10.0.0.1', { page: 1, pageSize: 2000, groupBy: 'all' });
-    const url = decodeURIComponent(lastCall().url);
-    expect(url).toContain('/api/monitor/processes/config?');
-    expect(url).toContain('clusterIp=10.0.0.1');
-    expect(url).toContain('pageSize=2000');
-    expect(url).toContain('groupBy=all');
+  it('getMonitorProcessesConfig 用 POST 请求体传 clusterIp 与扫描参数（含 custom_nodes）', async () => {
+    await getMonitorProcessesConfig('10.0.0.1', { page: 1, pageSize: 2000, groupBy: 'all', custom_nodes: '[{"nodeIp":"10.0.0.2"}]' });
+    const call = lastCall();
+    expect(call.url).toBe('/api/monitor/processes/config/scan');
+    expect(call.init?.method).toBe('POST');
+    expect(parsedBody(call)).toEqual({
+      clusterIp: '10.0.0.1',
+      page: 1,
+      pageSize: 2000,
+      groupBy: 'all',
+      custom_nodes: '[{"nodeIp":"10.0.0.2"}]',
+    });
+    expect(call.url).not.toContain('custom_nodes');
   });
 
   it('saveMonitorProcessesConfig POST clusterIp/monitor_processes/monitor_port', async () => {

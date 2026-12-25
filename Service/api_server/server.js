@@ -202,6 +202,8 @@ const vmCleanRouter = dfxPlatform.vm_clean.router;
 const mysqlMonitorRouter = dfxPlatform.mysql_monitor.init(opsDbPool);
 const systemSettingsModule = dfxPlatform.system_settings.init(opsDbPool);
 const systemSettingsRouter = systemSettingsModule.router;
+const analysisSuiteModule = dfxPlatform.analysis_suite.init(opsDbPool);
+const analysisSuiteRouter = analysisSuiteModule.router;
 const upgradeRouter = dfxPlatform.upgrade.init(opsDbPool, externalService);
 const testclawRouter = dfxPlatform.testclaw.init(opsDbPool, hardwareDbPool, config);
 const experienceDraftRouter = dfxPlatform.experience_draft.init(opsDbPool, log);
@@ -230,6 +232,7 @@ app.use(batchOpsRouter);
 app.use(vmCleanRouter);
 app.use(mysqlMonitorRouter);
 app.use(systemSettingsRouter);
+app.use(analysisSuiteRouter);
 app.use('/api/auth', authRouter);
 // OAuth 回调路由（不在 /api/ 下）
 app.get('/oauth/callback', handleOAuthCallback);

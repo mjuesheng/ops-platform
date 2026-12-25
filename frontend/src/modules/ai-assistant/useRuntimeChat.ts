@@ -631,7 +631,7 @@ export function useRuntimeChat() {
     const title = s ? sessionTitle(s) : cid;
     if (!window.confirm(`确定删除会话「${title}」吗？\n\n注意：这会同时删除 CSC-Codex 工作流 web 上的该会话，且无法恢复。`)) return;
     try {
-      await deleteAiSession(cid);
+      await deleteAiSession(cid, workspaceAgentId.value);
       if (currentCid.value === cid) {
         setCurrentCid(null);
         messages.value = [];

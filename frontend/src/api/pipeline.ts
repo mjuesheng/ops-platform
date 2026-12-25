@@ -122,6 +122,30 @@ export interface TestSceneRow {
   [key: string]: unknown;
 }
 
+/** 最近执行页的时间范围（自然日边界，today=今天 00:00 至现在） */
+export type RecentRange = 'today' | 'yesterday' | '7d' | '30d' | 'all';
+
+/**
+ * 最近跑过的流水线构建（失败分析页顶部列表）
+ * 一条 = 某个流水线的某一次 build，用例数按整次构建统计（不按时间窗口截断）。
+ */
+export interface RecentPipelineBuild {
+  pipeline_id: string;
+  pipeline_name: string;
+  product: string;
+  version: string;
+  build_id: string;
+  build_number: string;
+  build_url: string;
+  build_status: string;
+  start_time: string | null;
+  end_time: string | null;
+  total: number;
+  passed: number;
+  failed: number;
+  pass_rate: number;
+}
+
 export interface EnvPipelineRow {
   env_ip?: string;
   cluster_ip?: string;
@@ -268,14 +292,37 @@ export function getFailureFilterOptions(signal?: AbortSignal): Promise<LegacyRes
   return pipelineGet('/api/failures/filter-options', undefined, signal);
 }
 
-/** 失败总览 GET /api/failures/overview */
-export function getFailuresOverview(signal?: AbortSignal): Promise<FailureOverview> {
-  return pipelineGet('/api/failures/overview', undefined, signal);
+/**
+ * 失败总览 GET /api/failures/overview
+ *
+ * 必须带上和失败列表完全相同的筛选项，否则卡片统计的是全库、列表只显示筛选结果。
+ * 传 pipeline_ids/build_ids 时后端按同一套 WHERE 聚合。
+ */
+export function getFailuresOverview(
+  params?: {
+    dateRange?: 'all' | 'today' | 'yesterday' | '7d' | '30d';
+    pipelineIds?: string[];
+    buildIds?: string[];
+  },
+  signal?: AbortSignal,
+): Promise<FailureOverview> {
+  const query: ApiQuery = {};
+  if (params?.dateRange && params.dateRange !== 'all') query.date_range = params.dateRange;
+  if (params?.pipelineIds?.length) query.pipeline_ids = params.pipelineIds.join(',');
+  if (params?.buildIds?.length) query.build_ids = params.buildIds.join(',');
+  return pipelineGet('/api/failures/overview', query, signal);
 }
 
 /** 相似原因分组 GET /api/failures/grouped-by-reason */
 export function getFailuresGroupedByReason(
-  params: { group_similar?: string; min_count?: string; limit?: string; date_range?: string; pipeline_id?: string },
+  params: {
+    group_similar?: string;
+    min_count?: string;
+    limit?: string;
+    date_range?: string;
+    pipeline_id?: string;
+    build_ids?: string;
+  },
   signal?: AbortSignal,
 ): Promise<LegacyResponse & { data?: Array<Record<string, unknown>> }> {
   return pipelineGet('/api/failures/grouped-by-reason', params, signal);
@@ -284,10 +331,16 @@ export function getFailuresGroupedByReason(
 /** 按原因列表取失败记录 GET /api/failures/by-reasons */
 export function getFailuresByReasons(
   reasonsEncoded: string,
-  params: { limit?: string; date_range?: string } = {},
+  params: { limit?: string; date_range?: string; build_ids?: string } = {},
   signal?: AbortSignal,
 ): Promise<LegacyResponse & { data?: FailureRow[] }> {
-  return pipelineGet('/api/failures/by-reasons', { reasons: reasonsEncoded, limit: params.limit || '500', date_range: params.date_range }, signal);
+  const query: ApiQuery = {
+    reasons: reasonsEncoded,
+    limit: params.limit || '500',
+    date_range: params.date_range,
+  };
+  if (params.build_ids) query.build_ids = params.build_ids;
+  return pipelineGet('/api/failures/by-reasons', query, signal);
 }
 
 /** 失败 CRH 选项 GET /api/failures/crh-options */
@@ -656,9 +709,102 @@ export function getPipelineEnvStats(id: number | string): Promise<LegacyResponse
   return pipelineGet(`/api/pipelines/${encodeURIComponent(String(id))}/env-stats`);
 }
 
-/** 流水线聚合用例 GET /api/pipelines/:id/cases/aggregated */
-export function getPipelineCasesAggregated(id: number | string): Promise<LegacyResponse & { data?: FailureRow[]; failure_reason_options?: unknown[] }> {
-  return pipelineGet(`/api/pipelines/${encodeURIComponent(String(id))}/cases/aggregated`);
+/** 最近一次构建概况 GET /api/pipelines/:id/latest-build（传 build_id 则看指定那次构建） */
+export function getPipelineLatestBuild(
+  id: number | string,
+  buildId?: string,
+): Promise<LegacyResponse & { data?: unknown }> {
+  const query: ApiQuery = {};
+  if (buildId) query.build_id = buildId;
+  return pipelineGet(`/api/pipelines/${encodeURIComponent(String(id))}/latest-build`, query);
+}
+
+/** 需要分析的测试套（白名单项，对应 analysis_suite 表 + pipeline_info 描述） */
+export interface AnalysisSuiteRow {
+  pipeline_id: string;
+  sort_order: number;
+  enabled: boolean | number;
+  pipeline_name?: string;
+  product?: string;
+  version?: string;
+  suite_type?: string;
+  /** 白名单里的 pipeline_id 在 pipeline_info 中已不存在 */
+  missing?: boolean;
+}
+
+/** 可选加入白名单的流水线（下拉候选） */
+export interface AnalysisSuiteCandidate {
+  pipeline_id: string;
+  name: string;
+  product: string;
+  version: string;
+  suite_type: string;
+}
+
+export function getAnalysisSuites(
+  signal?: AbortSignal,
+): Promise<
+  LegacyResponse & {
+    data?: AnalysisSuiteRow[];
+    available?: AnalysisSuiteCandidate[];
+    max?: number;
+  }
+> {
+  return pipelineGet('/api/analysis-suites', {}, signal);
+}
+
+export function addAnalysisSuite(
+  pipelineId: string,
+): Promise<LegacyResponse & { message?: string }> {
+  return pipelinePost('/api/analysis-suites', { pipeline_id: pipelineId });
+}
+
+export function removeAnalysisSuite(
+  pipelineId: string,
+): Promise<LegacyResponse & { message?: string }> {
+  return pipelineDelete('/api/analysis-suites/' + encodeURIComponent(pipelineId));
+}
+
+/** 最近跑过的流水线构建 GET /api/pipelines/recent-builds */
+export function getRecentPipelineBuilds(
+  params: {
+    range?: RecentRange;
+    days?: number;
+    pipeline_id?: string;
+    suiteIds?: string[];
+    onlySuites?: boolean;
+    limit?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<
+  LegacyResponse & {
+    data?: RecentPipelineBuild[];
+    range?: string;
+    total?: number;
+    suite_ids?: string[];
+    scope?: string;
+    message?: string;
+  }
+> {
+  const query: ApiQuery = {};
+  // range 优先；仅在没给 range 时才带 days（兼容旧调用）
+  if (params.range) query.range = params.range;
+  else if (params.days) query.days = params.days;
+  if (params.pipeline_id) query.pipeline_id = params.pipeline_id;
+  if (params.suiteIds && params.suiteIds.length) query.suite_ids = params.suiteIds.join(',');
+  else if (params.onlySuites) query.only_suites = '1';
+  if (params.limit) query.limit = params.limit;
+  return pipelineGet('/api/pipelines/recent-builds', query, signal);
+}
+
+/** 流水线聚合用例 GET /api/pipelines/:id/cases/aggregated（传 build_id 只统计那次构建） */
+export function getPipelineCasesAggregated(
+  id: number | string,
+  buildId?: string,
+): Promise<LegacyResponse & { data?: FailureRow[]; failure_reason_options?: unknown[] }> {
+  const query: ApiQuery = {};
+  if (buildId) query.build_id = buildId;
+  return pipelineGet(`/api/pipelines/${encodeURIComponent(String(id))}/cases/aggregated`, query);
 }
 
 /** 供测试或错误提示使用的错误消息提取。 */

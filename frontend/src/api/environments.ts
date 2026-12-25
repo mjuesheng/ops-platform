@@ -4,7 +4,7 @@
  * 对应旧 Web_UI/pages/environments.js 中的所有网络调用；迁移后页面只通过本模块访问接口。
  * 各函数的错误文案、业务校验顺序与旧实现保持一致（避免 e2e/用户提示回归）。
  */
-import { ApiError, apiJson, fieldText } from './client';
+import { ApiError, apiFetch, apiJson, fieldText } from './client';
 
 export interface MonitorCapacity {
   used: number;
@@ -391,7 +391,9 @@ export async function fetchResourcePoolList(
   filter: Record<string, unknown>,
 ): Promise<ResourceListResponse> {
   return apiJson<ResourceListResponse>('/api/resource-pool/list', {
-    query: { filter: encodeURIComponent(JSON.stringify(filter)) },
+    // filter 只做 JSON 序列化：query 值由 client.ts 的 URLSearchParams 统一编码一次，
+    // 再手工 encodeURIComponent 会被二次编码成 %257B…，后端 JSON.parse 必然 400。
+    query: { filter: JSON.stringify(filter) },
     parse: 'json-safe',
   });
 }
@@ -843,6 +845,23 @@ export async function startUpgrade(payload: {
     '/api/upgrade/start',
     { method: 'POST', body: payload, parse: 'json-safe', validate: () => null },
   );
+}
+
+/**
+ * 虚拟机预检：POST /api/upgrade/check-vms（SSE 流）
+ * 凭据只放请求体，不进 URL；返回原始 Response，由调用方按 SSE 行解析。
+ */
+export function postUpgradeCheckVms(
+  clusterIp: string,
+  username: string,
+  password: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return apiFetch('/api/upgrade/check-vms', {
+    method: 'POST',
+    body: { clusterIp, username, password },
+    signal,
+  });
 }
 
 /** 通过链接下载升级包：POST /api/upgrade/download */

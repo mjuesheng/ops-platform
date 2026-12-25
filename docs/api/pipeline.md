@@ -456,16 +456,19 @@ GET /api/crh/product-tree
 
 ### 11.3 验证 CRH 令牌有效性
 ```
-GET /api/crh/validate-token?ipd_token=xxx&authorization=xxx
+POST /api/crh/validate-token
+Content-Type: application/json
+
+{ "ipd_token": "xxx", "authorization": "xxx" }
 ```
 
-**参数**：
+**请求体参数**：
 | 参数 | 类型 | 说明 |
 |------|------|------|
 | ipd_token | string | CRH `ipd_token` 头（必填） |
 | authorization | string | CRH `Authorization` 头（必填） |
 
-**说明**：用用户传入的两个令牌调用 CRH 产品目录接口验证有效性，不需要本地配置 token。
+**说明**：用用户传入的两个令牌调用 CRH 产品目录接口验证有效性，不需要本地配置 token。令牌只从 POST 请求体读取，不接受 URL query（避免进入访问日志与浏览器历史）。
 
 **响应**：`{ "code": 0, "data": { "valid": true, "message": "Token 有效" } }` 或 `{ "code": -1, "data": { "valid": false, "message": "..." } }`
 

@@ -9,7 +9,13 @@
     } catch (_) { /* Browsers may disable session storage. */ }
     if (pending) {
         const dest = new URL(pending, location.origin);
-        if (dest.origin === location.origin && location.pathname === '/' && !location.search && !location.hash && dest.href !== location.href) {
+        // 测试环境挂在子路径（如 /test）下，pathname 不是 / 而是 /test/，必须按 base 归一化后再判断，
+        // 否则登录回跳永远不恢复，产品参数一路丢失。
+        const bootBase = String(window.__OPS_BASE__ || '').replace(/\/+$/, '');
+        const bootPath = bootBase && location.pathname.indexOf(bootBase) === 0
+            ? (location.pathname.slice(bootBase.length) || '/')
+            : location.pathname;
+        if (dest.origin === location.origin && (bootPath === '/' || bootPath === '') && !location.search && !location.hash && dest.href !== location.href) {
             location.replace(dest.href);
             return;
         }

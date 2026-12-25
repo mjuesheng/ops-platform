@@ -60,9 +60,12 @@ vi.mock('./PermissionRecordsModal.vue', async () => {
   return {
     default: defineComponent({
       name: 'PermissionRecordsModal',
-      props: { show: Boolean, cid: [String, null] },
-      setup() {
-        return () => h('div', { class: 'mock-permissions-modal' });
+      props: { show: Boolean, cid: [String, null], workspaceAgentId: [String, Number] },
+      setup(props) {
+        return () => h('div', {
+          class: 'mock-permissions-modal',
+          'data-ws': props.workspaceAgentId == null ? '' : String(props.workspaceAgentId),
+        });
       },
     }),
   };
@@ -296,5 +299,10 @@ describe('AI 助手页面搜索与跳转', () => {
     await mountPage();
     await flushPromises();
     expect(replaceTabMock).toHaveBeenCalledWith('#ai-assistant?tab=runtime');
+  });
+
+  it('审批记录弹窗带上当前工作区 id，避免查预置工作区', async () => {
+    const w = await mountPage();
+    expect(w.find('.mock-permissions-modal').attributes('data-ws')).toBe('6');
   });
 });

@@ -17,6 +17,7 @@ import {
   fetchUpgradeRecords,
   fetchUpgradeStatus,
   hasGitlabCredential,
+  postUpgradeCheckVms,
   respondUpgradeInterrupt,
   startDownloadUpgradePkg,
   startUpgrade,
@@ -135,7 +136,8 @@ let uploadGeneration = 0;
 let pollTimer: number | null = null;
 let downloadTimer: number | null = null;
 let sessionClusterIp = '';
-const activeEventSources = new Set<EventSource>();
+const activePrecheckControllers = new Set<AbortController>();
+let disposed = false;
 
 const dialogWidth = computed(() =>
   logVisible.value ? 'min(640px, calc(100vw - 32px))' : 'min(460px, calc(100vw - 32px))',
@@ -629,27 +631,20 @@ function handleInterruptClose(): void {
 
 // ==================== VM 预检 SSE ====================
 
+/**
+ * 预检走 POST + fetch 流读取（事件协议与 SSE 一致：event:/data: 行），
+ * 凭据放请求体，不进 URL query。
+ */
 function runVmPrecheck(clusterIp: string, user: string, pass: string): Promise<PrecheckResult> {
   return new Promise((resolve) => {
-    if (typeof EventSource === 'undefined') {
-      resolve({ code: 1, msg: 'SSE 不可用' });
-      return;
-    }
+    const controller = new AbortController();
+    activePrecheckControllers.add(controller);
     let resolved = false;
+    let settledByTimeout = false;
     let timer: number | null = null;
-    const source = new EventSource(
-      '/api/upgrade/check-vms?' +
-        new URLSearchParams({ clusterIp, username: user, password: pass }).toString(),
-    );
-    activeEventSources.add(source);
     const cleanup = (): void => {
       if (timer !== null) clearTimeout(timer);
-      activeEventSources.delete(source);
-      try {
-        source.close();
-      } catch {
-        // 忽略关闭异常
-      }
+      activePrecheckControllers.delete(controller);
     };
     const safeResolve = (value: PrecheckResult): void => {
       if (resolved) return;
@@ -658,39 +653,80 @@ function runVmPrecheck(clusterIp: string, user: string, pass: string): Promise<P
       resolve(value);
     };
     timer = window.setTimeout(() => {
+      settledByTimeout = true;
       appendLog('预检测超时（5 分钟），终止 SSE 连接', 'error');
+      controller.abort();
       safeResolve({ code: 1, msg: '预检测超时' });
     }, SSE_TIMEOUT_MS);
-    source.addEventListener('message', (event: Event) => {
-      const text = String((event as MessageEvent).data ?? '').trim();
-      if (text) appendLog(text, 'info');
-    });
-    source.addEventListener('done', (event: Event) => {
-      try {
-        const parsed: unknown = JSON.parse(String((event as MessageEvent).data ?? ''));
-        if (!isRecord(parsed)) {
+
+    const handleEvent = (eventName: string, data: string): void => {
+      if (eventName === 'done') {
+        try {
+          const parsed: unknown = JSON.parse(data);
+          if (!isRecord(parsed)) {
+            safeResolve({ code: 1, msg: '解析结果失败' });
+            return;
+          }
+          const error = typeof parsed.error === 'string' ? parsed.error : '';
+          safeResolve({
+            code: error ? 1 : 0,
+            data: {
+              has_suspended_vms: parsed.hasVms === true,
+              fixed: parsed.fixed === true,
+              vms: parseVmList(parsed.vms),
+              error,
+            },
+          });
+        } catch {
           safeResolve({ code: 1, msg: '解析结果失败' });
-          return;
         }
-        const error = typeof parsed.error === 'string' ? parsed.error : '';
-        safeResolve({
-          code: error ? 1 : 0,
-          data: {
-            has_suspended_vms: parsed.hasVms === true,
-            fixed: parsed.fixed === true,
-            vms: parseVmList(parsed.vms),
-            error,
-          },
-        });
-      } catch {
-        safeResolve({ code: 1, msg: '解析结果失败' });
+        return;
       }
-    });
-    source.onerror = (event: Event) => {
-      const message = (event as Event & { message?: string }).message || 'SSE错误';
-      appendLog('预检测连接中断: ' + message, 'error');
-      safeResolve({ code: 1, msg: 'SSE连接失败' });
+      const text = data.trim();
+      if (text) appendLog(text, 'info');
     };
+
+    void (async () => {
+      try {
+        const response = await postUpgradeCheckVms(clusterIp, user, pass, controller.signal);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error('SSE错误');
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let eventName = 'message';
+        let dataLines: string[] = [];
+        const flushEvent = (): void => {
+          if (dataLines.length) handleEvent(eventName, dataLines.join('\n'));
+          eventName = 'message';
+          dataLines = [];
+        };
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+          for (const rawLine of lines) {
+            const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+            if (!line) {
+              flushEvent();
+            } else if (line.startsWith('event:')) {
+              eventName = line.slice(6).trim() || 'message';
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trimStart());
+            }
+          }
+        }
+        flushEvent();
+        if (!resolved) safeResolve({ code: 1, msg: 'SSE连接失败' });
+      } catch (err) {
+        if (resolved) return;
+        const reason = err instanceof Error && err.message ? err.message : 'SSE错误';
+        if (!settledByTimeout && !disposed) appendLog('预检测连接中断: ' + reason, 'error');
+        safeResolve({ code: 1, msg: 'SSE连接失败' });
+      }
+    })();
   });
 }
 
@@ -741,6 +777,7 @@ async function confirmStartUpgrade(): Promise<void> {
 
   try {
     const checkRes = await runVmPrecheck(clusterIp, user, pass);
+    if (disposed) return;
     if (checkRes.code !== 0) {
       appendLog(`预检测失败: ${checkRes.msg || '未知错误'}，继续升级...`, 'warn');
     } else {
@@ -926,18 +963,15 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  disposed = true;
   openToken += 1;
   stopPolling();
   stopDownloadTimer();
   uploadGeneration += 1;
-  for (const source of activeEventSources) {
-    try {
-      source.close();
-    } catch {
-      // 忽略关闭异常
-    }
+  for (const controller of activePrecheckControllers) {
+    controller.abort();
   }
-  activeEventSources.clear();
+  activePrecheckControllers.clear();
 });
 
 defineExpose({ restore });

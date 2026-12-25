@@ -518,4 +518,43 @@ describe('TestPlanGridSheet · 合并/拆分与行列操作', () => {
     expect(action(wrapper, 'split').attributes('disabled')).toBeUndefined();
     wrapper.unmount();
   });
+
+  it('保存请求未返回时继续编辑：返回后保留新编辑内容并保持未保存标记', async () => {
+    const wrapper = await mountSheet();
+    await cell(wrapper, 0, 0).trigger('dblclick');
+    await flushPromises();
+    let textarea = wrapper.find('textarea');
+    await textarea.setValue('a');
+    await textarea.trigger('keydown', { key: 'Enter', shiftKey: false, isComposing: false });
+    await flushPromises();
+
+    let releasePut: () => void = () => {};
+    const putGate = new Promise<void>((resolve) => { releasePut = resolve; });
+    const baseFetch = fetchMock;
+    const gatedFetch = vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') await putGate;
+      return baseFetch(input, init);
+    });
+    vi.stubGlobal('fetch', gatedFetch);
+
+    await action(wrapper, 'save').trigger('click');
+    await flushPromises();
+    expect(gatedFetch.mock.calls.some((call) => call[1]?.method === 'PUT')).toBe(true);
+
+    await cell(wrapper, 0, 0).trigger('dblclick');
+    await flushPromises();
+    textarea = wrapper.find('textarea');
+    expect(textarea.exists()).toBe(true);
+    await textarea.setValue('b');
+    await textarea.trigger('keydown', { key: 'Enter', shiftKey: false, isComposing: false });
+    await flushPromises();
+
+    releasePut();
+    await flushPromises();
+    await flushPromises();
+    expect(cell(wrapper, 0, 0).text()).toBe('b');
+    expect(wrapper.find('[data-testid="dirty-tag"]').exists()).toBe(true);
+    expect(messageMocks.success).toHaveBeenCalledWith('保存成功');
+    wrapper.unmount();
+  });
 });

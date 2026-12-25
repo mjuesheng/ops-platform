@@ -1954,24 +1954,26 @@ router.get('/api/monitor/processes', async (req, res) => {
 });
 
 /**
- * 监控进程配置页面数据
- * GET /api/monitor/processes/config?clusterIp=xxx
- * 返回：进程列表（分页） + 当前已选 + 模板建议
+ * 监控进程配置页面数据（公共处理）
+ * @param {object} req 请求对象
+ * @param {object} res 响应对象
+ * @param {object} params 已解析参数（custom_nodes 可为数组或 JSON 字符串）
  */
-router.get('/api/monitor/processes/config', async (req, res) => {
+async function handleProcessesConfig(req, res, params) {
     try {
-        const { clusterIp, page, pageSize, search, groupBy, discovery, custom_nodes } = req.query;
-        const isDiscovery = discovery === '1';
+        const { clusterIp, page, pageSize, search, groupBy, discovery, custom_nodes, product: rawProduct } = params;
+        const isDiscovery = discovery === '1' || discovery === 1 || discovery === true;
 
         if (!clusterIp) {
             return res.json({ code: 1, msg: '缺少环境IP' });
         }
 
-        // 解析自定义节点信息（从 query string 的 JSON）
+        // 解析自定义节点信息（含节点 SSH 凭据，只接受请求体传入，不走 URL query）
         let customNodes = null;
         if (custom_nodes) {
             try {
-                customNodes = JSON.parse(custom_nodes);
+                customNodes = typeof custom_nodes === 'string' ? JSON.parse(custom_nodes) : custom_nodes;
+                if (!Array.isArray(customNodes)) throw new Error('custom_nodes 不是数组');
             } catch (e) {
                 return res.json({ code: 1, msg: 'custom_nodes 格式错误' });
             }
@@ -1984,7 +1986,7 @@ router.get('/api/monitor/processes/config', async (req, res) => {
         if (customNodes && customNodes.length > 0) {
             // 自定义环境：直接使用提供的节点信息
             envInfo = { nodes: customNodes };
-            product = req.query.product || 'hci';
+            product = rawProduct || 'hci';
             totalNodes = customNodes.length;
         } else {
             envInfo = await getEnvNodes(clusterIp);
@@ -2111,6 +2113,29 @@ router.get('/api/monitor/processes/config', async (req, res) => {
         log.error(`[监控] 进程配置页面数据失败: ${err.message}`);
         res.json({ code: 1, msg: err.message });
     }
+}
+
+/**
+ * 监控进程配置页面数据
+ * GET /api/monitor/processes/config?clusterIp=xxx&page=1&...
+ * 返回：进程列表（分页） + 当前已选 + 模板建议
+ * 说明：GET 只接受非敏感参数；自定义节点（含 SSH 密码）改走 POST /api/monitor/processes/config/scan
+ */
+router.get('/api/monitor/processes/config', async (req, res) => {
+    const { clusterIp, page, pageSize, search, groupBy, discovery, product } = req.query;
+    if (req.query.custom_nodes !== undefined) {
+        return res.json({ code: 1, msg: 'custom_nodes 不支持通过 URL 传递，请使用 POST /api/monitor/processes/config/scan' });
+    }
+    return handleProcessesConfig(req, res, { clusterIp, page, pageSize, search, groupBy, discovery, product });
+});
+
+/**
+ * 监控进程配置页面数据（自定义环境）
+ * POST /api/monitor/processes/config/scan
+ * body: { clusterIp, page, pageSize, search, groupBy, discovery, product, custom_nodes }
+ */
+router.post('/api/monitor/processes/config/scan', async (req, res) => {
+    return handleProcessesConfig(req, res, req.body || {});
 });
 
 /**

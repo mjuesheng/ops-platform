@@ -283,12 +283,15 @@ export function runtimeMarkdownRaw(escaped: string): string {
   while (i < lines.length) {
     const line = lines[i];
 
-    const fence = line.match(/^```\s*([\w+-]*)\s*$/);
+    // 行首是三反引号即视为代码围栏：带语言标识（如 ```c#、```js title=x）或四个反引号的
+    // 围栏行也算，避免落到段落分支后 i 不前进导致死循环。
+    const fence = line.match(/^```+\s*(.*)$/);
     if (fence) {
-      const lang = fence[1] || '';
+      const info = fence[1].trim();
+      const lang = info.split(/\s+/)[0] || '';
       const buf: string[] = [];
       i++;
-      while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+      while (i < lines.length && !/^```+\s*$/.test(lines[i])) {
         buf.push(lines[i]);
         i++;
       }
@@ -364,6 +367,11 @@ export function runtimeMarkdownRaw(escaped: string): string {
       && !/^\s*[-*+]\s+/.test(lines[i]) && !/^\s*\d+[.)]\s+/.test(lines[i])
       && !/^&gt;\s?/.test(lines[i])) {
       para.push(lines[i]);
+      i++;
+    }
+    // 兜底保证主循环前进：段落一行都没吃下时按普通段落消费当前行，避免 i 不前进的死循环
+    if (!para.length) {
+      para.push(line);
       i++;
     }
     out.push(`<p>${inlineMarkdown(para.join('<br>'))}</p>`);

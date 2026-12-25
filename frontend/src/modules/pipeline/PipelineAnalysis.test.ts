@@ -28,6 +28,8 @@ const apiMocks = vi.hoisted(() => ({
   batchMarkFailures: vi.fn(),
   getCasesEnvironments: vi.fn(),
   getTestScenes: vi.fn(),
+  getRecentPipelineBuilds: vi.fn(),
+  getAnalysisSuites: vi.fn(),
 }));
 
 const {
@@ -41,6 +43,10 @@ const {
   getCasesEnvironments,
   getTestScenes,
 } = apiMocks;
+
+// 组件会调用这两个接口，mock 必须在（通过 apiMocks 对象挂载），但单测暂不直接断言
+void apiMocks.getRecentPipelineBuilds;
+void apiMocks.getAnalysisSuites;
 
 vi.mock('../../api/pipeline', () => ({ ...apiMocks }));
 
@@ -181,7 +187,52 @@ vi.mock('naive-ui', async () => {
     },
   });
 
-  return { NButton, NInput, NModal, NDataTable };
+  const NSelect = defineComponent({
+    name: 'NSelect',
+    props: {
+      value: { type: [String, Number, Array], default: undefined },
+      options: { type: Array, default: () => [] },
+      multiple: Boolean,
+      placeholder: String,
+      clearable: Boolean,
+      filterable: Boolean,
+      disabled: Boolean,
+    },
+    emits: ['update:value'],
+    setup(props, { emit }) {
+      return () =>
+        h(
+          'select',
+          {
+            class: 'n-select-stub',
+            multiple: props.multiple,
+            disabled: props.disabled,
+            onChange: (event: Event) => {
+              const target = event.target as HTMLSelectElement;
+              if (props.multiple) {
+                const picked = Array.from(target.selectedOptions).map((option) => option.value);
+                emit('update:value', picked);
+              } else {
+                emit('update:value', target.value);
+              }
+            },
+          },
+          (props.options as Array<{ label: string; value: string | number }>).map((option) =>
+            h('option', { value: String(option.value) }, option.label),
+          ),
+        );
+    },
+  });
+
+  const NSpin = defineComponent({
+    name: 'NSpin',
+    props: { show: Boolean },
+    setup(_props, { slots }) {
+      return () => h('div', { class: 'n-spin-stub' }, slots.default ? slots.default() : undefined);
+    },
+  });
+
+  return { NButton, NInput, NModal, NDataTable, NSelect, NSpin };
 });
 
 const FAILURE_ROW = {
@@ -294,13 +345,13 @@ describe('PipelineAnalysis 失败分析视图', () => {
 
     expect(getFailuresOverview).toHaveBeenCalledTimes(1);
     expect(getFailures).toHaveBeenCalledWith(
-      { page: 1, limit: 50, sort: 'failure_count_desc', group_similar: '1', date_range: 'all' },
+      { page: 1, limit: 10, sort: 'failure_count_desc', group_similar: '1', date_range: 'today' },
       expect.any(AbortSignal),
     );
     expect(getTestScenes).toHaveBeenCalledTimes(1);
 
     const overview = wrapper.find('#fail-overview-cards').text();
-    expect(overview).toContain('失败总数');
+    expect(overview).toContain('失败总次数');
     expect(overview).toContain('已挂 Issue 0 条');
     expect(overview).toContain('待分类');
     expect(overview).toContain('占比 33%');
@@ -415,7 +466,7 @@ describe('PipelineAnalysis 失败分析视图', () => {
       pipeline_id: 'qa-first',
       case_filter: '验收失败用例',
       reason_filter: 'QA 连接超时',
-      date_range: '',
+      date_range: 'today',
       from_failure: '1',
     });
 
@@ -441,7 +492,7 @@ describe('PipelineAnalysis 相似原因视图', () => {
     await flushPromises();
 
     expect(getFailuresGroupedByReason).toHaveBeenCalledWith(
-      { group_similar: '1', min_count: '1', limit: '200', date_range: 'all' },
+      { group_similar: '1', min_count: '1', limit: '200', date_range: 'today' },
       expect.any(AbortSignal),
     );
     expect(wrapper.find('#fail-similar-count').text()).toBe('共 1 组相似原因');

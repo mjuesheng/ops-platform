@@ -384,8 +384,9 @@ router.get('/api/upgrade/auth-info', async (req, res) => {
 });
 
 // 预检测挂起虚拟机
-router.get('/api/upgrade/check-vms', async (req, res) => {
-  const { clusterIp, username, password } = req.query;
+// 凭据只从 POST 请求体读取（不放 URL query，避免进入访问日志与浏览器历史）
+router.post('/api/upgrade/check-vms', async (req, res) => {
+  const { clusterIp, username, password } = req.body || {};
   if (!clusterIp) return res.status(400).json({ code: 1, msg: '缺少clusterIp参数' });
 
   const taskId = Date.now() + '_' + Math.random().toString(36).slice(2);

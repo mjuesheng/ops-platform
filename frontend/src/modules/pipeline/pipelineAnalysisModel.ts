@@ -7,31 +7,63 @@
  * 口径：接口字段、错误文案、默认排序（failure_count 降序）、批量与分类提交字段
  * 与旧页面保持一致；不访问 DOM 与接口，组件只调用本模块导出的纯函数。
  */
-import type { FailureRow, TestSceneRow } from '../../api/pipeline';
+import type { FailureRow, RecentPipelineBuild, RecentRange, TestSceneRow } from '../../api/pipeline';
 
 export type { FailureRow, TestSceneRow };
 
 export type AnalysisView = 'failure' | 'env';
 export type FailViewMode = 'list' | 'similar';
-export type FailDateRange = 'all' | 'today' | 'yesterday' | '7d';
+export type FailDateRange = 'all' | 'today' | 'yesterday' | '7d' | '30d';
 export type SortDirection = 'asc' | 'desc';
 
-export const FAIL_PAGE_SIZE = 50;
-export const ENV_PAGE_SIZE = 50;
+export const FAIL_PAGE_SIZE = 10;
+export const ENV_PAGE_SIZE = 10;
+
+/** 用例列表每页条数可选项（默认 10） */
+export const CASE_PAGE_SIZE_OPTIONS: ReadonlyArray<number> = [10, 20, 50];
+
+/** 用例列表默认每页条数 */
+export const DEFAULT_CASE_PAGE_SIZE = 10;
+
+/** 校验外部传入的每页条数，非法值回落到默认 10 */
+export function normalizeCasePageSize(value: unknown): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return CASE_PAGE_SIZE_OPTIONS.indexOf(parsed) >= 0 ? parsed : DEFAULT_CASE_PAGE_SIZE;
+}
 
 export const DATE_RANGE_OPTIONS: ReadonlyArray<{ value: FailDateRange; label: string }> = [
   { value: 'all', label: '全部时间' },
   { value: 'today', label: '今天' },
   { value: 'yesterday', label: '昨天' },
   { value: '7d', label: '最近7天' },
+  { value: '30d', label: '最近30天' },
 ];
+
+/**
+ * 最近执行列表的时间范围选项（默认「今天」）。
+ * 用自然日区间而不是「最近 N 天」：今天 = 今天 00:00 到现在，
+ * 否则昨天同一时刻之后的数据会混进来，和用户对「今天」的理解不一致。
+ */
+export const RECENT_RANGE_OPTIONS: ReadonlyArray<{ value: RecentRange; label: string }> = [
+  { value: 'today', label: '今天' },
+  { value: 'yesterday', label: '昨天' },
+  { value: '7d', label: '最近7天' },
+  { value: '30d', label: '最近30天' },
+  { value: 'all', label: '全部时间' },
+];
+
+export const DEFAULT_RECENT_RANGE: RecentRange = 'today';
+
+export function isRecentRange(value: unknown): value is RecentRange {
+  return value === 'today' || value === 'yesterday' || value === '7d' || value === '30d' || value === 'all';
+}
 
 export function isAnalysisView(value: unknown): value is AnalysisView {
   return value === 'failure' || value === 'env';
 }
 
 export function isFailDateRange(value: unknown): value is FailDateRange {
-  return value === 'all' || value === 'today' || value === 'yesterday' || value === '7d';
+  return value === 'all' || value === 'today' || value === 'yesterday' || value === '7d' || value === '30d';
 }
 
 export function isFailViewMode(value: unknown): value is FailViewMode {
@@ -267,6 +299,13 @@ export interface FailListQueryInput {
   sortColumn: string;
   sortDirection: SortDirection;
   filters: Record<string, string[]>;
+  /** 选中的测试套（= 流水线）ID 列表。空数组表示不按测试套收窄。 */
+  pipelineIds?: string[];
+  /**
+   * 上方「最近执行」当前列出的构建号。传了就表示下方失败用例只统计这些构建，
+   * 这样「时间 + 测试套 → 哪些构建跑了 → 这些构建挂了什么」是一条链路，不再脱钩。
+   */
+  buildIds?: string[];
 }
 
 export type FailListQuery = Record<string, string | number>;
@@ -281,7 +320,17 @@ export function buildFailureListQuery(input: FailListQueryInput): FailListQuery 
     if (Array.isArray(values) && values.length > 0) query[key] = values.join(',');
   }
   if (input.sceneId) query.scene_id = input.sceneId;
+  const pipelineIds = (input.pipelineIds ?? []).filter(Boolean);
+  if (pipelineIds.length > 0) query.pipeline_ids = pipelineIds.join(',');
   query.group_similar = input.groupSimilar ? '1' : '0';
+  const buildIds = (input.buildIds ?? []).filter(Boolean);
+  if (buildIds.length > 0) {
+    // 构建集合已经把时间窗口表达清楚了（上面列表就是按时间筛出来的构建），
+    // 再叠加 date_range 会拿 cf.create_time（同步写入时间）二次截断跨天构建，所以交给构建集合判定。
+    query.build_ids = buildIds.join(',');
+    query.date_range = 'all';
+    return query;
+  }
   query.date_range = input.dateRange;
   return query;
 }
@@ -335,11 +384,175 @@ export function batchSelectedCountText(rows: FailureRow[]): string {
   return `已选 ${rows.length}（${reasons.size} 种失败原因）`;
 }
 
+// ==================== 最近构建列表 ====================
+
+/** 测试套白名单项归一化：兼容后端返回 enabled 为 0/1 的情况，并带上缺行标记。 */
+export interface AnalysisSuiteRowView {
+  pipeline_id: string;
+  sort_order: number;
+  pipeline_name: string;
+  product: string;
+  version: string;
+  suite_type: string;
+  missing: boolean;
+}
+
+/**
+ * 归一化「全部可选流水线」（后端 available）。
+ * 字段名是 name 而不是 pipeline_name（后端 available 的映射就是这样），
+ * 这里统一成 AnalysisSuiteRowView 形状，下拉框和已配置项共用一套渲染逻辑。
+ */
+export function normalizeAnalysisSuiteCandidates(raw: unknown): AnalysisSuiteRowView[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return list
+    .map((item) => {
+      const row = (item || {}) as Record<string, unknown>;
+      const pipelineId = String(row.pipeline_id == null ? '' : row.pipeline_id).trim();
+      if (!pipelineId) return null;
+      const name = String(row.pipeline_name ?? row.name ?? '');
+      return {
+        pipeline_id: pipelineId,
+        sort_order: 0,
+        pipeline_name: name,
+        product: String(row.product == null ? '' : row.product),
+        version: String(row.version == null ? '' : row.version),
+        suite_type: String(row.suite_type == null ? '' : row.suite_type),
+        missing: !name,
+      } as AnalysisSuiteRowView;
+    })
+    .filter((row): row is AnalysisSuiteRowView => row !== null);
+}
+
+export function normalizeAnalysisSuites(raw: unknown): AnalysisSuiteRowView[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return list
+    .map((item) => {
+      const row = (item || {}) as Record<string, unknown>;
+      const pipelineId = String(row.pipeline_id == null ? '' : row.pipeline_id).trim();
+      if (!pipelineId) return null;
+      return {
+        pipeline_id: pipelineId,
+        sort_order: numberOr(row.sort_order),
+        pipeline_name: String(row.pipeline_name == null ? '' : row.pipeline_name),
+        product: String(row.product == null ? '' : row.product),
+        version: String(row.version == null ? '' : row.version),
+        suite_type: String(row.suite_type == null ? '' : row.suite_type),
+        missing: Boolean(row.missing) || !row.pipeline_name,
+      } as AnalysisSuiteRowView;
+    })
+    .filter((row): row is AnalysisSuiteRowView => row !== null)
+    .sort((a, b) => a.sort_order - b.sort_order);
+}
+
+/** 测试套多选下拉的选项文案：名称 + 版本，缺行时明确标注。 */
+export function analysisSuiteOptions(rows: AnalysisSuiteRowView[]): Array<{ label: string; value: string; disabled: boolean }> {
+  return rows.map((row) => ({
+    label: row.missing
+      ? row.pipeline_id + '（流水线已不存在）'
+      : row.pipeline_name + (row.version ? ' · ' + row.version : ''),
+    value: row.pipeline_id,
+    disabled: row.missing,
+  }));
+}
+
+export interface RecentBuildRow extends RecentPipelineBuild {
+  /** 表格行 key：同一条流水线会有多次构建，必须带 build_id 才唯一 */
+  __key: string;
+}
+
+function textOf(value: unknown): string {
+  return value === null || value === undefined ? '' : String(value);
+}
+
+/** 归一化 /api/pipelines/recent-builds 的返回；字段缺失一律降级为安全默认值，不抛错。 */
+export function normalizeRecentBuilds(raw: unknown): RecentBuildRow[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return list.map((entry, index) => {
+    const record = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {};
+    const pipelineId = textOf(record.pipeline_id);
+    const buildId = textOf(record.build_id);
+    const total = numberOr(record.total);
+    const passed = numberOr(record.passed);
+    const failed = numberOr(record.failed);
+    const rawRate = record.pass_rate;
+    return {
+      pipeline_id: pipelineId,
+      pipeline_name: textOf(record.pipeline_name),
+      product: textOf(record.product),
+      version: textOf(record.version),
+      build_id: buildId,
+      build_number: textOf(record.build_number),
+      build_url: textOf(record.build_url),
+      build_status: textOf(record.build_status),
+      start_time:
+        record.start_time === null || record.start_time === undefined ? null : String(record.start_time),
+      end_time: record.end_time === null || record.end_time === undefined ? null : String(record.end_time),
+      total,
+      passed,
+      failed,
+      pass_rate: rawRate === null || rawRate === undefined || rawRate === '' ? 0 : numberOr(rawRate),
+      __key: pipelineId || buildId ? `${pipelineId}#${buildId}` : `build-${index}`,
+    };
+  });
+}
+
+/**
+ * 构建状态展示文案与配色。
+ * 接口里的 status 来自 pipeline_build，会滞留 ongoing（构建早就结束但状态没翻），
+ * 所以「有 end_time 但状态还是 ongoing」时按已结束展示，避免误导成还在跑。
+ */
+export interface BuildStatusBadge {
+  text: string;
+  cls: string;
+}
+
+export function buildStatusBadge(status: unknown, endTime: unknown): BuildStatusBadge {
+  const raw = textOf(status).toLowerCase();
+  const finished = endTime !== null && endTime !== undefined && textOf(endTime) !== '';
+  if (raw === 'success' || raw === 'passed' || raw === 'pass') {
+    return { text: '成功', cls: 'fail-status-success' };
+  }
+  if (raw === 'fail' || raw === 'failed' || raw === 'failure') {
+    return { text: '失败', cls: 'fail-status-fail' };
+  }
+  if (raw === 'aborted' || raw === 'canceled' || raw === 'cancelled') {
+    return { text: '已取消', cls: 'fail-status-pending' };
+  }
+  if (raw === 'ongoing' || raw === 'running' || raw === 'building') {
+    return finished ? { text: '已结束', cls: 'fail-status-warning' } : { text: '进行中', cls: 'fail-status-running' };
+  }
+  return { text: raw ? textOf(status) : '未知', cls: 'fail-status-pending' };
+}
+
+/** 一次构建的耗时文案；缺 start 或 end 时返回 '-'。 */
+export function buildDurationText(startTime: unknown, endTime: unknown): string {
+  const start = textOf(startTime);
+  const end = textOf(endTime);
+  if (!start || !end) return '-';
+  const startMs = new Date(start).getTime();
+  const endMs = new Date(end).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return '-';
+  const totalMin = Math.floor((endMs - startMs) / 60000);
+  if (totalMin < 60) return `${totalMin} 分钟`;
+  const hours = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  return mins === 0 ? `${hours} 小时` : `${hours} 小时 ${mins} 分`;
+}
+
+/** 批量删除等操作后用于提示的摘要文案。 */
+export function recentBuildSummaryText(rows: RecentBuildRow[]): string {
+  if (rows.length === 0) return '所选时间范围内没有流水线执行记录';
+  const pipelineCount = new Set(rows.map((row) => row.pipeline_id)).size;
+  return `共 ${rows.length} 次构建 / ${pipelineCount} 条流水线`;
+}
+
 // ==================== 相似原因 ====================
 
 export interface SimilarQueryInput {
   dateRange: FailDateRange;
   sceneId: string;
+  /** 与失败列表一致：只聚合这些构建的失败原因。 */
+  buildIds?: string[];
 }
 
 export interface SimilarQuery {
@@ -348,16 +561,20 @@ export interface SimilarQuery {
   limit: string;
   date_range: string;
   pipeline_id?: string;
+  build_ids?: string;
 }
 
 /** 组装 GET /api/failures/grouped-by-reason 查询参数（旧代码 scene 筛选时传 pipeline_id='' 做全局聚合）。 */
 export function buildSimilarQuery(input: SimilarQueryInput): SimilarQuery {
+  const buildIds = (input.buildIds ?? []).filter(Boolean);
   const query: SimilarQuery = {
     group_similar: '1',
     min_count: '1',
     limit: '200',
-    date_range: input.dateRange,
+    // 有构建集合时时间由构建集合决定，同 buildFailureListQuery，避免 cf.create_time 二次截断。
+    date_range: buildIds.length > 0 ? 'all' : input.dateRange,
   };
+  if (buildIds.length > 0) query.build_ids = buildIds.join(',');
   if (input.sceneId) query.pipeline_id = '';
   return query;
 }

@@ -288,3 +288,68 @@ describe('人员管理页 · 表格配置未就绪修复', () => {
     cleanup(w);
   });
 });
+
+describe('人员管理页 · 恶意人名转义与事件委托', () => {
+  const malicious = `');alert(1);// " onmouseover="alert(1)`;
+  const img = '<img src=x onerror=alert(1)>';
+  const rows = [
+    { name: malicious, tester: `${malicious},${img}`, status: '执行中', progress: 3 },
+    { name: img, tester: img, status: '已完成', progress: 5 },
+  ];
+
+  it('人名与测试人按文本转义渲染，不产生可执行 HTML，按钮不带 onclick 属性', async () => {
+    const w = await mountPage(rows);
+    const container = w.find('#detail-owner-table-container').element as HTMLElement;
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('script')).toBeNull();
+    for (const el of Array.from(container.querySelectorAll('*'))) {
+      expect(el.hasAttribute('onerror')).toBe(false);
+      expect(el.hasAttribute('onmouseover')).toBe(false);
+    }
+    expect(container.textContent).toContain(malicious);
+    expect(container.textContent).toContain(img);
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('button.action-btn'));
+    expect(buttons.length).toBe(4);
+    for (const btn of buttons) {
+      expect(btn.hasAttribute('onclick')).toBe(false);
+      expect(btn.hasAttribute('onmouseover')).toBe(false);
+      expect(btn.hasAttribute('onerror')).toBe(false);
+    }
+    expect(buttons.some((b) => b.dataset.owner === malicious && b.dataset.action === 'detail')).toBe(true);
+    expect(buttons.some((b) => b.dataset.owner === img && b.dataset.action === 'suites')).toBe(true);
+    cleanup(w);
+  });
+
+  it('点详情按钮经父容器事件委托打开弹窗（data-owner 还原原始人名）', async () => {
+    const w = await mountPage(rows);
+    const container = w.find('#detail-owner-table-container').element as HTMLElement;
+    const btn = Array.from(container.querySelectorAll<HTMLButtonElement>('button.action-btn'))
+      .find((b) => b.dataset.owner === malicious && b.dataset.action === 'detail')!;
+    expect(btn).toBeTruthy();
+    btn.click();
+    await flushPromises();
+    expect(w.find('.modal').classes()).toContain('on');
+    expect(w.text()).toContain('责任人详情');
+    cleanup(w);
+  });
+
+  it('点测试套按钮经事件委托回调父级 onOpenSuites', async () => {
+    const onOpenSuites = vi.fn();
+    const w = mount(PersonnelPage, {
+      props: { fetcher: fetcher(rows), onOpenSuites },
+      attachTo: document.body,
+    });
+    for (let i = 0; i < 6; i++) {
+      await flushPromises();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const container = w.find('#detail-owner-table-container').element as HTMLElement;
+    const btn = Array.from(container.querySelectorAll<HTMLButtonElement>('button.action-btn'))
+      .find((b) => b.dataset.owner === img && b.dataset.action === 'suites')!;
+    expect(btn).toBeTruthy();
+    btn.click();
+    await flushPromises();
+    expect(onOpenSuites).toHaveBeenCalledWith(img);
+    cleanup(w);
+  });
+});

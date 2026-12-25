@@ -163,10 +163,15 @@ export function usePlanGridEditor(initialYear = new Date().getFullYear()) {
     error.value = '';
     try {
       const payload = normalizeGridDoc(doc.value);
+      const beforeSave = JSON.stringify(doc.value);
+      const payloadSnapshot = JSON.stringify(payload);
       const data = await savePlanGrid(year.value, payload);
-      // 保存后以服务端规范化后的文档为准
-      doc.value = payload;
-      savedSnapshot.value = JSON.stringify(payload);
+      // 保存等待期间用户仍可编辑：若已改过当前文档，保留当前编辑内容（dirty 仍为 true），
+      // 只把已保存快照前移为本次提交的 payload；否则以规范化后的文档为准。
+      if (JSON.stringify(doc.value) === beforeSave) {
+        doc.value = payload;
+      }
+      savedSnapshot.value = payloadSnapshot;
       savedAt.value = formatTime(data.updated_at) || new Date().toLocaleString('zh-CN', { hour12: false });
       return true;
     } catch (e) {

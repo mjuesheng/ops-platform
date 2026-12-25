@@ -184,4 +184,24 @@ describe('运行时会话 · Markdown 渲染', () => {
     expect(html).not.toContain('<img');
     expect(html).toContain('&lt;img');
   });
+
+  it('带语言标识的围栏（```c#、```js title=x）正常渲染且不死循环', () => {
+    expect(runtimeMarkdown('```c#\nvar a = 1;\n```'))
+      .toBe('<pre data-lang="c#"><code class="lang-c#">var a = 1;</code></pre>');
+    expect(runtimeMarkdown('```js title=x\nconst a = 1;\n```'))
+      .toBe('<pre data-lang="js"><code class="lang-js">const a = 1;</code></pre>');
+  });
+
+  it('四个反引号围栏与空代码块仍按代码块输出', () => {
+    expect(runtimeMarkdown('````text\ncode\n````'))
+      .toBe('<pre data-lang="text"><code class="lang-text">code</code></pre>');
+    expect(runtimeMarkdown('```\n```')).toBe('<pre><code></code></pre>');
+  });
+
+  it('无法闭合的围栏安全输出剩余内容，不丢行也不卡死', () => {
+    const html = runtimeMarkdown('```js\nconst a = 1;\nstill code');
+    expect(html).toContain('<pre data-lang="js"><code class="lang-js">');
+    expect(html).toContain('const a = 1;');
+    expect(html).toContain('still code');
+  });
 });

@@ -19,6 +19,7 @@ const batch_ops = require('./batch_ops');
 const vm_clean = require('./vm_clean');
 const mysql_monitor = require('./mysql_monitor');
 const system_settings = require('./system_settings');
+const analysis_suite = require('./analysis_suite');
 const upgrade = require('./upgrade');
 const testclaw = require('./testclaw');
 const experience_draft = require('./experience_draft');
@@ -61,6 +62,7 @@ module.exports = {
   vm_clean,
   mysql_monitor,
   system_settings,
+  analysis_suite,
   upgrade,
   testclaw,
   experience_draft,

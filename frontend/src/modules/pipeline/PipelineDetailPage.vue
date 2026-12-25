@@ -17,9 +17,15 @@ import {
   getPipelineCasesAggregated,
   getPipelineEnvStats,
   getPipelineFailureIssueTemplate,
+  getPipelineLatestBuild,
   getPipelineTpPlans,
   syncPipelineBuildsById,
 } from '../../api/pipeline';
+import {
+  CASE_PAGE_SIZE_OPTIONS,
+  DEFAULT_CASE_PAGE_SIZE,
+  normalizeCasePageSize,
+} from './pipelineAnalysisModel';
 import {
   applyPipelineFilters,
   buildClassifyRowData,
@@ -78,6 +84,34 @@ interface EnvStat {
   totalFailures: string;
 }
 
+interface LatestBuildFailure {
+  caseName: string;
+  failureReason: string;
+  /** 失败环境列表（同一 case 跨多环境执行时会有多个） */
+  envs: string[];
+  /** 失败环境个数 */
+  envCount: number;
+  /** 该用例的失败记录行数（多环境=环境数，重跑会更多） */
+  failureRows: number;
+}
+
+interface LatestBuildSummary {
+  buildId: string;
+  buildNumber: string;
+  status: string;
+  startTime: string;
+  endTime: string;
+  duration: number | null;
+  buildUrl: string;
+  total: number;
+  passed: number;
+  failed: number;
+  passRate: number;
+  /** 去重后的失败用例数 */
+  failedCaseCount: number;
+  failures: LatestBuildFailure[];
+}
+
 const EMPTY_INFO: PipelineInfo = {
   name: '加载中...',
   version: '-',
@@ -91,6 +125,12 @@ const dialog = useDialog();
 
 const pipelineId = ref('');
 const missingId = ref(false);
+/**
+ * 可选：只查看某一次构建。
+ * 从失败分析页「最近执行」列表点进来时会带上 build_id，此时用例列表与构建概况都只统计那一次；
+ * 直接从流水线管理进入则为空，维持「全部历史聚合 + 最近一次构建」的原口径。
+ */
+const buildId = ref('');
 const titleText = ref('测试套详情');
 const info = shallowRef<PipelineInfo>({ ...EMPTY_INFO });
 const tpLoading = ref(true);
@@ -99,12 +139,18 @@ const tpPlans = ref<TpPlan[]>([]);
 const envLoading = ref(true);
 const envError = ref(false);
 const envStats = ref<EnvStat[]>([]);
+const latestLoading = ref(true);
+const latestError = ref(false);
+const latestBuild = shallowRef<LatestBuildSummary | null>(null);
 const casesLoading = ref(true);
 const casesError = ref(false);
 const allCases = shallowRef<PipelineCase[]>([]);
 const reasonGroups = shallowRef<PipelineReasonGroup[]>([]);
 const caseInput = ref('');
 const caseFilter = ref('');
+// 用例列表分页：每页 10/20/50（默认 10）
+const casePage = ref(1);
+const casePageSize = ref<number>(DEFAULT_CASE_PAGE_SIZE);
 const reasonFilter = ref('');
 const reasonSelected = ref('');
 const dateRange = ref('all');
@@ -118,6 +164,7 @@ let active = false;
 let infoSeq = 0;
 let tpSeq = 0;
 let envSeq = 0;
+let latestSeq = 0;
 let casesSeq = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let caseFilterComposing = false;
@@ -140,6 +187,37 @@ const filterState = computed<PipelineFilterState>(() => ({
 const rows = computed<PipelineCaseRow[]>(() =>
   withCaseKeys(applyPipelineFilters(allCases.value, filterState.value, filterFromFailure.value)),
 );
+
+/** 当前页实际渲染的行。过滤后的总行数变化时会把页码收敛回范围内。 */
+const pagedRows = computed<PipelineCaseRow[]>(() => {
+  const size = casePageSize.value;
+  const total = rows.value.length;
+  const maxPage = Math.max(1, Math.ceil(total / size));
+  const page = Math.min(Math.max(1, casePage.value), maxPage);
+  const start = (page - 1) * size;
+  return rows.value.slice(start, start + size);
+});
+
+const casePagination = computed(() => {
+  const size = casePageSize.value;
+  const total = rows.value.length;
+  const maxPage = Math.max(1, Math.ceil(total / size));
+  return {
+    page: Math.min(Math.max(1, casePage.value), maxPage),
+    pageSize: size,
+    itemCount: total,
+    showSizePicker: true,
+    pageSizes: CASE_PAGE_SIZE_OPTIONS.map((item) => ({ label: `每页 ${item} 条`, value: item })),
+    prefix: (info: { itemCount?: number }) => `共 ${info.itemCount ?? 0} 条`,
+    'onUpdate:page': (page: number) => {
+      casePage.value = page;
+    },
+    'onUpdate:pageSize': (size2: number) => {
+      casePageSize.value = normalizeCasePageSize(size2);
+      casePage.value = 1;
+    },
+  };
+});
 
 const stats = computed<PipelineStats>(() => computeCaseStats(allCases.value));
 
@@ -199,6 +277,9 @@ function resetState(): void {
   envLoading.value = true;
   envError.value = false;
   envStats.value = [];
+  latestLoading.value = true;
+  latestError.value = false;
+  latestBuild.value = null;
   casesLoading.value = true;
   casesError.value = false;
   allCases.value = [];
@@ -228,6 +309,14 @@ function resolvePipelineId(params: Record<string, string>): string {
   const legacyUrlParams = window.urlParams;
   if (legacyUrlParams && legacyUrlParams.pipeline_id) return String(legacyUrlParams.pipeline_id);
   return '';
+}
+
+/** 可选构建号：优先取页面参数，其次 URL 查询串；都没有则返回空（= 看全部构建）。 */
+function resolveBuildId(params: Record<string, string>): string {
+  const fromParams = params.build_id;
+  if (fromParams) return String(fromParams);
+  const fromSearch = new URLSearchParams(window.location.search).get('build_id');
+  return fromSearch ? String(fromSearch) : '';
 }
 
 function toTpPlans(raw: unknown): TpPlan[] {
@@ -334,11 +423,75 @@ async function loadEnvStats(): Promise<void> {
   }
 }
 
+function toLatestBuild(data: unknown): LatestBuildSummary | null {
+  if (!data || typeof data !== 'object') return null;
+  const payload = data as Record<string, unknown>;
+  if (!payload.has_build) return null;
+  const build =
+    payload.build && typeof payload.build === 'object'
+      ? (payload.build as Record<string, unknown>)
+      : {};
+  const summary =
+    payload.summary && typeof payload.summary === 'object'
+      ? (payload.summary as Record<string, unknown>)
+      : {};
+  const rawFailures = Array.isArray(payload.failures) ? payload.failures : [];
+  const failures = rawFailures.map((entry) => {
+    const record =
+      entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {};
+    const rawEnvs = Array.isArray(record.envs) ? record.envs : [];
+    return {
+      caseName: record.case_name == null ? '' : String(record.case_name),
+      failureReason: record.failure_reason == null ? '' : String(record.failure_reason),
+      envs: rawEnvs.map((env) => (env == null ? '' : String(env))).filter(Boolean),
+      envCount: Number.parseInt(String(record.env_count ?? 0), 10) || 0,
+      failureRows: Number.parseInt(String(record.failure_rows ?? 0), 10) || 0,
+    };
+  });
+  const duration =
+    build.duration == null || build.duration === ''
+      ? null
+      : Number.parseInt(String(build.duration), 10) || 0;
+  return {
+    buildId: build.build_id == null ? '' : String(build.build_id),
+    buildNumber: build.build_number == null ? '' : String(build.build_number),
+    status: build.status == null ? '' : String(build.status),
+    startTime: build.start_time == null ? '' : String(build.start_time),
+    endTime: build.end_time == null ? '' : String(build.end_time),
+    duration,
+    buildUrl: build.build_url == null ? '' : String(build.build_url),
+    total: Number.parseInt(String(summary.total ?? 0), 10) || 0,
+    passed: Number.parseInt(String(summary.passed ?? 0), 10) || 0,
+    failed: Number.parseInt(String(summary.failed ?? 0), 10) || 0,
+    passRate: Number.parseFloat(String(summary.pass_rate ?? 0)) || 0,
+    failedCaseCount: Number.parseInt(String(summary.failed_case_count ?? 0), 10) || 0,
+    failures,
+  };
+}
+
+async function loadLatestBuild(): Promise<void> {
+  if (!active || !pipelineId.value) return;
+  const seq = ++latestSeq;
+  try {
+    const result = await getPipelineLatestBuild(pipelineId.value, buildId.value || undefined);
+    if (seq !== latestSeq || !active) return;
+    latestBuild.value = toLatestBuild(result.data);
+    latestError.value = false;
+    latestLoading.value = false;
+  } catch (error) {
+    if (seq !== latestSeq || !active) return;
+    void error;
+    latestBuild.value = null;
+    latestError.value = true;
+    latestLoading.value = false;
+  }
+}
+
 async function loadAllCases(): Promise<void> {
   if (!active || !pipelineId.value) return;
   const seq = ++casesSeq;
   try {
-    const result = await getPipelineCasesAggregated(pipelineId.value);
+    const result = await getPipelineCasesAggregated(pipelineId.value, buildId.value || undefined);
     if (seq !== casesSeq || !active) return;
     allCases.value = Array.isArray(result.data) ? result.data : [];
     applyReasonOptions(result.failure_reason_options);
@@ -460,7 +613,7 @@ async function doSyncBuilds(): Promise<void> {
     const result = await syncPipelineBuildsById(pipelineId.value);
     if (!active) return;
     showToast(buildSyncSummaryText(result), 'success');
-    await Promise.all([loadEnvStats(), loadAllCases()]);
+    await Promise.all([loadEnvStats(), loadLatestBuild(), loadAllCases()]);
   } catch (error) {
     if (!active) return;
     showToast(`同步失败: ${errorMessage(error)}`, 'error');
@@ -754,13 +907,13 @@ const columns = computed<DataTableColumns<PipelineCaseRow>>(() => [
   {
     title: '用例名称',
     key: 'case_name',
-    minWidth: 260,
+    minWidth: 420,
     render: (row) => renderCaseName(row),
   },
   {
     title: '执行情况',
     key: 'status',
-    width: 300,
+    minWidth: 420,
     render: (row) => renderCaseStatus(row),
   },
 ]);
@@ -769,6 +922,17 @@ function refresh(): void {
   if (!active || !pipelineId.value) return;
   void loadInfo();
   void loadEnvStats();
+  void loadLatestBuild();
+  void loadAllCases();
+}
+
+/** 退出「只看某次构建」，回到该流水线的全部历史聚合口径。 */
+function clearBuildScope(): void {
+  if (!buildId.value) return;
+  buildId.value = '';
+  latestLoading.value = true;
+  casesLoading.value = true;
+  void loadLatestBuild();
   void loadAllCases();
 }
 
@@ -777,10 +941,12 @@ function deactivate(): void {
   infoSeq += 1;
   tpSeq += 1;
   envSeq += 1;
+  latestSeq += 1;
   casesSeq += 1;
   clearDebounce();
   clearScrollTimer();
   pipelineId.value = '';
+  buildId.value = '';
   resetState();
 }
 
@@ -789,6 +955,7 @@ function activate(): void {
   infoSeq += 1;
   tpSeq += 1;
   envSeq += 1;
+  latestSeq += 1;
   casesSeq += 1;
   clearDebounce();
   clearScrollTimer();
@@ -801,6 +968,7 @@ function activate(): void {
     return;
   }
   pipelineId.value = id;
+  buildId.value = resolveBuildId(params);
 
   if (params.case_filter) {
     const keyword = String(params.case_filter);
@@ -818,6 +986,7 @@ function activate(): void {
 
   void loadInfo();
   void loadEnvStats();
+  void loadLatestBuild();
   void loadAllCases();
 }
 
@@ -875,6 +1044,17 @@ defineExpose({ activate, deactivate, refresh });
           >同步构建</NButton
         >
       </div>
+    </div>
+
+    <div v-if="buildId" id="pd-build-scope-hint" class="pd-build-scope-hint">
+      <span class="pd-build-scope-text">
+        当前仅展示构建
+        <strong>{{ latestBuild?.buildNumber || buildId }}</strong>
+        的用例与失败统计
+      </span>
+      <a href="javascript:void(0)" class="pd-filter-clear" @click.prevent="clearBuildScope"
+        >查看全部构建</a
+      >
     </div>
 
     <div class="control-panel pd-info-card">
@@ -936,6 +1116,75 @@ defineExpose({ activate, deactivate, refresh });
         </div>
         <div class="stat-label">成功用例数</div>
       </div>
+    </div>
+
+    <div class="pd-section-title pd-latest-title">
+      最新一次执行
+      <span v-if="latestBuild" class="pd-latest-sub">{{ latestBuild.buildId }}</span>
+    </div>
+    <div id="pipeline-detail-latest-build" class="pd-latest-card">
+      <div v-if="latestLoading" class="empty pd-block-empty">加载中...</div>
+      <div v-else-if="latestError" class="empty pd-block-empty">加载最近一次构建失败</div>
+      <div v-else-if="!latestBuild" class="empty pd-block-empty">暂无执行记录，流水线跑完后自动展示</div>
+      <template v-else>
+        <div class="pd-latest-head">
+          <div class="pd-latest-metrics">
+            <div class="pd-latest-metric">
+              <span class="pd-latest-value pd-stat-total">{{ latestBuild.total }}</span>
+              <span class="pd-latest-label">用例数</span>
+            </div>
+            <div class="pd-latest-metric">
+              <span class="pd-latest-value pd-stat-passed">{{ latestBuild.passed }}</span>
+              <span class="pd-latest-label">成功</span>
+            </div>
+            <div class="pd-latest-metric">
+              <span class="pd-latest-value pd-stat-failed">{{ latestBuild.failed }}</span>
+              <span class="pd-latest-label">失败</span>
+            </div>
+            <div class="pd-latest-metric">
+              <span class="pd-latest-value pd-stat-failed">{{ latestBuild.failedCaseCount }}</span>
+              <span class="pd-latest-label">失败用例</span>
+            </div>
+            <div class="pd-latest-metric">
+              <span class="pd-latest-value">{{ latestBuild.passRate }}%</span>
+              <span class="pd-latest-label">通过率</span>
+            </div>
+          </div>
+          <div class="pd-latest-meta">
+            <span>开始 {{ formatPipelineDetailDateTime(latestBuild.startTime) }}</span>
+            <span>结束 {{ formatPipelineDetailDateTime(latestBuild.endTime) }}</span>
+            <a
+              v-if="latestBuild.buildUrl"
+              :href="latestBuild.buildUrl"
+              target="_blank"
+              rel="noopener"
+              class="pd-link"
+              >查看构建</a
+            >
+          </div>
+        </div>
+        <div class="pd-latest-failures">
+          <div v-if="latestBuild.failures.length === 0" class="pd-latest-empty">
+            本次执行无失败用例
+          </div>
+          <div
+            v-for="(item, index) in latestBuild.failures"
+            :key="`${item.caseName}-${index}`"
+            class="pd-latest-failure"
+          >
+            <div class="pd-latest-failure-name">
+              {{ item.caseName }}
+              <span v-if="item.envCount > 1" class="pd-latest-failure-env-multi">
+                {{ item.envCount }} 个环境失败
+              </span>
+            </div>
+            <div v-if="item.envs.length" class="pd-latest-failure-envs">
+              <span v-for="env in item.envs" :key="env" class="pd-latest-failure-env">{{ env }}</span>
+            </div>
+            <div class="pd-latest-failure-reason">{{ item.failureReason || '未知错误' }}</div>
+          </div>
+        </div>
+      </template>
     </div>
 
     <div class="pd-section-title">关联测试任务</div>
@@ -1049,10 +1298,12 @@ defineExpose({ activate, deactivate, refresh });
         <NDataTable
           v-else
           :columns="columns"
-          :data="rows"
+          :data="pagedRows"
           :row-key="rowKeyOf"
           :expanded-row-keys="expandedKeys"
           :row-props="rowProps"
+          :max-height="600"
+          :pagination="casePagination"
           @update:expanded-row-keys="onExpandedKeysChange"
         />
       </template>
@@ -1248,6 +1499,118 @@ defineExpose({ activate, deactivate, refresh });
   margin-bottom: 16px;
 }
 
+.pd-latest-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border: 1px solid var(--pd-color-c-border, rgba(0, 0, 0, 0.08));
+  border-radius: var(--pd-radius-8, 8px);
+  background: var(--pd-bg-card, rgba(255, 255, 255, 0.6));
+}
+
+.pd-latest-sub {
+  margin-left: 8px;
+  font-size: var(--pd-fs-12, 12px);
+  font-weight: var(--pd-fw-500, 500);
+  opacity: 0.65;
+}
+
+.pd-latest-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pd-latest-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.pd-latest-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.pd-latest-value {
+  font-size: var(--pd-fs-18, 18px);
+  font-weight: var(--pd-fw-600, 600);
+}
+
+.pd-latest-label {
+  font-size: var(--pd-fs-12, 12px);
+  opacity: 0.7;
+}
+
+.pd-latest-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: var(--pd-fs-12, 12px);
+  opacity: 0.75;
+}
+
+.pd-latest-failures {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.pd-latest-empty {
+  font-size: var(--pd-fs-13, 13px);
+  opacity: 0.65;
+}
+
+.pd-latest-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--pd-radius-6, 6px);
+  background: var(--pd-color-r-soft, rgba(255, 0, 0, 0.05));
+}
+
+.pd-latest-failure-name {
+  font-size: var(--pd-fs-13, 13px);
+  font-weight: var(--pd-fw-500, 500);
+}
+
+.pd-latest-failure-env {
+  margin-left: 8px;
+  font-size: var(--pd-fs-11, 11px);
+  opacity: 0.65;
+}
+
+.pd-latest-failure-envs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.pd-latest-failure-env-multi {
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: var(--pd-fs-12);
+  line-height: 18px;
+  color: var(--pd-color-r);
+  background: var(--pd-color-r-soft);
+  border-radius: var(--pd-radius-6);
+  font-weight: var(--pd-fw-600);
+}
+
+.pd-latest-failure-reason {
+  font-size: var(--pd-fs-12, 12px);
+  opacity: 0.8;
+  word-break: break-word;
+}
+
 .pd-tp-plans {
   margin-bottom: 24px;
   min-height: 40px;
@@ -1382,6 +1745,26 @@ defineExpose({ activate, deactivate, refresh });
   color: var(--c);
 }
 
+/* 只看某次构建时的范围提示：与「已过滤」提示同形但配色偏中性，避免和筛选条件混淆 */
+.pd-build-scope-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  background: var(--surface-2, rgba(0, 0, 0, 0.03));
+  border: 1px solid var(--bd, rgba(0, 0, 0, 0.1));
+  border-radius: var(--pd-radius-6);
+  font-size: var(--pd-fs-13);
+  color: var(--t2, #666);
+}
+
+.pd-build-scope-text strong {
+  color: var(--t, #222);
+  font-family: var(--mono, monospace);
+}
+
 .pd-filter-clear {
   color: var(--c);
   margin-left: 8px;
@@ -1395,6 +1778,18 @@ defineExpose({ activate, deactivate, refresh });
 
 .pd-case-list :deep(tr.pd-row-failed td) {
   background: var(--pd-color-r-soft);
+}
+
+/*
+ * 用例列表尽量吃满页面宽度：表格用 min-width 撑开，列不会再被压成两三个字宽换行；
+ * 窗口再窄也不会把列挤扁，而是由 naive-ui 的横向滚动接管。
+ */
+.pd-case-list :deep(.n-data-table) {
+  width: 100%;
+}
+
+.pd-case-list :deep(.n-data-table-base-table) {
+  min-width: 960px;
 }
 
 .pd-case-name {

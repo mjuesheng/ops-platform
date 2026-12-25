@@ -213,7 +213,7 @@ GET /api/monitor/processes?clusterIp=xxx&nodeIp=xxx
 GET /api/monitor/processes/config?clusterIp=xxx&page=1&pageSize=50&search=vmman&discovery=1
 ```
 
-**参数**：
+**查询参数**：
 | 参数 | 类型 | 说明 |
 |------|------|------|
 | clusterIp | string | 环境IP（必填） |
@@ -221,6 +221,27 @@ GET /api/monitor/processes/config?clusterIp=xxx&page=1&pageSize=50&search=vmman&
 | pageSize | int | 每页数量（默认50，最大200） |
 | search | string | 进程名搜索（可选） |
 | discovery | string | `1`=发现模式，不显示已选和模板推荐 |
+
+**说明**：GET 不接受 `custom_nodes`（含节点 SSH 密码的自定义节点信息），带该查询参数时返回 `{ code: 1, msg: 'custom_nodes 不支持通过 URL 传递，请使用 POST /api/monitor/processes/config/scan' }`。
+
+### 5.2.1 获取进程配置页面数据（自定义环境）
+```
+POST /api/monitor/processes/config/scan
+Content-Type: application/json
+
+{
+  "clusterIp": "198.51.100.136",
+  "page": 1,
+  "pageSize": 2000,
+  "search": "",
+  "groupBy": "all",
+  "discovery": 0,
+  "product": "hci",
+  "custom_nodes": "[{\"nodeIp\":\"198.51.100.136\",\"ssh_user\":\"root\",\"ssh_port\":22,\"ssh_password\":\"***\"}]"
+}
+```
+
+**请求体参数**：同 5.2 的查询参数，另支持 `product`（自定义环境产品编码，默认 `hci`）与 `custom_nodes`（自定义节点数组或其 JSON 字符串）；响应与 5.2 相同。自定义节点 SSH 凭据只允许通过请求体传递。
 
 ---
 

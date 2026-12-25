@@ -601,6 +601,7 @@ defineExpose({ activate, deactivate });
     <PermissionRecordsModal
       :show="permissionsShow"
       :cid="permissionsCid"
+      :workspace-agent-id="workspaceAgentId"
       @update:show="permissionsShow = $event"
     />
   </div>

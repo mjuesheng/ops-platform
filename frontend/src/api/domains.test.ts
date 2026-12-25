@@ -42,6 +42,9 @@ import {
   syncOwnershipAssignments,
   updateOwnershipAssignment,
 } from './system';
+import { fetchResourcePoolList, postUpgradeCheckVms } from './environments';
+import { validateCrhToken } from './settings';
+import { deleteAiSession, getSessionPermissions } from './aiAssistant';
 
 interface Reply {
   body: unknown;
@@ -478,5 +481,52 @@ describe('system 域', () => {
 
     installFetch(() => ({ body: {}, ok: false, status: 500 }));
     await expect(syncOwnershipAssignments()).rejects.toMatchObject({ message: '请求失败', status: 500 });
+  });
+});
+
+describe('敏感参数不进 URL：资源池 / 令牌 / 虚拟机预检 / 运行时工作区', () => {
+  it('资源池筛选参数只做一次 JSON 编码', async () => {
+    installFetch(() => ({ body: { data: [], total: 0 } }));
+    const filter = { keyword: 'a&b=c', page: 1 };
+    await fetchResourcePoolList(filter);
+    expect(calls).toHaveLength(1);
+    const url = calls[0].url;
+    expect(url.startsWith('/api/resource-pool/list?filter=')).toBe(true);
+    const raw = url.slice(url.indexOf('filter=') + 'filter='.length);
+    expect(raw).not.toContain('%25');
+    expect(JSON.parse(decodeURIComponent(raw))).toEqual(filter);
+  });
+
+  it('CRH 令牌校验走 POST 请求体，URL 不携带令牌', async () => {
+    installFetch(() => ({ body: { code: 0, data: { valid: true } } }));
+    await validateCrhToken('ipd-token-123', 'Bearer abc');
+    expect(calls[0].url).toBe('/api/crh/validate-token');
+    expect(calls[0].init?.method).toBe('POST');
+    expect(calls[0].init?.body).toBe('{"ipd_token":"ipd-token-123","authorization":"Bearer abc"}');
+  });
+
+  it('升级前虚拟机预检走 POST 请求体，密码不进 URL', async () => {
+    installFetch(() => ({ body: {} }));
+    const res = await postUpgradeCheckVms('10.0.0.1', 'root', 'secret-pass');
+    expect(res.ok).toBe(true);
+    expect(calls[0].url).toBe('/api/upgrade/check-vms');
+    expect(calls[0].init?.method).toBe('POST');
+    expect(calls[0].init?.body).toBe('{"clusterIp":"10.0.0.1","username":"root","password":"secret-pass"}');
+    const headers = calls[0].init?.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(calls[0].init?.credentials).toBe('same-origin');
+    expect(calls[0].url).not.toContain('secret-pass');
+  });
+
+  it('会话权限与会话删除按当前工作区带 workspace_agent_id，且 cid 正确编码', async () => {
+    installFetch((url) => ({ body: url.includes('/permissions') ? { permissions: [] } : {} }));
+    await getSessionPermissions('c 1', 6);
+    await deleteAiSession('c 1', '6');
+    await getSessionPermissions('c2');
+    expect(calls.map((c) => `${c.init?.method ?? 'GET'} ${c.url}`)).toEqual([
+      'GET /api/ai/sessions/c%201/permissions?workspace_agent_id=6',
+      'DELETE /api/ai/sessions/c%201?workspace_agent_id=6',
+      'GET /api/ai/sessions/c2/permissions',
+    ]);
   });
 });

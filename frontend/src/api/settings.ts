@@ -237,13 +237,15 @@ export function getCrhProductTree(): Promise<CrhProductTreeResponse> {
   return apiJson<CrhProductTreeResponse>('/api/crh/product-tree', { parse: 'json-safe' });
 }
 
+// 令牌放 POST 请求体，避免出现在 URL（query 会进入访问日志与浏览器历史）
 export function validateCrhToken(ipdToken: string, authorization: string): Promise<{
   code?: number;
   error?: string;
   data?: { valid?: boolean; message?: string };
 }> {
   return apiJson('/api/crh/validate-token', {
-    query: { ipd_token: ipdToken, authorization },
+    method: 'POST',
+    body: { ipd_token: ipdToken, authorization },
     parse: 'json-safe',
   });
 }

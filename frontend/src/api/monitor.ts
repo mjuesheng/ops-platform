@@ -489,18 +489,6 @@ export function addLeakKnownAnnotation(
   });
 }
 
-/** 更新已知标注：PUT /api/monitor/leak-known-annotations */
-export function updateLeakKnownAnnotation(
-  pattern: string,
-  reason: string,
-  tdId: string,
-): Promise<CodeResult<Record<string, unknown>>> {
-  return legacyJson('/api/monitor/leak-known-annotations', {
-    method: 'PUT',
-    body: { pattern, reason, td_id: tdId },
-  });
-}
-
 /** 移除已知标注：DELETE /api/monitor/leak-known-annotations */
 export function removeLeakKnownAnnotation(pattern: string): Promise<CodeResult<Record<string, unknown>>> {
   return legacyJson('/api/monitor/leak-known-annotations', { method: 'DELETE', query: { pattern } });

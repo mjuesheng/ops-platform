@@ -3497,25 +3497,6 @@ router.post('/api/monitor/leak-known-annotations', async (req, res) => {
 });
 
 /**
- * PUT /api/monitor/leak-known-annotations - 更新已知标注（原因/TD号）
- * body: { pattern, reason, td_id }
- */
-router.put('/api/monitor/leak-known-annotations', async (req, res) => {
-    try {
-        if (!resourceLeakModule) return res.json({ code: 1, msg: '模块未初始化' });
-        const { pattern, reason, td_id } = req.body || {};
-        if (!pattern) return res.json({ code: 1, msg: '缺少 pattern 参数' });
-        const ok = await resourceLeakModule.updateKnownAnnotation(
-            String(pattern).trim(), (reason || '').trim(), (td_id || '').trim()
-        );
-        res.json({ code: ok ? 0 : 1, msg: ok ? '' : '更新失败（标注不存在或 DB 错误）' });
-    } catch (err) {
-        log.error(`[监控] 更新已知标注失败: ${err.message}`);
-        res.json({ code: 1, msg: err.message });
-    }
-});
-
-/**
  * DELETE /api/monitor/leak-known-annotations - 删除已知标注
  * query: pattern
  */

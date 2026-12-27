@@ -262,9 +262,6 @@ const api = {
     async addLeakKnownAnnotation(pattern, reason, td_id) {
         return this.post('/api/monitor/leak-known-annotations', { pattern, reason, td_id });
     },
-    async updateLeakKnownAnnotation(pattern, reason, td_id) {
-        return this.put('/api/monitor/leak-known-annotations', { pattern, reason, td_id });
-    },
     async removeLeakKnownAnnotation(pattern) {
         return this.delete('/api/monitor/leak-known-annotations', { pattern });
     },

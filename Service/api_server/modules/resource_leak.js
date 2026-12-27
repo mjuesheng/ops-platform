@@ -644,7 +644,6 @@ function init(pool, hwPool) {
         clearExcludedProcesses,
         getKnownAnnotations,
         addKnownAnnotation,
-        updateKnownAnnotation,
         removeKnownAnnotation,
         getAllPrometheusProcesses
     };
@@ -705,22 +704,6 @@ async function addKnownAnnotation(pattern, reason = '', tdId = '') {
         return true;
     } catch (e) {
         log.error(`[资源泄露] 添加已知标注失败: ${e.message}`);
-        return false;
-    }
-}
-
-async function updateKnownAnnotation(pattern, reason = '', tdId = '') {
-    if (!opsDbPool) return false;
-    try {
-        const [r] = await opsDbPool.query(
-            `UPDATE resource_leak_excluded_processes
-             SET reason = ?, td_id = ?, is_known = 1
-             WHERE process_pattern = ?`,
-            [reason, tdId, pattern]
-        );
-        return r.affectedRows > 0;
-    } catch (e) {
-        log.error(`[资源泄露] 更新已知标注失败: ${e.message}`);
         return false;
     }
 }

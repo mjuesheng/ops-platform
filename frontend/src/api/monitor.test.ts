@@ -36,7 +36,6 @@ import {
   saveMonitorMetrics,
   saveMonitorProcessesConfig,
   saveProcessTemplate,
-  updateLeakKnownAnnotation,
 } from './monitor';
 
 interface FetchCall {
@@ -262,17 +261,13 @@ describe('泄露检测接口', () => {
     expect(decodeURIComponent(lastCall().url)).toContain('pattern=G2H');
   });
 
-  it('已知标注增删改查：POST/PUT body 含 td_id，DELETE query', async () => {
+  it('已知标注增删查：POST body 含 td_id，DELETE query', async () => {
     await getLeakKnownAnnotations();
     expect(lastCall().url).toBe('/api/monitor/leak-known-annotations');
 
     await addLeakKnownAnnotation('G2H', '常驻', 'TD123');
     expect(lastCall().init?.method).toBe('POST');
     expect(parsedBody(lastCall())).toEqual({ pattern: 'G2H', reason: '常驻', td_id: 'TD123' });
-
-    await updateLeakKnownAnnotation('G2H', '常驻2', 'TD456');
-    expect(lastCall().init?.method).toBe('PUT');
-    expect(parsedBody(lastCall())).toEqual({ pattern: 'G2H', reason: '常驻2', td_id: 'TD456' });
 
     await removeLeakKnownAnnotation('G2H');
     expect(lastCall().init?.method).toBe('DELETE');

@@ -36,10 +36,18 @@ vi.mock('../../api/client', () => ({
   fieldText: (value: unknown) => String(value ?? ''),
 }));
 vi.mock('./BatchOpsScpModal.vue', () => ({
-  default: defineComponent({ name: 'BatchOpsScpModal', template: '<div />' }),
+  default: defineComponent({
+    name: 'BatchOpsScpModal',
+    props: { show: { type: Boolean, default: false } },
+    template: '<div />',
+  }),
 }));
 vi.mock('./BatchOpsVmCleanModal.vue', () => ({
-  default: defineComponent({ name: 'BatchOpsVmCleanModal', template: '<div />' }),
+  default: defineComponent({
+    name: 'BatchOpsVmCleanModal',
+    props: { show: { type: Boolean, default: false } },
+    template: '<div />',
+  }),
 }));
 
 vi.mock('naive-ui', () => ({
@@ -145,6 +153,12 @@ async function openModal() {
   return wrapper;
 }
 
+function buttonByText(wrapper: ReturnType<typeof mountModal>, text: string) {
+  const button = wrapper.findAll('button').find((item) => item.text().includes(text));
+  expect(button, `按钮「${text}」`).toBeTruthy();
+  return button!;
+}
+
 describe('批量操作弹窗', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -203,12 +217,16 @@ describe('批量操作弹窗', () => {
     );
     expect(wrapper.find('#bo-results-summary').text()).toBe('1/1 成功');
     expect(wrapper.find('#bo-results-list').text()).toContain('node1');
+    expect(wrapper.find('#bo-status-10-0-0-1').text()).toBe('✓');
+    expect(wrapper.find('#bo-duration-10-0-0-1').exists()).toBe(true);
+    expect(wrapper.find('#bo-output-10-0-0-1').text()).toBe('node1');
     expect(messageMocks.success).toHaveBeenCalledWith('完成: 1/1 成功');
   });
 
   it('上传脚本校验环境/文件/远程路径并回填结果', async () => {
     const wrapper = await openModal();
     await wrapper.find('#bo-tab-upload').trigger('click');
+    expect(wrapper.find('#bo-run-after').exists()).toBe(true);
     await wrapper.find('#bo-upload-btn').trigger('click');
     expect(messageMocks.error).toHaveBeenCalledWith('请先选择目标环境');
 
@@ -264,5 +282,47 @@ describe('批量操作弹窗', () => {
       env_metas: [{ cluster_ip: '10.0.0.2', env_key: null, name: null, arch: 'ARM' }],
     });
     expect(wrapper.find('#bo-results-list').text()).toContain('10.0.0.2');
+  });
+
+  it('未选目标环境时 SCP 升级与残留虚拟机清理先提示并拦截', async () => {
+    const wrapper = await openModal();
+    await buttonByText(wrapper, 'SCP升级').trigger('click');
+    expect(messageMocks.error).toHaveBeenCalledWith('请先选择目标环境');
+    expect(wrapper.findComponent({ name: 'BatchOpsScpModal' }).props('show')).toBe(false);
+
+    await buttonByText(wrapper, '残留虚拟机清理').trigger('click');
+    expect(messageMocks.error).toHaveBeenCalledTimes(2);
+    expect(wrapper.findComponent({ name: 'BatchOpsVmCleanModal' }).props('show')).toBe(false);
+
+    const boxes = wrapper.findAll('#bo-env-list input[type="checkbox"]');
+    await boxes[0].setValue(true);
+    await buttonByText(wrapper, 'SCP升级').trigger('click');
+    expect(wrapper.findComponent({ name: 'BatchOpsScpModal' }).props('show')).toBe(true);
+    await buttonByText(wrapper, '残留虚拟机清理').trigger('click');
+    expect(wrapper.findComponent({ name: 'BatchOpsVmCleanModal' }).props('show')).toBe(true);
+  });
+
+  it('mysql 架构快捷选择按并集追加选中环境', async () => {
+    apiMocks.fetchEnvList.mockResolvedValue([
+      ...envs,
+      {
+        cluster_ip: '10.0.0.3',
+        product: 'hci',
+        version: '6.7.0',
+        group_info: 'C',
+        node_count: 2,
+        arch: 'x86_64',
+      },
+    ]);
+    const wrapper = await openModal();
+    await wrapper.find('#bo-tab-mysql').trigger('click');
+    expect(wrapper.findAll('#bo-mysql-env-list input[type="checkbox"]')).toHaveLength(2);
+
+    await buttonByText(wrapper, '选 ARM').trigger('click');
+    expect(wrapper.find('#bo-mysql-env-count').text()).toContain('已选 1 个环境');
+    await buttonByText(wrapper, '选 C86').trigger('click');
+    expect(wrapper.find('#bo-mysql-env-count').text()).toContain('已选 2 个环境');
+    const boxes = wrapper.findAll('#bo-mysql-env-list input[type="checkbox"]');
+    expect(boxes.every((box) => (box.element as HTMLInputElement).checked)).toBe(true);
   });
 });

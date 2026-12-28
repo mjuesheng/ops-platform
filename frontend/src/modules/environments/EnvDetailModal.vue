@@ -3,7 +3,7 @@
  * 环境详情弹窗：按环境 IP 加载 /api/hardware/env 并展示集群信息与节点列表（SCP 5 列，其余 7 列），
  * 节点「详情」在当前弹窗内切换到节点硬件详情。替代旧 detail-actions.js 的 showDetailEnvDetail。
  */
-import { computed, h, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { DataTableColumns } from 'naive-ui';
 import { NButton, NDataTable } from 'naive-ui';
 import { X } from 'lucide-vue-next';
@@ -142,6 +142,12 @@ onMounted(() => {
     openDialog();
     void loadEnv();
   }
+});
+
+onBeforeUnmount(() => {
+  requestSeq++;
+  controller?.abort();
+  controller = null;
 });
 
 watch(

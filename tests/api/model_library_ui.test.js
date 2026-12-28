@@ -49,5 +49,5 @@ test('模型库组件保留旧的目录/接口行为口径', () => {
     expect(VUE).toContain('没有匹配的类型。');
     expect(VUE).toContain('使用场景说明整理中，后续补充。');
     expect(API).toContain("'/api/testclaw/model-library'");
-    expect(MODEL).toContain('/^sample|demo/i');
+    expect(MODEL).toContain('/^(?:sample|demo)/i');
 });

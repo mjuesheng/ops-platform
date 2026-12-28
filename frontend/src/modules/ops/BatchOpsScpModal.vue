@@ -46,18 +46,18 @@ function confirm(): void {
   >
     <div id="bo-scp-modal" class="bo-scp-body">
       <label class="bo-scp-label">升级分支:</label>
-      <NSelect :value="branch" :options="branchOptions" @update:value="onBranchChange" />
+      <NSelect id="bo-scp-branch" :value="branch" :options="branchOptions" @update:value="onBranchChange" />
       <p class="bo-scp-target">目标环境: {{ envs.length }} 台</p>
       <p v-if="nonScpList.length > 0" class="bo-scp-warning">
         ⚠ 已选环境中有 {{ nonScpList.length }} 台非 SCP 环境（auto_upgrade.py 可能不存在）：{{ nonScpList.join('、') }}
       </p>
       <p class="bo-scp-preview-label">将执行命令（升级过程会重启环境）:</p>
-      <pre class="bo-scp-preview">{{ previewCommand }}</pre>
+      <pre id="bo-scp-cmd-preview" class="bo-scp-preview">{{ previewCommand }}</pre>
     </div>
     <template #footer>
       <div class="bo-modal-footer">
         <NButton @click="showModel = false">取消</NButton>
-        <NButton type="primary" @click="confirm">确认升级</NButton>
+        <NButton id="bo-scp-confirm-btn" type="primary" @click="confirm">确认升级</NButton>
       </div>
     </template>
   </NModal>

@@ -213,6 +213,10 @@ function doCancel(): void {
 }
 
 function openScp(): void {
+  if (selectedExec.value.length === 0) {
+    message.error('请先选择目标环境');
+    return;
+  }
   scpShow.value = true;
 }
 
@@ -222,6 +226,10 @@ function onScpConfirm(branch: string): void {
 }
 
 function openVmClean(): void {
+  if (selectedExec.value.length === 0) {
+    message.error('请先选择目标环境');
+    return;
+  }
   vmCleanShow.value = true;
 }
 
@@ -331,7 +339,11 @@ function selectAllMysql(): void {
 }
 
 function selectMysqlArch(arch: 'ARM' | 'C86'): void {
-  selectedMysql.value = mysqlItems.value.filter((item) => item.arch === arch).map((item) => item.ip);
+  const next = new Set(selectedMysql.value);
+  for (const item of mysqlItems.value) {
+    if (item.arch === arch) next.add(item.ip);
+  }
+  selectedMysql.value = [...next];
 }
 
 function deselectMysql(): void {
@@ -517,7 +529,7 @@ function mysqlEnvRows(): MysqlDeployEnvResult[] {
         <label class="bo-label" for="bo-remote-path">远程路径:</label>
         <NInput id="bo-remote-path" v-model:value="remotePath" placeholder="/tmp/" />
         <div>
-          <NCheckbox v-model:checked="runAfterUpload">上传后自动执行</NCheckbox>
+          <NCheckbox id="bo-run-after" v-model:checked="runAfterUpload">上传后自动执行</NCheckbox>
         </div>
         <div class="bo-actions">
           <NButton v-show="runningKind !== 'upload'" id="bo-upload-btn" type="primary" @click="doUpload">

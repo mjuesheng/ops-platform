@@ -79,10 +79,19 @@ function applySelection(): void {
         <div class="bo-result-content">
           <div class="bo-result-head">
             <span class="bo-result-ip">{{ row.displayIp }}</span>
-            <span class="bo-result-status" :style="{ color: row.statusColor }">{{ row.statusText }}</span>
-            <span v-if="row.durationText" class="bo-result-duration">{{ row.durationText }}</span>
+            <span
+              :id="`bo-status-${row.key}`"
+              class="bo-result-status"
+              :style="{ color: row.statusColor }"
+            >{{ row.statusText }}</span>
+            <span :id="`bo-duration-${row.key}`" class="bo-result-duration">{{ row.durationText }}</span>
           </div>
-          <pre v-if="row.outputText" class="bo-result-output" :style="{ color: row.outputColor }">{{ row.outputText }}</pre>
+          <pre
+            v-show="row.outputText"
+            :id="`bo-output-${row.key}`"
+            class="bo-result-output"
+            :style="{ color: row.outputColor }"
+          >{{ row.outputText }}</pre>
         </div>
       </div>
     </div>

@@ -121,36 +121,37 @@ function confirmExecute(): void {
     :style="{ width: '600px', maxWidth: 'calc(100vw - 32px)' }"
     :mask-closable="!busy"
   >
-    <div id="bo-vm-clean-modal" class="bo-vm-body">
+    <div id="bo-vmclean-modal" class="bo-vm-body">
       <label class="bo-vm-label">虚拟机名称（每行一个，默认模糊匹配）:</label>
       <NInput
+        id="bo-vmclean-names"
         v-model:value="namesText"
         type="textarea"
         :rows="7"
         placeholder="输入虚拟机名称，每行一个"
       />
       <div class="bo-vm-checks">
-        <NCheckbox v-model:checked="exact">精确匹配名称</NCheckbox>
-        <NCheckbox v-model:checked="powerOff">开机态先自动关机</NCheckbox>
-        <NCheckbox v-model:checked="purge">从回收站彻底清除</NCheckbox>
-        <NCheckbox v-model:checked="erase">擦除磁盘数据（勾选彻底清除时生效）</NCheckbox>
+        <NCheckbox id="bo-vmclean-exact" v-model:checked="exact">精确匹配名称</NCheckbox>
+        <NCheckbox id="bo-vmclean-poweroff" v-model:checked="powerOff">开机态先自动关机</NCheckbox>
+        <NCheckbox id="bo-vmclean-purge" v-model:checked="purge">从回收站彻底清除</NCheckbox>
+        <NCheckbox id="bo-vmclean-erase" v-model:checked="erase">擦除磁盘数据（勾选彻底清除时生效）</NCheckbox>
       </div>
       <label class="bo-vm-label">限定分组（可选，精确匹配 groupname）:</label>
-      <NInput v-model:value="group" placeholder="留空则不限分组" />
+      <NInput id="bo-vmclean-group" v-model:value="group" placeholder="留空则不限分组" />
       <p class="bo-vm-target">目标环境: {{ envIps.length }} 台（{{ envIps.join('、') }}）</p>
       <p v-if="nonHciList.length > 0" class="bo-vm-warning">
         ⚠ 已选环境中有 {{ nonHciList.length }} 台非 HCI/SCP 环境，可能不支持该操作：{{ nonHciList.join('、') }}
       </p>
-      <div v-if="previewVisible" class="bo-vm-preview">
+      <div v-if="previewVisible" id="bo-vmclean-preview" class="bo-vm-preview">
         <label class="bo-vm-label">预览结果:</label>
-        <pre class="bo-vm-preview-text">{{ previewText }}</pre>
+        <pre id="bo-vmclean-preview-body" class="bo-vm-preview-text">{{ previewText }}</pre>
       </div>
     </div>
     <template #footer>
       <div class="bo-modal-footer">
         <NButton :disabled="busy" @click="showModel = false">关闭</NButton>
-        <NButton :disabled="busy" :loading="busy" @click="() => void runClean(false)">预览</NButton>
-        <NButton type="error" :disabled="busy" :loading="busy" @click="confirmExecute">执行清理</NButton>
+        <NButton id="bo-vmclean-preview-btn" :disabled="busy" :loading="busy" @click="() => void runClean(false)">预览</NButton>
+        <NButton id="bo-vmclean-exec-btn" type="error" :disabled="busy" :loading="busy" @click="confirmExecute">执行清理</NButton>
       </div>
     </template>
   </NModal>
@@ -208,14 +209,14 @@ function confirmExecute(): void {
 </style>
 
 <style>
-#bo-vm-clean-modal :is(.n-input, .n-input-number, .n-base-selection) {
+#bo-vmclean-modal :is(.n-input, .n-input-number, .n-base-selection) {
   --n-border: 1px solid var(--input-border) !important;
   --n-border-hover: 1px solid var(--input-border-hover) !important;
   --n-border-focus: 1px solid var(--primary) !important;
   --n-border-active: 1px solid var(--primary) !important;
   --n-border-disabled: 1px solid var(--input-border) !important;
 }
-:root:not([data-theme='light']) #bo-vm-clean-modal :is(.n-input, .n-input-number, .n-base-selection) {
+:root:not([data-theme='light']) #bo-vmclean-modal :is(.n-input, .n-input-number, .n-base-selection) {
   --n-color: var(--surface-2) !important;
   --n-color-hover: var(--surface-2) !important;
   --n-color-focus: var(--surface-2) !important;

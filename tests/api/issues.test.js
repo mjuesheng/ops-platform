@@ -225,6 +225,9 @@ describe('问题管理 · 路由', () => {
     expect(hostedGet.status).toBe(400);
     const hostedPost = await request(makeApp('hosted_cloud')).post('/api/team/issues/sync').send({});
     expect(hostedPost.status).toBe(400);
+    const skeGet = await request(makeApp('ske')).get('/api/team/issues');
+    expect(skeGet.status).toBe(400);
+    expect(skeGet.body.error).toBe('问题管理仅支持 HCI&SCP 产品');
   });
 
   test('GET /api/team/issues 成员为空时返回提示', async () => {

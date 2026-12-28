@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const express=require('express');
@@ -38,10 +38,11 @@ test('产品目录、会话验证、并发归属更新和硬件旧编码',async(
     try {
         const client=request.agent(app);
         const all=await client.get('/products').expect(200);
-        assert.deepEqual(all.body.items.map(p=>p.code),['hci','hosted_cloud','acg']);
-        assert.deepEqual(all.body.items.map(p=>p.name),['HCI&SCP','托管云','ACG']);
+        assert.deepEqual(all.body.items.map(p=>p.code),['hci','hosted_cloud','acg','ske']);
+        assert.deepEqual(all.body.items.map(p=>p.name),['HCI&SCP','托管云','ACG','SKE']);
         await client.get('/products?platform_product=scp').expect(400);
         await client.get('/products?platform_product=hosted_cloud').expect(200);
+        await client.get('/products?platform_product=ske').expect(200);
         await client.get('/products?platform_product=scp').set('X-Platform-Product','hci').expect(400);
         await client.get('/products?platform_product=unknown').expect(400);
         // 无会话且主站无身份时 authorize 回退为 anonymous/admin（与生产口径一致）
@@ -59,14 +60,14 @@ test('产品目录、会话验证、并发归属更新和硬件旧编码',async(
         await login('qa-admin');
         const synced=await client.post('/products/sync').send({}).expect(200);
         assert.deepEqual(synced.body,{assigned:1,remaining:1});
-        assert.equal(envs[0].platform_product_code,'hci');
+        assert.equal(envs[0].platform_product_code,'ske');
         // 托管云可被管理员手动指定归属
         await client.put('/products/assignments/2').send({previous:null,code:'hosted_cloud'}).expect(200);
         assert.equal(envs[1].platform_product_code,'hosted_cloud');
         await client.put('/products/assignments/2').send({previous:'hosted_cloud',code:null}).expect(200);
         envs[1].platform_product_code=null;
         await client.put('/products/assignments/1').send({previous:null,code:'acg'}).expect(409);
-        await client.put('/products/assignments/1').send({previous:'hci',code:'acg'}).expect(200);
+        await client.put('/products/assignments/1').send({previous:'ske',code:'acg'}).expect(200);
         await client.post('/exit');
         const afterExit = await client.get('/products/session').expect(200);
         assert.deepEqual(afterExit.body.actor, { id: 'anonymous', role: 'admin' });

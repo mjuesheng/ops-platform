@@ -48,6 +48,29 @@ describe('daily-report 模块', () => {
 
   // ==================== 模板 CRUD ====================
 
+  describe('GET /api/daily-report/today-data', () => {
+    it('按产品筛选时历史 SKE 编码归到 ske', async () => {
+      const scopedApp = express();
+      scopedApp.use((req, _res, next) => {
+        req.productCode = req.get('x-platform-product') || null;
+        next();
+      });
+      scopedApp.use(dailyReport.init(mockPool));
+      mockPool.query
+        .mockResolvedValueOnce([[{ cluster_ip: '198.51.100.12' }]])
+        .mockResolvedValue([[]]);
+      const res = await request(scopedApp)
+        .get('/api/daily-report/today-data?envs=198.51.100.12')
+        .set('x-platform-product', 'ske');
+      expect(res.status).toBe(200);
+      const sql = mockPool.query.mock.calls.map((call) => call[0]).find(
+        (text) => typeof text === 'string' && text.includes('FROM pipeline_info p')
+      );
+      expect(sql).toContain("WHEN 'ske' THEN 'ske'");
+      expect(sql).toContain("WHEN 'ske_business' THEN 'ske'");
+    });
+  });
+
   describe('GET /api/daily-report/templates', () => {
     it('should return templates list', async () => {
       mockPool.query.mockResolvedValue([[{ id: 1, name: 'Test', type: 'timer' }]]);

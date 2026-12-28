@@ -115,7 +115,7 @@ const acgFields = computed<FieldRow[]>(() => {
   const probeStatus = env.probe_status;
   const rows: [string, unknown][] = [
     ['环境地址', env.cluster_ip],
-    ['产品', 'ACG&SKE'],
+    ['产品', 'ACG'],
     ['状态', env.status],
     ['版本', env.version],
     ['架构', env.arch],

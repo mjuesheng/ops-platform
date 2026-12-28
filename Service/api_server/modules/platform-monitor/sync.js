@@ -4,7 +4,7 @@ const { nodesOf, portsOf } = require('./env-nodes');
 const { productCodes, canonicalProduct } = require('../product-codes');
 const { hardwareProductOf } = require('../hardware-product');
 
-// 平台产品编码（HCI&SCP 合并后为 hci / hosted_cloud / acg）；历史 scp 等别名归一为 hci。
+// 平台产品编码（hci / ske / hosted_cloud / acg）；历史 scp 等别名归一为 hci，ske_business 归一为 ske。
 const SYNCABLE_PRODUCTS = productCodes;
 
 /** 产品清单：接受数组或逗号串，别名归一到目录编码。 */

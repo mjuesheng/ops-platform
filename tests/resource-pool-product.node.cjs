@@ -9,15 +9,17 @@ test('资源池列表和操作目标共同校验本地归属、远端类别和�
               {_id:'other',category:'CLUSTER',descriptor:{}},
               {_id:'legacy',category:'RESOURCE',descriptor:{product:'SKE_BUSINESS'}},
               {_id:'acg',category:'RESOURCE',descriptor:{product:'ACG'}}];
-  // HCI 与 SCP 已合并为 HCI&SCP：旧 scp 归属与 SCP/SKE_BUSINESS 资源都归 hci；CLUSTER 资源默认属 hci
+  // HCI 与 SCP 已合并为 HCI&SCP：旧 scp 归属与 SCP 资源归 hci；SKE_BUSINESS 资源归独立的 ske；CLUSTER 资源默认属 hci
   const current=await scope({query:async()=>[known]},{listResources:async()=>rows},'hci');
-  assert.deepEqual(rows.filter(current.owns).map(r=>r._id),['one','other','legacy']);
+  assert.deepEqual(rows.filter(current.owns).map(r=>r._id),['one','other']);
   const alias=await scope({query:async()=>[known]},{listResources:async()=>rows},'scp');
-  assert.deepEqual(rows.filter(alias.owns).map(r=>r._id),['one','other','legacy']);
+  assert.deepEqual(rows.filter(alias.owns).map(r=>r._id),['one','other']);
   assert.equal(await current.ownsId('unknown'),false);
   assert.equal(await current.ownsId('missing'),false);
   assert.equal(await current.ownsId('one'),true);
   assert.equal(await current.ownsId('acg'),false);
   const acg=await scope({query:async()=>[known]},{listResources:async()=>rows},'acg');
   assert.deepEqual(rows.filter(acg.owns).map(r=>r._id),['acg']);
+  const ske=await scope({query:async()=>[known]},{listResources:async()=>rows},'ske');
+  assert.deepEqual(rows.filter(ske.owns).map(r=>r._id),['legacy']);
 });

@@ -80,7 +80,8 @@ describe('pipelineConfigModel · 产品范围', () => {
     expect(isScopeProduct('hci', 'HCI')).toBe(true);
     expect(isScopeProduct('SCP', 'scp')).toBe(true);
     expect(isScopeProduct('SCP', 'HCI')).toBe(true);
-    expect(isScopeProduct('ske', 'hci')).toBe(true);
+    expect(isScopeProduct('ske', 'hci')).toBe(false);
+    expect(isScopeProduct('ske_business', 'SKE')).toBe(false);
     expect(isScopeProduct('ACG', 'HCI')).toBe(false);
     expect(isScopeProduct('unknown', 'HCI')).toBe(false);
   });
@@ -89,6 +90,8 @@ describe('pipelineConfigModel · 产品范围', () => {
     expect(normalizeSyncProduct('scp')).toBe('HCI');
     expect(normalizeSyncProduct('hci_sec')).toBe('HCI');
     expect(normalizeSyncProduct('acg')).toBe('ACG');
+    expect(normalizeSyncProduct('ske')).toBe('');
+    expect(normalizeSyncProduct('ske_business')).toBe('');
     expect(normalizeSyncProduct('hosted_cloud')).toBe('');
     expect(normalizeSyncProduct('')).toBe('');
   });

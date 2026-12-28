@@ -238,7 +238,7 @@ function createBatches({pool,external,dir,logDir,legacy,worker,launchAcg=supervi
   }
   async function create(p,actor,input){
     const dry=input.dry_run===true;
-    if(!['hci','scp','acg'].includes(p)) fail(400,'当前产品没有注册升级执行器');
+    if(!['hci','scp','acg','ske'].includes(p)) fail(400,'当前产品没有注册升级执行器');
     if(dry&&p!=='acg') fail(400,'此产品不支持 ACG 演练');
     const key=uid(input.request_key),name=text(input.name,128,'批次名称');
     if(!Array.isArray(input.env_ids)||!input.env_ids.length||input.env_ids.length>200||

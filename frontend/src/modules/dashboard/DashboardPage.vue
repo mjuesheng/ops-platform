@@ -115,7 +115,7 @@ interface AlertItem {
 }
 
 type DashboardRouteName = 'test-suite' | 'ops' | 'environments' | 'monitor';
-type ProductCode = 'hci' | 'hosted_cloud' | 'acg';
+type ProductCode = 'hci' | 'hosted_cloud' | 'acg' | 'ske';
 
 interface Metric {
   title: string;
@@ -174,7 +174,7 @@ interface CometEdge {
   resDur: string;
 }
 
-const PRODUCT_LABELS: Record<ProductCode, string> = { hci: 'HCI&SCP', hosted_cloud: '托管云', acg: 'ACG' };
+const PRODUCT_LABELS: Record<ProductCode, string> = { hci: 'HCI&SCP', hosted_cloud: '托管云', acg: 'ACG', ske: 'SKE' };
 const ALERT_SOURCE_LABEL = '监控告警';
 const SPARK_PATH = 'M1 20 L12 17 L22 18 L33 11 L44 13 L55 7 L66 9 L83 3';
 const COMET_EDGES: CometEdge[] = [
@@ -218,7 +218,7 @@ watch(panoramaPaused, (paused) => {
 
 function readProductCode(): ProductCode {
   const raw = String(window.PlatformProduct?.current?.() ?? '').toLowerCase();
-  return raw === 'hosted_cloud' || raw === 'acg' ? raw : 'hci';
+  return raw === 'hosted_cloud' || raw === 'acg' || raw === 'ske' ? raw : 'hci';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1059,9 +1059,13 @@ onBeforeUnmount(() => {
                   <path d="M5 6v6c0 1.66 3.13 3 7 3s7-1.34 7-3V6" />
                   <path d="M5 12v6c0 1.66 3.13 3 7 3s7-1.34 7-3V6" />
                 </template>
-                <template v-else>
+                <template v-else-if="product === 'acg'">
                   <path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z" />
                   <path d="M9 12l2 2 4-4" />
+                </template>
+                <template v-else>
+                  <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+                  <path d="M4 7.5l8 4.5 8-4.5M12 12v9" />
                 </template>
               </g>
               <text class="pnode-name" x="58" y="127">{{ productLabel }} 集群</text>

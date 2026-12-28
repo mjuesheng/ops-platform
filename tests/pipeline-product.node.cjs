@@ -41,10 +41,12 @@ test('流水线、历史场景以及有歧义的旧 Plan 绑定随产品查询�
     const { db } = fixture();
     const list = (product, table) => db.prepare('SELECT id FROM ' + source(product,table).replaceAll('utf8mb4_unicode_ci','NOCASE') + ' ORDER BY id').all().map(r => r.id);
     try {
-        assert.deepEqual(list('hci','case_failure'),[11,12,14,15]);
+        assert.deepEqual(list('hci','case_failure'),[11,12,14]);
         // HCI 与 SCP 已合并：历史编码 scp 归一为 hci，查询口径一致
-        assert.deepEqual(list('scp','case_failure'),[11,12,14,15]);
+        assert.deepEqual(list('scp','case_failure'),[11,12,14]);
         assert.deepEqual(list('acg','case_failure'),[16]);
+        // SKE 独立成产品：旧 SKE_BUSINESS 归属 ske
+        assert.deepEqual(list('ske','case_failure'),[15]);
         assert.deepEqual(list(null,'case_failure'),[11,12,13,14,15,16]);
         assert.deepEqual(list('hci','test_scene'),[1,2,3,5]);
         assert.deepEqual(list('scp','test_scene'),[1,2,3,5]);
@@ -53,7 +55,8 @@ test('流水线、历史场景以及有歧义的旧 Plan 绑定随产品查询�
         assert.deepEqual(list('hci','tp_plan_pipeline_link'),[7,8,10]);
         assert.deepEqual(list(null,'tp_plan_pipeline_link'),[7,8,9,10]);
         db.exec("INSERT INTO pipeline_info VALUES(9,'alpha','ACG','duplicate')");
-        assert.deepEqual(list('hci','case_failure'),[12,14,15]);
+        assert.deepEqual(list('hci','case_failure'),[12,14]);
+        assert.deepEqual(list('ske','case_failure'),[15]);
         assert.throws(() => source("a' OR 1=1", 'pipeline_info'));
     } finally { db.close(); }
 });
@@ -117,9 +120,17 @@ test('共享仓库按历史来源、产品标签筛选和提单，专属仓库�
         return [[{issue_url:'https://git.test/shared/-/issues/19'},{issue_url:'https://git.test/unrelated/-/issues/21'}]];
     }};
     const queries = await issueQueries(mock,shared,'hci','https://git.test','bug');
-    // 合并后共享仓库的旧产品标签（hci_sec/scp/ske/ske_business）都归属当前产品
-    assert.deepEqual(queries.map(q => q.get('labels')), ['bug,product::hci','bug,product::hci_sec','bug,product::scp','bug,product::ske','bug,product::ske_business','bug']);
+    // 共享仓库的旧产品标签按别名归属：hci 含 hci_sec/scp，ske 含 ske_business
+    assert.deepEqual(queries.map(q => q.get('labels')), ['bug,product::hci','bug,product::hci_sec','bug,product::scp','bug']);
     assert.deepEqual(queries.flatMap(q => q.getAll('iids[]')), ['19']);
+    assert.equal(labelsFor('bug',shared,'ske'),'bug,product::ske');
+    assert.throws(() => labelsFor('product::ske_business',shared,'ske'));
+    const skeMock = { query:async (sql, params) => {
+        assert.deepEqual(params,['ske']);
+        return [[]];
+    }};
+    const skeQueries = await issueQueries(skeMock,shared,'ske','https://git.test','bug');
+    assert.deepEqual(skeQueries.map(q => q.get('labels')), ['bug,product::ske','bug,product::ske_business']);
 });
 
 

@@ -77,8 +77,8 @@ const PRODUCT_ALIASES: Record<string, string> = {
   hci: 'hci',
   hci_sec: 'hci',
   scp: 'hci',
-  ske: 'hci',
-  ske_business: 'hci',
+  ske: 'ske',
+  ske_business: 'ske',
   hosted_cloud: 'hosted_cloud',
   acg: 'acg',
 };

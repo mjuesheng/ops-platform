@@ -2,7 +2,7 @@
 
 > 本文档为平台改版说明与产品口径背景参考；开发规范、验收规则、变更边界与运维约定以仓库根 [`AGENTS.md`](../AGENTS.md) 为唯一事实来源。
 
-本包以原项目的 Express、MySQL 和 Web_UI 为基础。启动入口仍是 `npm start`。顶部产品选择器作用于当前标签页，页面地址可用于刷新、收藏和分享。产品选择器**不提供“全部产品”**，未指定时默认进入 HCI；切换具体产品后会重新加载业务数据。在详情页切换会返回相应列表。地址里的 `platform_product` 只接受产品目录中的编码（`hci`/`hosted_cloud`/`acg`），其它值（含历史链接里的 `all` 与合并前的 `scp`）会自动回落到 HCI&SCP 并改写地址栏。
+本包以原项目的 Express、MySQL 和 Web_UI 为基础。启动入口仍是 `npm start`。顶部产品选择器作用于当前标签页，页面地址可用于刷新、收藏和分享。产品选择器**不提供“全部产品”**，未指定时默认进入 HCI；切换具体产品后会重新加载业务数据。在详情页切换会返回相应列表。地址里的 `platform_product` 只接受产品目录中的编码（`hci`/`hosted_cloud`/`acg`/`ske`），其它值（含历史链接里的 `all` 与合并前的 `scp`）会自动回落到 HCI&SCP 并改写地址栏。
 
 ## 前端框架与构建
 
@@ -38,11 +38,12 @@ npm start -- --debug
 
 | 顶部产品 | 历史产品编码 |
 | --- | --- |
-| HCI&SCP | HCI、HCI_SEC、SCP、SKE、SKE_BUSINESS |
+| HCI&SCP | HCI、HCI_SEC、SCP |
 | 托管云 | HOSTED_CLOUD |
 | ACG | ACG |
+| SKE | SKE、SKE_BUSINESS |
 
-2026-12-23 起 HCI 与 SCP 合并为 HCI&SCP（内部编码沿用 `hci`），并新增托管云产品（`hosted_cloud`）；`scp`/`ske`/`ske_business`/`hci_sec` 统一归一为 `hci`，历史库数据由迁移 `database/migrations/20261223_181200_merge_hci_scp_product.sql` 归一。产品选择用于查询、统计、详情、附件和业务操作的目标校验。历史编码保留原值。巡检和部分资源历史在写入时保存产品快照，计划依照所属计划或原始版本分类。`platform_product_code` 为空的历史记录不会出现在任何产品的列表里，只能由管理员在“环境归属”（`GET/PUT /api/platform-products/assignments`）中指定归属后恢复可见。升级历史有自己的兼容规则，见升级中心说明。产品选择是一项数据筛选功能，平台访问权限仍由原登录和业务权限控制。
+2026-12-23 起 HCI 与 SCP 合并为 HCI&SCP（内部编码沿用 `hci`），并新增托管云产品（`hosted_cloud`）；2026-12-28 起 SKE 从 HCI&SCP 拆出为独立产品（编码 `ske`，名称 `SKE`），ACG 名称恢复为 `ACG`。`scp`/`hci_sec` 归一为 `hci`，`ske`/`ske_business` 归一为 `ske`；历史库数据由迁移 `database/migrations/20261223_181200_merge_hci_scp_product.sql` 归一（当时 `ske`/`ske_business` 记录归入 `hci`，拆出后不自动回迁）。产品选择用于查询、统计、详情、附件和业务操作的目标校验。历史编码保留原值。巡检和部分资源历史在写入时保存产品快照，计划依照所属计划或原始版本分类。`platform_product_code` 为空的历史记录不会出现在任何产品的列表里，只能由管理员在“环境归属”（`GET/PUT /api/platform-products/assignments`）中指定归属后恢复可见。升级历史有自己的兼容规则，见升级中心说明。产品选择是一项数据筛选功能，平台访问权限仍由原登录和业务权限控制。
 
 ## 页面入口
 

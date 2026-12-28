@@ -7,7 +7,7 @@ const net = require('node:net');
 // Historical upgrade records carry the product that owned the environment at execution time.
 const legacyProductSQL = `CASE LOWER(TRIM(COALESCE(r.product,'')))
   WHEN 'hci_sec' THEN 'hci' WHEN 'hci' THEN 'hci'
-  WHEN 'ske' THEN 'scp' WHEN 'ske_business' THEN 'scp' WHEN 'scp' THEN 'scp'
+  WHEN 'ske' THEN 'ske' WHEN 'ske_business' THEN 'ske' WHEN 'scp' THEN 'scp'
   WHEN 'acg' THEN 'acg' WHEN '' THEN e.platform_product_code ELSE NULL END`;
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
 function text(value, limit, label) {

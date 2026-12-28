@@ -7,7 +7,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ENV_VAR_NAME_RE,
+  PRODUCT_LABELS,
   SETTINGS_TABS,
+  SYNC_PRODUCTS,
   TASK_KEYS,
   WA_DEBUG_UI_KEY,
   autoStatusInfo,
@@ -45,6 +47,7 @@ import {
   knowledgeVerdictView,
   maskSecret,
   normalizeEnvRows,
+  normalizeProductCode,
   normalizeScopeTags,
   parseCron,
   platformFieldLabel,
@@ -626,5 +629,25 @@ describe('CSC 安装会话与检查文案', () => {
     expect(friendlyCscError('Operation timed out')).toBe('连接超时，请检查 IP 是否可达');
     expect(friendlyCscError('ETIMEDOUT')).toBe('连接超时，请检查 IP 是否可达');
     expect(friendlyCscError('something else')).toBe('something else');
+  });
+});
+
+describe('产品目录口径', () => {
+  it('监控同步产品与名称覆盖 4 个产品', () => {
+    expect(SYNC_PRODUCTS).toEqual(['acg', 'hci', 'hosted_cloud', 'ske']);
+    expect(PRODUCT_LABELS).toEqual({
+      acg: 'ACG',
+      hci: 'HCI&SCP',
+      hosted_cloud: '托管云',
+      ske: 'SKE',
+    });
+  });
+
+  it('normalizeProductCode 把历史编码归一到新目录', () => {
+    expect(normalizeProductCode('scp')).toBe('hci');
+    expect(normalizeProductCode('hci_sec')).toBe('hci');
+    expect(normalizeProductCode('ske_business')).toBe('ske');
+    expect(normalizeProductCode(' ACG ')).toBe('acg');
+    expect(normalizeProductCode('hosted_cloud')).toBe('hosted_cloud');
   });
 });

@@ -26,7 +26,7 @@
     // 否则这个非法值会被塞进 x-platform-product 头，服务端对每条 /api 请求返回 400，
     // 页面表现为"全站接口报错 + 白页"。
     // 注：产品选择器按需求不提供"全部产品"，未指定时默认 HCI&SCP（编码 hci）。
-    const KNOWN_PRODUCTS = ['hci', 'hosted_cloud', 'acg'];
+    const KNOWN_PRODUCTS = ['hci', 'hosted_cloud', 'acg', 'ske'];
     const code = selected && KNOWN_PRODUCTS.indexOf(selected) >= 0 ? selected : 'hci';
     if (selected && selected !== code) {
         const fixed = new URL(location.href);

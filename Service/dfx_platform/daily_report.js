@@ -471,7 +471,7 @@ router.get('/api/daily-report/today-data', async (req, res) => {
        FROM pipeline_info p
        LEFT JOIN pipeline_build pb ON p.pipeline_id = pb.pipeline_id
          AND DATE(pb.start_time) = CURDATE()
-       WHERE p.env_ip IN (${placeholders}) AND (? IS NULL OR CASE LOWER(TRIM(p.product)) WHEN 'hci_sec' THEN 'hci' WHEN 'ske' THEN 'scp' WHEN 'ske_business' THEN 'scp' ELSE LOWER(TRIM(p.product)) END = ?)
+       WHERE p.env_ip IN (${placeholders}) AND (? IS NULL OR CASE LOWER(TRIM(p.product)) WHEN 'hci_sec' THEN 'hci' WHEN 'ske' THEN 'ske' WHEN 'ske_business' THEN 'ske' ELSE LOWER(TRIM(p.product)) END = ?)
        ORDER BY p.update_time DESC`,
       [...envList, product, product]
     );
@@ -643,7 +643,7 @@ router.post('/api/daily-report/generate', async (req, res) => {
               p.name as pipeline_name, p.version, p.cpu_type
        FROM case_result cr
        JOIN pipeline_info p ON cr.pipeline_id = p.pipeline_id
-       WHERE cr.env_info IN (${placeholders}) AND (? IS NULL OR CASE LOWER(TRIM(p.product)) WHEN 'hci_sec' THEN 'hci' WHEN 'ske' THEN 'scp' WHEN 'ske_business' THEN 'scp' ELSE LOWER(TRIM(p.product)) END = ?)
+       WHERE cr.env_info IN (${placeholders}) AND (? IS NULL OR CASE LOWER(TRIM(p.product)) WHEN 'hci_sec' THEN 'hci' WHEN 'ske' THEN 'ske' WHEN 'ske_business' THEN 'ske' ELSE LOWER(TRIM(p.product)) END = ?)
        ORDER BY cr.env_info, p.name, cr.execute_time DESC`,
       [...envList, product, product]
     );
@@ -1159,7 +1159,7 @@ async function generateNonTimerReport(req, res, { template, nonTimerEnvs }) {
      FROM pipeline_info p
      LEFT JOIN pipeline_build pb ON p.pipeline_id = pb.pipeline_id
        AND DATE(pb.start_time) = DATE(DATE_SUB(CURDATE(), INTERVAL 1 DAY))
-     WHERE p.env_ip IN (${placeholders}) AND (? IS NULL OR CASE LOWER(TRIM(p.product)) WHEN 'hci_sec' THEN 'hci' WHEN 'ske' THEN 'scp' WHEN 'ske_business' THEN 'scp' ELSE LOWER(TRIM(p.product)) END = ?)
+     WHERE p.env_ip IN (${placeholders}) AND (? IS NULL OR CASE LOWER(TRIM(p.product)) WHEN 'hci_sec' THEN 'hci' WHEN 'ske' THEN 'ske' WHEN 'ske_business' THEN 'ske' ELSE LOWER(TRIM(p.product)) END = ?)
        AND p.status IN ('running', 'active', 'enabled')
      ORDER BY p.env_ip, p.name`,
     [...envList, product, product]
@@ -1484,7 +1484,7 @@ async function generateNonTimerReportData(envList, template) {
      FROM pipeline_info p
      LEFT JOIN pipeline_build pb ON p.pipeline_id = pb.pipeline_id
        AND DATE(pb.start_time) = DATE(DATE_SUB(CURDATE(), INTERVAL 1 DAY))
-     WHERE p.env_ip IN (${placeholders}) AND (? IS NULL OR CASE LOWER(TRIM(p.product)) WHEN 'hci_sec' THEN 'hci' WHEN 'ske' THEN 'scp' WHEN 'ske_business' THEN 'scp' ELSE LOWER(TRIM(p.product)) END = ?) AND p.status IN ('running', 'active', 'enabled')
+     WHERE p.env_ip IN (${placeholders}) AND (? IS NULL OR CASE LOWER(TRIM(p.product)) WHEN 'hci_sec' THEN 'hci' WHEN 'ske' THEN 'ske' WHEN 'ske_business' THEN 'ske' ELSE LOWER(TRIM(p.product)) END = ?) AND p.status IN ('running', 'active', 'enabled')
      ORDER BY p.env_ip, p.name`, [...envList, product, product]
   );
   const pipelinesByEnv = {};

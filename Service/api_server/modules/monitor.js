@@ -991,16 +991,23 @@ async function getEnvNodes(clusterIp) {
 /**
  * 读取产品最新进程模板（目录 Service/api_server/config/process_templates/<product>/*.json）。
  * 环境接入时用于生成默认的 process_exporter 监控进程列表。
+ * 子产品（如 SKE 的 parent_product 为 SCP）没有自己的模板时沿用父产品模板。
  */
 function loadLatestProcessTemplate(product) {
     try {
         const fs = require('fs');
         const path = require('path');
-        const productDir = path.join(__dirname, '../config/process_templates', product);
-        if (!fs.existsSync(productDir)) return null;
-        const files = fs.readdirSync(productDir).filter(f => f.endsWith('.json')).sort().reverse();
-        if (!files.length) return null;
-        return JSON.parse(fs.readFileSync(path.join(productDir, files[0]), 'utf8'));
+        const readLatest = (code) => {
+            const productDir = path.join(__dirname, '../config/process_templates', code);
+            if (!fs.existsSync(productDir)) return null;
+            const files = fs.readdirSync(productDir).filter(f => f.endsWith('.json')).sort().reverse();
+            if (!files.length) return null;
+            return JSON.parse(fs.readFileSync(path.join(productDir, files[0]), 'utf8'));
+        };
+        const direct = readLatest(product);
+        if (direct) return direct;
+        const parent = config.getProductTypes().find(t => t.value === product)?.parent_product;
+        return parent ? readLatest(parent) : null;
     } catch (e) {
         log.warn(`[监控] 加载 ${product} 进程模板失败: ${e.message}`);
         return null;
@@ -3751,7 +3758,7 @@ async function disableEnvMonitoring({ env, onStep = async () => {} }) {
 module.exports = {
     init, checkNode, getEnvNodes, setEnvHealthModule, doRestartExporter,
     enableEnvMonitoring, disableEnvMonitoring,
-    extractGroups, exporterPortsOfEnv, queryDataAnomalies,
+    extractGroups, exporterPortsOfEnv, queryDataAnomalies, loadLatestProcessTemplate,
 };
 
 /**

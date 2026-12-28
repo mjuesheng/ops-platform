@@ -152,9 +152,12 @@ test('scoped upgrade API, execution receipts, cancellation and real ranged local
   const overview=(await api('get','/overview').expect(200)).body.data;
   assert.deepEqual(overview.environments.map(e=>e.id),[1,3]);assert.deepEqual(overview.history.map(e=>e.id),[9]);
   assert.deepEqual((await api('get','/overview','viewer','hci')).body.data.history.map(e=>e.id),[11,10]);
-  assert.deepEqual((await api('get','/overview','viewer','scp')).body.data.history.map(e=>e.id),[12]);
+  assert.deepEqual((await api('get','/overview','viewer','ske')).body.data.history.map(e=>e.id),[12]);
   await fs.writeFile(path.join(dir,'sample_x86_64.bin'),'first');await fs.writeFile(path.join(dir,'legacy.pkg'),'legacy');
   await api('post','/packages').send({version:'test',filename:'../wrong.bin'}).expect(400);
+  const skePkg=(await api('post','/packages','operator','ske').send({version:'test',filename:'legacy.pkg'}).expect(200)).body.data.id;
+  const skeMissing=await api('post','/batches','operator','ske').send({request_key:randomUUID(),name:'ske group',env_ids:[999],package_id:skePkg}).expect(404);
+  assert.equal(skeMissing.body.msg,'当前产品没有该目标环境');
   const pkg=(await api('post','/packages').send({version:'test',filename:'sample_x86_64.bin'}).expect(200)).body.data;
   const inventory=(await api('get','/overview').expect(200)).body.data;
   assert.equal(inventory.catalog.find(item=>item.id===pkg.id).arch,'x86');

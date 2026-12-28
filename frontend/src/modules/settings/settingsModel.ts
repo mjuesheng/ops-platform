@@ -60,14 +60,16 @@ export const MONITOR_SOURCE_LABELS: Record<string, string> = {
   unset: '未配置',
 }
 
-export const SYNC_PRODUCTS = ['acg', 'hci', 'hosted_cloud']
+export const SYNC_PRODUCTS = ['acg', 'hci', 'hosted_cloud', 'ske']
 
-export const PRODUCT_LABELS: Record<string, string> = { acg: 'ACG', hci: 'HCI&SCP', hosted_cloud: '托管云' }
+export const PRODUCT_LABELS: Record<string, string> = { acg: 'ACG', hci: 'HCI&SCP', hosted_cloud: '托管云', ske: 'SKE' }
 
-/** 历史产品编码归一（HCI 与 SCP 合并前的 scp/hci_sec/ske 等）。 */
+/** 历史产品编码归一（HCI 与 SCP 合并前的 scp/hci_sec 归 hci；SKE 的 ske_business 归 ske）。 */
 export function normalizeProductCode(code: string): string {
   const value = code.trim().toLowerCase()
-  return ['hci', 'hci_sec', 'scp', 'ske', 'ske_business'].includes(value) ? 'hci' : value
+  if (['hci', 'hci_sec', 'scp'].includes(value)) return 'hci'
+  if (['ske', 'ske_business'].includes(value)) return 'ske'
+  return value
 }
 
 export interface MonitorSyncSummary {

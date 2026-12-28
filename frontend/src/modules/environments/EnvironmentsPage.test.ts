@@ -315,7 +315,6 @@ beforeEach(() => {
   window.getPageParams = vi.fn(() => DEFAULT_PAGE_PARAMS) as unknown as Window['getPageParams'];
   window.openImportModal = vi.fn();
   window.openCollectModal = vi.fn();
-  window.detailAllData = {};
   try {
     localStorage.clear();
   } catch {
@@ -346,7 +345,6 @@ afterEach(() => {
     'goMonitorProcesses',
     'nicModelLabel',
     'showUpgradeModal',
-    'detailAllData',
   ]) {
     clearWindowKey(key);
   }
@@ -401,7 +399,6 @@ describe('EnvironmentsPage', () => {
     expect(wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].attributes('aria-haspopup')).toBe('dialog');
     expect(wrapper.findAll('#env-data-view-container tbody tr.env-row')[0].attributes('tabindex')).toBe('0');
     expect(wrapper.find('.env-list-name').classes()).toContain('env-list-name');
-    expect(window.detailAllData?.envs).toEqual(ENVS);
   });
 
   it('环境列主副标题保留完整名称并带悬停 title 提示', async () => {

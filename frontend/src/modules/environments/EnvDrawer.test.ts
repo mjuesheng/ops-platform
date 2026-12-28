@@ -5,17 +5,25 @@ import EnvDrawer from './EnvDrawer.vue';
 import {
   fetchEnvironmentNodes,
   fetchHardwareEnv,
+  fetchHardwareNode,
   fetchImportedNodes,
 } from '../../api/environments';
-import type { EnvNodeRecord, EnvRecord, HardwareEnvDetail } from '../../api/environments';
+import type {
+  EnvNodeRecord,
+  EnvRecord,
+  HardwareEnvDetail,
+  HardwareNodeDetail,
+} from '../../api/environments';
 
 vi.mock('../../api/environments', () => ({
   fetchHardwareEnv: vi.fn(),
+  fetchHardwareNode: vi.fn(),
   fetchEnvironmentNodes: vi.fn(),
   fetchImportedNodes: vi.fn(),
 }));
 
 const fetchHardwareEnvMock = vi.mocked(fetchHardwareEnv);
+const fetchHardwareNodeMock = vi.mocked(fetchHardwareNode);
 const fetchEnvironmentNodesMock = vi.mocked(fetchEnvironmentNodes);
 const fetchImportedNodesMock = vi.mocked(fetchImportedNodes);
 
@@ -82,6 +90,12 @@ const hardwareDetail: HardwareEnvDetail = {
   nodes: allNodes,
 };
 
+const nodeHardware: HardwareNodeDetail = {
+  esn: 'ESN-已导入',
+  cpu: [{ slot: 'CPU1', model: 'Xeon', core_count: 16 }],
+  nic: [{ model: 'X710', vendor: 'Intel' }],
+};
+
 const acgEnv: EnvRecord = {
   env_key: 'acg-1',
   cluster_ip: '10.84.48.100',
@@ -112,9 +126,11 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 
   fetchHardwareEnvMock.mockReset();
+  fetchHardwareNodeMock.mockReset();
   fetchEnvironmentNodesMock.mockReset();
   fetchImportedNodesMock.mockReset();
   fetchHardwareEnvMock.mockResolvedValue(hardwareDetail);
+  fetchHardwareNodeMock.mockResolvedValue(nodeHardware);
   fetchEnvironmentNodesMock.mockResolvedValue({ nodes: allNodes });
   fetchImportedNodesMock.mockResolvedValue({ node_ids: [1] });
 });
@@ -123,7 +139,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.innerHTML = '';
-  delete (window as unknown as { showNodeHardware?: unknown }).showNodeHardware;
 });
 
 describe('EnvDrawer 非 ACG 环境', () => {
@@ -177,11 +192,7 @@ describe('EnvDrawer 非 ACG 环境', () => {
     expect((hardwareSection.element as HTMLElement).style.display).toBe('none');
   });
 
-  it('点击硬件详情后调用 showNodeHardware 并显示节点硬件详情', async () => {
-    const showNodeHardware = vi.fn();
-    (window as unknown as { showNodeHardware?: typeof showNodeHardware }).showNodeHardware =
-      showNodeHardware;
-
+  it('点击硬件详情后加载该 ESN 的节点硬件并展开下方详情区', async () => {
     const wrapper = mountDrawer(hciEnv);
     await flushPromises();
     await flushPromises();
@@ -193,22 +204,37 @@ describe('EnvDrawer 非 ACG 环境', () => {
     await flushPromises();
     await nextTick();
 
-    expect(showNodeHardware).toHaveBeenCalledTimes(1);
-    const call = showNodeHardware.mock.calls[0];
-    expect(call?.[0]).toBe('ESN-已导入');
-    const view = call?.[1] as { content?: unknown } | undefined;
-    expect(view?.content).toBeInstanceOf(HTMLElement);
-    expect(wrapper.find('.env-drawer-hardware-content').element.contains(view?.content as Node)).toBe(
-      true,
-    );
+    expect(fetchHardwareNodeMock).toHaveBeenCalledTimes(1);
+    expect(fetchHardwareNodeMock).toHaveBeenCalledWith('ESN-已导入', expect.any(AbortSignal));
 
     const hardwareSection = wrapper.find('.env-drawer-hardware');
     expect((hardwareSection.element as HTMLElement).style.display).not.toBe('none');
+    const content = wrapper.find('.env-drawer-hardware-content');
+    expect(content.text()).toContain('CPU (1)');
+    expect(content.text()).toContain('CPU 1');
+    expect(content.text()).toContain('Xeon');
+    expect(content.text()).toContain('网卡 (1)');
+    expect(content.text()).toContain('X710');
     const heading = wrapper.findAll('h3').find((node) => node.text() === '节点硬件详情');
     expect(heading).toBeTruthy();
     expect((heading?.element as HTMLElement).style.display).not.toBe('none');
 
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
+  it('节点硬件接口失败时在详情区显示错误提示', async () => {
+    fetchHardwareNodeMock.mockRejectedValueOnce(new Error('节点不存在'));
+    const wrapper = mountDrawer(hciEnv);
+    await flushPromises();
+    await flushPromises();
+
+    const hardwareButton = wrapper.findAll('button').find((button) => button.text().trim() === '硬件详情');
+    await hardwareButton?.trigger('click');
+    await flushPromises();
+    await nextTick();
+
+    const content = wrapper.find('.env-drawer-hardware-content');
+    expect(content.text()).toContain('加载失败: 节点不存在');
   });
 
   it('详情接口失败时显示补充信息提示，并使用节点接口数据', async () => {

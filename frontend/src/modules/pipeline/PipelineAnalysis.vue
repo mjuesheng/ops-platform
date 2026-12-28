@@ -24,6 +24,7 @@ import {
   getTestScenes,
 } from '../../api/pipeline';
 import type { FailureRow, TestSceneRow } from '../../api/pipeline';
+import { openIssueModal } from '../issues/issueDraft';
 import {
   CASE_PAGE_SIZE_OPTIONS,
   DATE_RANGE_OPTIONS,
@@ -916,12 +917,7 @@ function openIssueForRow(row: FailureRow): void {
     (typeof row.real_case_name === 'string' && row.real_case_name) ||
     (typeof row.case_name === 'string' ? row.case_name : '');
   const reason = typeof row.failure_reason === 'string' ? row.failure_reason : '';
-  const openIssue = window.openIssueModal;
-  if (typeof openIssue === 'function') {
-    openIssue(row.id ?? '', caseName, reason);
-    return;
-  }
-  window.showToast?.('Issue 弹窗不可用', 'error');
+  openIssueModal(row.id ?? '', caseName, reason);
 }
 
 // ==================== 失败列表列定义 ====================

@@ -58,8 +58,6 @@ declare global {
     PlatformUpgrade?: { open(clusterIp?: string): void };
     PlatformMonitor?: { open(clusterIp?: string): void };
     getPageParams?: (pageName?: string) => Record<string, string> | undefined;
-    showDetailEnvDetail?: (envIp: string) => void;
-    showNodeHardware?: (esn: string, view?: { content?: HTMLElement | null }) => void;
     openImportModal?: () => void;
     openCollectModal?: () => void;
     loadEnvData?: () => Promise<void>;
@@ -70,7 +68,6 @@ declare global {
     _leakCache?: Record<string, { total?: number }>;
     _openLeakIssueModal?: (payload: LeakIssuePayload) => void;
     nicModelLabel?: (nic: Record<string, unknown> | null | undefined) => string;
-    detailAllData?: { envs?: unknown[] } & Record<string, unknown>;
     initTestSuitePage?: () => void;
     destroyTestSuitePage?: () => void;
     switchPipelineWorkspace?: (workspace: string) => void;
@@ -93,8 +90,9 @@ declare global {
     closeBatchClassifyModal?: () => void;
     switchPage?: (page: string, params?: Record<string, string> | null) => void;
     openIssueModal?: (id: number | string, caseName: string, failureReason: string) => void;
-    submitIssue?: () => void;
-    loadGitLabConfig?: () => Promise<void>;
-    showTokenModal?: (baseUrl: string) => void;
+    openIssueDraft?: (input: Partial<import('./modules/issues/issueDraft').IssueDraftPayload>) => void;
+    openBatchOpsModal?: () => void;
+    closeBatchOpsModal?: () => void;
+    filterLogDetailLogs?: () => void;
   }
 }

@@ -39,6 +39,8 @@ import { MotionConfig } from 'motion-v';
 import { useConsole } from '../../stores/console';
 import OnboardingDialog from '../../modules/monitoring/OnboardingDialog.vue';
 import LegacyWidgets from '../../components/LegacyWidgets.vue';
+import IssueDraftHost from '../../modules/issues/IssueDraftHost.vue';
+import BatchOpsHost from '../../modules/ops/BatchOpsHost.vue';
 import { getSystemInfo } from '../../api/system';
 
 const ops = useConsole(),
@@ -287,6 +289,8 @@ onBeforeUnmount(() => {
       <NDialogProvider>
         <MotionConfig reduced-motion="user">
           <LegacyWidgets />
+          <IssueDraftHost />
+          <BatchOpsHost />
           <div :class="['app-shell', { compact, 'mobile-open': mobile }]">
             <button
               v-if="mobile"

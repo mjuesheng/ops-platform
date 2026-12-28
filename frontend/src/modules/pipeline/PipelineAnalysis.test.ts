@@ -32,6 +32,12 @@ const apiMocks = vi.hoisted(() => ({
   getAnalysisSuites: vi.fn(),
 }));
 
+const issueDraftMocks = vi.hoisted(() => ({
+  openIssueModal: vi.fn(),
+}));
+
+vi.mock('../issues/issueDraft', () => ({ ...issueDraftMocks }));
+
 const {
   getFailures,
   getFailuresOverview,
@@ -334,7 +340,6 @@ afterEach(() => {
   delete window.showToast;
   delete window.testSuiteSwitchTab;
   delete window.switchPage;
-  delete window.openIssueModal;
 });
 
 describe('PipelineAnalysis 失败分析视图', () => {
@@ -447,9 +452,7 @@ describe('PipelineAnalysis 失败分析视图', () => {
 
   it('行操作：详情跳转、Issue 弹窗与分类弹窗透传旧参数', async () => {
     const switchPage = vi.fn();
-    const openIssueModal = vi.fn();
     window.switchPage = switchPage;
-    window.openIssueModal = openIssueModal;
 
     const { wrapper, vm } = mountAnalysis();
     await vm.loadView('failure', false);
@@ -471,14 +474,17 @@ describe('PipelineAnalysis 失败分析视图', () => {
     });
 
     await issueButton?.trigger('click');
-    expect(openIssueModal).toHaveBeenCalledWith(31, '验收失败用例', 'QA 连接超时');
+    expect(issueDraftMocks.openIssueModal).toHaveBeenCalledWith(
+      31,
+      '验收失败用例',
+      'QA 连接超时',
+    );
 
-    delete window.openIssueModal;
     const issueAgain = wrapper
       .findAll('#test-suite-table-container .action-btn')
       .find((button) => button.text() === 'Issue');
     await issueAgain?.trigger('click');
-    expect(window.showToast).toHaveBeenCalledWith('Issue 弹窗不可用', 'error');
+    expect(issueDraftMocks.openIssueModal).toHaveBeenCalledTimes(2);
   });
 });
 

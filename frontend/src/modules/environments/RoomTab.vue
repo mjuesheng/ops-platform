@@ -6,6 +6,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { X } from 'lucide-vue-next';
 import { fetchFloorTopology, fetchFloors, fetchHardwareServer, fetchStorageTopology } from '../../api/environments';
+import type { EnvRecord } from '../../api/environments';
 import {
   buildRackColumns,
   buildServerDetail,
@@ -24,8 +25,13 @@ import {
   type ServerDetailView,
   type StorageDetailView,
 } from './hardwareModel';
+import EnvDetailModal from './EnvDetailModal.vue';
 
 type DetailKind = 'idle' | 'loading' | 'server' | 'storage' | 'error';
+
+const props = defineProps<{
+  envs?: EnvRecord[];
+}>();
 
 const floorList = ref<number[]>([]);
 const currentFloor = ref<number | null>(null);
@@ -46,6 +52,8 @@ const detailKind = ref<DetailKind>('idle');
 const serverDetail = shallowRef<ServerDetailView | null>(null);
 const storageDetail = ref<StorageDetailView | null>(null);
 const detailError = ref('');
+const envDetailOpen = ref(false);
+const envDetailIp = ref('');
 
 let alive = true;
 let topologyRequest = 0;
@@ -142,11 +150,8 @@ function openEnvDetailFromDialog() {
   const ip = serverDetail.value ? serverDetail.value.envClusterIp : '';
   if (!ip) return;
   closeDialog();
-  if (typeof window.showDetailEnvDetail === 'function') {
-    window.showDetailEnvDetail(ip);
-    return;
-  }
-  window.showToast?.('详情页面未加载', 'error');
+  envDetailIp.value = ip;
+  envDetailOpen.value = true;
 }
 
 async function loadTopology(floor: number) {
@@ -464,6 +469,12 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </dialog>
+
+    <EnvDetailModal
+      v-model:show="envDetailOpen"
+      :env-ip="envDetailIp"
+      :envs="props.envs ?? []"
+    />
   </div>
 </template>
 

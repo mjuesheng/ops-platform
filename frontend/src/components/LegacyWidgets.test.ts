@@ -251,17 +251,61 @@ describe('LegacyWidgets · 元素分发', () => {
     w.unmount();
   });
 
-  it('人员页「查看测试套」会调用旧的 window.showSuitesForOwner', async () => {
+  it('人员页「查看测试套」切到流水线页并打开测试套视图', async () => {
     const personnel = makeHost('dfx-personnel-page');
-    const spy = vi.fn();
-    (window as unknown as { showSuitesForOwner?: (n: string) => void }).showSuitesForOwner = spy;
+    const go = vi.fn();
+    window.ConsoleRouter = { go } as unknown as Window['ConsoleRouter'];
+    const switchTab = vi.fn().mockResolvedValue(undefined);
+    window.testSuiteSwitchTab = switchTab;
+    const loadSuiteData = vi.fn();
+    window.loadTestSuiteSuiteData = loadSuiteData;
+    window.testSuiteSuiteAllData = [{ id: 1 }];
+    const ownerFilter = document.createElement('input');
+    ownerFilter.id = 'ts-suite-owner-filter';
+    document.body.appendChild(ownerFilter);
     const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
     await nextTick();
     await nextTick();
 
     (personnel.querySelector('.mock-personnel') as HTMLElement).click();
-    expect(spy).toHaveBeenCalledWith('张三');
+    expect(go).toHaveBeenCalledWith('test-suite');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(switchTab).toHaveBeenCalledWith('suite');
+    expect(ownerFilter.value).toBe('张三');
+    expect(loadSuiteData).toHaveBeenCalled();
     w.unmount();
+    ownerFilter.remove();
+    delete (window as unknown as { ConsoleRouter?: unknown }).ConsoleRouter;
+    delete window.testSuiteSwitchTab;
+    delete window.loadTestSuiteSuiteData;
+    delete window.testSuiteSuiteAllData;
+  });
+
+  it('未注入 ConsoleRouter 时回退 window.switchPage，且无数据时不改筛选框', async () => {
+    const personnel = makeHost('dfx-personnel-page');
+    delete (window as unknown as { ConsoleRouter?: unknown }).ConsoleRouter;
+    const switchPage = vi.fn();
+    window.switchPage = switchPage;
+    const switchTab = vi.fn().mockResolvedValue(undefined);
+    window.testSuiteSwitchTab = switchTab;
+    window.testSuiteSuiteAllData = [];
+    const ownerFilter = document.createElement('input');
+    ownerFilter.id = 'ts-suite-owner-filter';
+    document.body.appendChild(ownerFilter);
+    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
+    await nextTick();
+    await nextTick();
+
+    (personnel.querySelector('.mock-personnel') as HTMLElement).click();
+    expect(switchPage).toHaveBeenCalledWith('test-suite');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(switchTab).toHaveBeenCalledWith('suite');
+    expect(ownerFilter.value).toBe('');
+    w.unmount();
+    ownerFilter.remove();
+    delete window.switchPage;
+    delete window.testSuiteSwitchTab;
+    delete window.testSuiteSuiteAllData;
   });
 
   it('宿主从 DOM 移除后，Teleport 内容被清理', async () => {

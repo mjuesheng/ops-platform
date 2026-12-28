@@ -4,6 +4,7 @@ import RoomTab from './RoomTab.vue';
 import {
   fetchFloorTopology,
   fetchFloors,
+  fetchHardwareEnv,
   fetchHardwareServer,
   fetchStorageTopology,
 } from '../../api/environments';
@@ -18,6 +19,7 @@ vi.mock('../../api/environments', async (importOriginal) => {
     fetchFloorTopology: vi.fn(),
     fetchStorageTopology: vi.fn(),
     fetchHardwareServer: vi.fn(),
+    fetchHardwareEnv: vi.fn(),
   };
 });
 
@@ -25,6 +27,7 @@ const fetchFloorsMock = vi.mocked(fetchFloors);
 const fetchFloorTopologyMock = vi.mocked(fetchFloorTopology);
 const fetchStorageTopologyMock = vi.mocked(fetchStorageTopology);
 const fetchHardwareServerMock = vi.mocked(fetchHardwareServer);
+const fetchHardwareEnvMock = vi.mocked(fetchHardwareEnv);
 
 const SERVER_17: HwRecord = {
   server_id: 17,
@@ -139,6 +142,20 @@ function happyMocks() {
   fetchFloorTopologyMock.mockImplementation((floor) => Promise.resolve(floor === 3 ? [SERVER_17, SERVER_18] : []));
   fetchStorageTopologyMock.mockImplementation((floor) => Promise.resolve(floor === 3 ? [STORAGE_171] : []));
   fetchHardwareServerMock.mockResolvedValue(SERVER_DETAIL);
+  fetchHardwareEnvMock.mockResolvedValue({
+    env: { cluster_ip: '10.0.0.1', log_server_ip: '10.0.0.9' },
+    cluster: { product: 'HCI', node_count: 1, solutions: '解决方案A' },
+    nodes: [
+      {
+        node_id: 1,
+        manage_ip: '10.0.0.17',
+        status: 'normal',
+        product_version: '8.0.0',
+        location: '机柜A',
+        esn: 'ESN-17',
+      },
+    ],
+  });
 }
 
 async function mountTab() {
@@ -154,6 +171,7 @@ beforeEach(() => {
   fetchFloorTopologyMock.mockReset();
   fetchStorageTopologyMock.mockReset();
   fetchHardwareServerMock.mockReset();
+  fetchHardwareEnvMock.mockReset();
   serverDetailCache.clear();
   mockDialog();
 });
@@ -273,11 +291,8 @@ describe('RoomTab', () => {
     wrapper.unmount();
   });
 
-  it('服务器详情环境名链接调用 showDetailEnvDetail 并关闭设备弹窗', async () => {
+  it('服务器详情环境名链接关闭设备弹窗并打开环境详情弹窗', async () => {
     happyMocks();
-    const showDetailEnvDetail = vi.fn();
-    (window as unknown as { showDetailEnvDetail?: typeof showDetailEnvDetail }).showDetailEnvDetail =
-      showDetailEnvDetail;
     const wrapper = await mountTab();
     const cell = serverCell('10.0.0.17');
     cell.click();
@@ -286,9 +301,14 @@ describe('RoomTab', () => {
     const link = dialogEl().querySelector('.env-link') as HTMLElement | null;
     expect(link).not.toBeNull();
     link?.click();
-    expect(showDetailEnvDetail).toHaveBeenCalledWith('10.0.0.1');
+    await flushPromises();
     expect(dialogEl().hasAttribute('open')).toBe(false);
-    delete (window as unknown as { showDetailEnvDetail?: unknown }).showDetailEnvDetail;
+    const envModal = document.querySelector('#env-detail-modal') as HTMLDialogElement | null;
+    expect(envModal).not.toBeNull();
+    expect(envModal?.hasAttribute('open')).toBe(true);
+    expect(fetchHardwareEnvMock).toHaveBeenCalledWith('10.0.0.1', expect.any(AbortSignal));
+    expect(envModal?.textContent || '').toContain('环境详情');
+    expect(envModal?.textContent || '').toContain('解决方案A');
     wrapper.unmount();
   });
 

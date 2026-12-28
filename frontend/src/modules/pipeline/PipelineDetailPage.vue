@@ -22,6 +22,7 @@ import {
   legacyErrorText,
   syncPipelineBuildsById,
 } from '../../api/pipeline';
+import { openIssueDraft } from '../issues/issueDraft';
 import {
   CASE_PAGE_SIZE_OPTIONS,
   DEFAULT_CASE_PAGE_SIZE,
@@ -704,27 +705,17 @@ function openIssueModalWithDom(payload: {
   description: string;
   failureId: string;
 }): void {
-  const setInputValue = (id: string, value: string): void => {
-    const element = document.getElementById(id);
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-      element.value = value;
-    }
-  };
-  setInputValue('issue-source-type', 'failure');
-  setInputValue('issue-base-url', payload.baseUrl);
-  setInputValue('issue-project', payload.project);
-  setInputValue('issue-title', payload.title);
-  setInputValue('issue-assignee', payload.assignee);
-  setInputValue('issue-labels', payload.labels);
-  setInputValue('issue-description', payload.description);
-  setInputValue('issue-failure-id', payload.failureId);
-  const submitButton = document.getElementById('issue-submit-btn');
-  if (submitButton instanceof HTMLButtonElement) {
-    submitButton.disabled = false;
-    submitButton.textContent = '创建';
-  }
-  const modal = document.getElementById('issue-modal');
-  if (modal) modal.classList.add('on');
+  openIssueDraft({
+    sourceType: 'failure',
+    failureId: payload.failureId,
+    title: payload.title,
+    description: payload.description,
+    baseUrl: payload.baseUrl,
+    project: payload.project,
+    assignee: payload.assignee,
+    labels: payload.labels,
+    loadConfig: false,
+  });
 }
 
 async function submitFailureIssue(

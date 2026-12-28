@@ -221,11 +221,6 @@ export interface BatchMoveResult {
   [key: string]: unknown;
 }
 
-export interface ResolveCredentialResult {
-  secret?: string;
-  [key: string]: unknown;
-}
-
 export interface IssueCreateResult {
   web_url?: string;
   message?: string;
@@ -361,41 +356,7 @@ export function getPipelineFailureIssueTemplate(failureId: number | string, sign
 
 // ==================== 凭据解析/保存（GitLab Token） ====================
 
-/**
- * 凭据地址：保留协议/端口/路径，后端 normHost 会统一归一化；
- * 纯域名保存时由后端返回 NO_SCHEME 提示，不能在前端截成 hostname。
- */
-function credentialHost(baseUrl: string): string {
-  return baseUrl.trim();
-}
-
-/** 解析服务端保存的凭据 GET /api/credentials/resolve?host=... */
-export async function resolveCredentialFromServer(baseUrl: string): Promise<string | null> {
-  const host = credentialHost(baseUrl);
-  try {
-    const result = await apiJson<ResolveCredentialResult>(
-      '/api/credentials/resolve',
-      { method: 'GET', query: { host }, parse: 'json-safe', validate: () => null },
-    );
-    return result && result.secret ? String(result.secret) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** 保存凭据到服务端 POST /api/credentials */
-export async function saveCredentialToServer(baseUrl: string, secret: string): Promise<void> {
-  await apiJson<LegacyResponse>('/api/credentials', {
-    method: 'POST',
-    body: { provider: 'gitlab', host: credentialHost(baseUrl), secret, label: 'default', scope: 'read', is_default: true },
-    parse: 'json-safe',
-    validate: (body, ok, status) => {
-      const data = body as LegacyResponse | null;
-      if (ok && data && data.success === true) return null;
-      return fieldText(body, ['message', 'error', 'msg', 'detail']) || `保存失败（HTTP ${status}）`;
-    },
-  });
-}
+export { resolveCredentialFromServer, saveCredentialToServer } from './credentials';
 
 // ==================== 流水线同步 / CRH ====================
 

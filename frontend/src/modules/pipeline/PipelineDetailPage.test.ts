@@ -33,6 +33,12 @@ const apiMocks = vi.hoisted(() => ({
   dialogWarning: vi.fn(),
 }));
 
+const issueDraftMocks = vi.hoisted(() => ({
+  openIssueDraft: vi.fn(),
+}));
+
+vi.mock('../issues/issueDraft', () => ({ ...issueDraftMocks }));
+
 vi.mock('naive-ui', async () => {
   const { defineComponent, h } = await import('vue');
   return {
@@ -415,7 +421,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   document
-    .querySelectorAll('#page-pipeline-detail, #page-cache, #issue-modal')
+    .querySelectorAll('#page-pipeline-detail, #page-cache')
     .forEach((element) => element.remove());
   Reflect.deleteProperty(window, 'getPageParams');
   Reflect.deleteProperty(window, 'ConsoleRouter');
@@ -950,30 +956,8 @@ describe('PipelineDetailPage · 测试套详情', () => {
     w.unmount();
   });
 
-  it('提交 Issue：已有 failureId 时拉取模板并回填共享弹窗', async () => {
-    const modal = document.createElement('div');
-    modal.id = 'issue-modal';
-    const fieldIds = [
-      'issue-source-type',
-      'issue-base-url',
-      'issue-project',
-      'issue-title',
-      'issue-assignee',
-      'issue-labels',
-      'issue-description',
-      'issue-failure-id',
-    ];
-    for (const id of fieldIds) {
-      const input = document.createElement('input');
-      input.id = id;
-      modal.appendChild(input);
-    }
-    const submit = document.createElement('button');
-    submit.id = 'issue-submit-btn';
-    submit.disabled = true;
-    modal.appendChild(submit);
-    document.body.appendChild(modal);
-
+  it('提交 Issue：已有 failureId 时拉取模板并打开统一 Issue 弹窗', async () => {
+    issueDraftMocks.openIssueDraft.mockClear();
     const w = await mountActivated();
     await w.find('#pipeline-case-0').trigger('click');
     const issueButton = w
@@ -987,19 +971,17 @@ describe('PipelineDetailPage · 测试套详情', () => {
     expect(apiMocks.getGitlabConfig).toHaveBeenCalled();
     expect(apiMocks.createFailureRecord).not.toHaveBeenCalled();
     expect(apiMocks.getPipelineFailureIssueTemplate).toHaveBeenCalledWith('501');
-    const valueOf = (id: string): string =>
-      (document.getElementById(id) as HTMLInputElement).value;
-    expect(valueOf('issue-source-type')).toBe('failure');
-    expect(valueOf('issue-base-url')).toBe('http://gitlab.example');
-    expect(valueOf('issue-project')).toBe('proj/name');
-    expect(valueOf('issue-title')).toBe('每日回归失败：用例A - 连接 10.0.0.1 超时');
-    expect(valueOf('issue-assignee')).toBe('李四');
-    expect(valueOf('issue-labels')).toBe('bug, auto');
-    expect(valueOf('issue-description')).toBe('模板正文');
-    expect(valueOf('issue-failure-id')).toBe('501');
-    expect(submit.disabled).toBe(false);
-    expect(submit.textContent).toBe('创建');
-    expect(modal.classList.contains('on')).toBe(true);
+    expect(issueDraftMocks.openIssueDraft).toHaveBeenCalledWith({
+      sourceType: 'failure',
+      failureId: '501',
+      title: '每日回归失败：用例A - 连接 10.0.0.1 超时',
+      description: '模板正文',
+      baseUrl: 'http://gitlab.example',
+      project: 'proj/name',
+      assignee: '李四',
+      labels: 'bug, auto',
+      loadConfig: false,
+    });
     w.unmount();
   });
 

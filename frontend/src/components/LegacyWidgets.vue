@@ -78,6 +78,10 @@ if (!customElements.get('dfx-pipeline-detail-page'))
   customElements.define('dfx-pipeline-detail-page', class extends WidgetHost {});
 if (!customElements.get('dfx-pipeline-inspection-page'))
   customElements.define('dfx-pipeline-inspection-page', class extends WidgetHost {});
+if (!customElements.get('dfx-log-detail-page'))
+  customElements.define('dfx-log-detail-page', class extends WidgetHost {});
+if (!customElements.get('dfx-inspection-detail-page'))
+  customElements.define('dfx-inspection-detail-page', class extends WidgetHost {});
 if (!customElements.get('dfx-ai-assistant-page'))
   customElements.define('dfx-ai-assistant-page', class extends WidgetHost {});
 if (!customElements.get('dfx-settings-page'))
@@ -102,6 +106,8 @@ import MonitorProcessesPage from '../modules/monitoring/MonitorProcessesPage.vue
 import TestSuitePage from '../modules/pipeline/TestSuitePage.vue';
 import PipelineDetailPage from '../modules/pipeline/PipelineDetailPage.vue';
 import PipelineInspectionPage from '../modules/pipeline/PipelineInspectionPage.vue';
+import LogDetailPage from '../modules/pipeline/LogDetailPage.vue';
+import InspectionDetailPage from '../modules/pipeline/InspectionDetailPage.vue';
 import AiAssistantPage from '../modules/ai-assistant/AiAssistantPage.vue';
 import SettingsPage from '../modules/settings/SettingsPage.vue';
 import { NButton, NCard, NEmpty, NSpin, NStatistic } from 'naive-ui';
@@ -126,10 +132,23 @@ function onOpsTimeRangeChange(
   host.dispatchEvent(new CustomEvent('ops-ai-time-change', { bubbles: true, detail: v }));
 }
 
-/** 人员页「查看测试套」：复用 legacy 的 showSuitesForOwner（切页 + 填筛选） */
-function onPersonnelOpenSuites(name: string) {
-  const fn = (window as unknown as { showSuitesForOwner?: (n: string) => void }).showSuitesForOwner;
-  if (typeof fn === 'function') fn(name);
+/** 人员页「查看测试套」：切到流水线页并打开测试套视图（原 detail-actions.js showSuitesForOwner） */
+function onPersonnelOpenSuites(ownerName: string) {
+  const router = window.ConsoleRouter;
+  if (router && typeof router.go === 'function') router.go('test-suite');
+  else window.switchPage?.('test-suite');
+  window.setTimeout(() => {
+    void window.testSuiteSwitchTab?.('suite');
+    const ownerFilter = document.getElementById('ts-suite-owner-filter') as HTMLInputElement | null;
+    if (
+      ownerFilter &&
+      Array.isArray(window.testSuiteSuiteAllData) &&
+      window.testSuiteSuiteAllData.length > 0
+    ) {
+      ownerFilter.value = ownerName;
+      window.loadTestSuiteSuiteData?.();
+    }
+  }, 100);
 }
 
 const icons = {
@@ -199,6 +218,8 @@ function hostAttr(host: HTMLElement, key: 'start' | 'end' | 'preset'): string {
     <TestSuitePage v-else-if="host.localName === 'dfx-test-suite-page'" />
     <PipelineDetailPage v-else-if="host.localName === 'dfx-pipeline-detail-page'" />
     <PipelineInspectionPage v-else-if="host.localName === 'dfx-pipeline-inspection-page'" />
+    <LogDetailPage v-else-if="host.localName === 'dfx-log-detail-page'" />
+    <InspectionDetailPage v-else-if="host.localName === 'dfx-inspection-detail-page'" />
     <AiAssistantPage v-else-if="host.localName === 'dfx-ai-assistant-page'" />
     <SettingsPage v-else-if="host.localName === 'dfx-settings-page'" />
     <SmartTable

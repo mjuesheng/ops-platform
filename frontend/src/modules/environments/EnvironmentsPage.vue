@@ -330,7 +330,7 @@
       <HardwareTab v-if="activeTab === 'hardware'" />
     </div>
     <div id="env-tab-room" v-show="activeTab === 'room'" class="env-tab-panel">
-      <RoomTab v-if="activeTab === 'room'" />
+      <RoomTab v-if="activeTab === 'room'" :envs="envs" />
     </div>
 
     <EnvDrawer
@@ -1607,9 +1607,6 @@ async function reload(): Promise<void> {
         remaining: Number(capData.remaining) || 0,
         percent: Number(capData.percent) || 0,
       };
-    }
-    if (window.detailAllData && typeof window.detailAllData === 'object') {
-      window.detailAllData.envs = list;
     }
     if (!acgProduct.value) {
       const ips = new Set<string>();

@@ -194,6 +194,12 @@ export interface HardwareEnvDetail {
   alerts?: EnvRecord['alerts'];
 }
 
+export interface HardwareNodeDetail {
+  [key: string]: unknown;
+  esn?: string;
+  error?: string;
+}
+
 export interface RunningUpgradeRecord {
   id: string | number;
   cluster_ip: string;
@@ -625,6 +631,26 @@ export async function fetchHardwareEnv(
         if (!ok || record.success === false || record.error) {
           return record.error || `请求失败（HTTP ${status}）`;
         }
+        return null;
+      },
+    },
+  );
+  return body ?? {};
+}
+
+/** 节点硬件详情：GET /api/hardware/node/:esn（失败响应里的 error 由调用方内联展示） */
+export async function fetchHardwareNode(
+  esn: string,
+  signal?: AbortSignal,
+): Promise<HardwareNodeDetail> {
+  const body = await apiJson<HardwareNodeDetail>(
+    `/api/hardware/node/${encodeURIComponent(esn)}`,
+    {
+      signal,
+      parse: 'json-safe',
+      validate: (parsed, ok, status) => {
+        const record = (parsed ?? {}) as { error?: string };
+        if (!ok && !record.error) return `请求失败（HTTP ${status}）`;
         return null;
       },
     },

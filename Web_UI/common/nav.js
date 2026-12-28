@@ -344,10 +344,10 @@ function destroyOps() {
 }
 
 function initLogDetail() {
-    if (typeof initLogDetailPage === 'function') initLogDetailPage();
+    if (document.querySelector('dfx-log-detail-page')) window.dispatchEvent(new Event('log-detail-activate'));
 }
 function destroyLogDetail() {
-    if (typeof destroyLogDetailPage === 'function') destroyLogDetailPage();
+    if (document.querySelector('dfx-log-detail-page')) window.dispatchEvent(new Event('log-detail-deactivate'));
 }
 
 function initPipelineDetail() {
@@ -381,10 +381,10 @@ function destroyAIAssistant() {
 
 
 function initInspectionDetail() {
-    if (typeof initInspectionDetailPage === 'function') initInspectionDetailPage();
+    if (document.querySelector('dfx-inspection-detail-page')) window.dispatchEvent(new Event('inspection-detail-activate'));
 }
 function destroyInspectionDetail() {
-    if (typeof destroyInspectionDetailPage === 'function') destroyInspectionDetailPage();
+    if (document.querySelector('dfx-inspection-detail-page')) window.dispatchEvent(new Event('inspection-detail-deactivate'));
 }
 
 function initPipelineInspection() {
@@ -399,45 +399,6 @@ function initTestclawDetail() {
 }
 function destroyTestclawDetail() {
     if (typeof destroyTestclawDetailPage === 'function') destroyTestclawDetailPage();
-}
-
-// ==================== 通用模态框函数 ====================
-
-/**
- * 关闭详情信息模态框（detail-info-modal 在 app.html 中定义，多个页面共享）
- * 注意：弹窗可能用 'show' 或 'on' 类打开，关闭时需同时移除两个类
- */
-function closeDetailInfoModal() {
-    const modal = document.getElementById('detail-info-modal');
-    if (modal) {
-        modal.classList.remove('on');
-        modal.classList.remove('show');
-    }
-}
-
-/**
- * 关闭Issue创建模态框（issue-modal 在 app.html 中定义）
- * 注意：弹窗可能用 'show' 或 'on' 类打开，关闭时需同时移除两个类
- * 参见 CSS: .modal.show,.modal.on{display:flex}
- */
-function closeIssueModal() {
-    const modal = document.getElementById('issue-modal');
-    if (modal) {
-        modal.classList.remove('on');
-        modal.classList.remove('show');
-    }
-}
-
-/**
- * 关闭Token输入模态框（token-modal 在 app.html 中定义）
- * 注意：弹窗可能用 'show' 或 'on' 类打开，关闭时需同时移除两个类
- */
-function closeTokenModal() {
-    const modal = document.getElementById('token-modal');
-    if (modal) {
-        modal.classList.remove('on');
-        modal.classList.remove('show');
-    }
 }
 
 // ==================== 工具函数 ====================
@@ -637,4 +598,3 @@ function toggleTheme() {
     applyTheme(next);
     localStorage.setItem(THEME_KEY, next);
 }
-

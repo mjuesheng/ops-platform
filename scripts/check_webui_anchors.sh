@@ -45,7 +45,17 @@ if [ -s "$APP" ] && grep -q '</html>' "$APP"; then ok "app.html 完整"; else ba
 
 need "流水线页面元素" '<dfx-test-suite-page'
 need_asset "流水线样式" 'css/pages.css'
-need_asset "Issue 弹窗脚本" 'pages/issue-shared.js'
+need_absent "已迁移 通用 Issue 弹窗脚本" 'pages/issue-shared.js'
+need_absent "已迁移 详情动作脚本" 'pages/detail-actions.js'
+need_absent "已迁移 批量操作脚本" 'pages/batch-ops.js'
+need_absent "已迁移 批量操作弹窗" 'batch-ops-modal'
+need_absent "已下线 GitLab Token 弹窗" 'gitlab-token-modal'
+need_absent "已迁移 日志详情脚本" 'pages/log-detail.js'
+need_absent "已迁移 巡检详情脚本" 'pages/inspection-detail.js'
+need_absent "已迁移 日志详情旧弹窗" 'id="detail-info-modal"'
+need_absent "已迁移 巡检项详情旧弹窗" 'id="item-detail-modal"'
+need "日志详情页元素" '<dfx-log-detail-page'
+need "巡检详情页元素" '<dfx-inspection-detail-page'
 
 need "页面容器 运维看板" 'id="page-dashboard"'
 need "页面容器 流水线" 'id="page-test-suite"'
@@ -57,7 +67,6 @@ need "页面容器 DFX计划" 'id="page-test-plan"'
 # 环境升级页由 pages/platform-upgrade.js 动态渲染，没有静态容器，用脚本引用兜底
 need_asset "升级脚本" 'pages/platform-upgrade.js'
 
-need "版本号 issue-shared.js" 'pages/issue-shared.js?v='
 need "版本号 pages.css" 'css/pages.css?v='
 need "版本号 utils.js" 'common/utils.js?v='
 

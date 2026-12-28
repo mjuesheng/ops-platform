@@ -11,6 +11,7 @@ import { Server, X } from 'lucide-vue-next';
 import { fetchEnvironmentNodes, fetchHardwareEnv, fetchImportedNodes } from '../../api/environments';
 import type { EnvNodeRecord, EnvRecord, HardwareEnvDetail } from '../../api/environments';
 import { isAcgEnv, nodeStatusLabel, normalizeProductName } from './environmentsModel';
+import NodeHardwarePanel from './NodeHardwarePanel.vue';
 
 const props = defineProps<{
   env: EnvRecord | null;
@@ -51,7 +52,6 @@ interface AcgNodeRow {
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const hardwarePanelRef = ref<HTMLElement | null>(null);
-const hardwareContentRef = ref<HTMLElement | null>(null);
 
 const detail = ref<HardwareEnvDetail>({});
 const detailFailed = ref(false);
@@ -63,6 +63,7 @@ const nodeImportedSubset = ref(false);
 const displayNodes = ref<EnvNodeRecord[]>([]);
 const hardwareNodes = ref<EnvNodeRecord[]>([]);
 const hardwareVisible = ref(false);
+const hardwareEsn = ref('');
 
 let controller: AbortController | null = null;
 let timeoutTimer: number | undefined;
@@ -244,17 +245,8 @@ function openHardware(esn: string) {
 
 async function loadHardware(esn: string) {
   hardwareVisible.value = true;
+  hardwareEsn.value = esn;
   await nextTick();
-  const content = hardwareContentRef.value;
-  if (!content) return;
-  const next = document.createElement('div');
-  content.replaceChildren(next);
-  const showNodeHardware = (
-    window as unknown as {
-      showNodeHardware?: (esn: string, view?: { content?: HTMLElement }) => void;
-    }
-  ).showNodeHardware;
-  showNodeHardware?.(esn, { content: next });
   hardwarePanelRef.value?.scrollIntoView?.({ block: 'nearest' });
 }
 
@@ -308,7 +300,7 @@ function resetState() {
   displayNodes.value = [];
   hardwareNodes.value = [];
   hardwareVisible.value = false;
-  hardwareContentRef.value?.replaceChildren();
+  hardwareEsn.value = '';
 }
 
 function cancelLoad() {
@@ -571,7 +563,9 @@ onBeforeUnmount(() => {
           class="env-drawer-section env-drawer-hardware"
         >
           <h3>节点硬件详情</h3>
-          <div ref="hardwareContentRef" class="env-drawer-hardware-content"></div>
+          <div class="env-drawer-hardware-content">
+            <NodeHardwarePanel :esn="hardwareEsn" embedded />
+          </div>
         </section>
       </template>
     </div>

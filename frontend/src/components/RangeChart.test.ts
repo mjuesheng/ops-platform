@@ -77,4 +77,33 @@ describe('RangeChart 图例选择', () => {
     expect(seriesNamesOfLastOption()).toEqual(['net', 'mem']);
     w.unmount();
   });
+
+  it('多序列 tooltip 限制在图表内并按图表高度限高滚动', async () => {
+    const w = mount(RangeChart, {
+      props: { series: makeSeries('net'), height: 240 },
+    });
+    await flushPromises();
+
+    const options = setOption.mock.calls[setOption.mock.calls.length - 1][0] as {
+      tooltip: { confine: boolean; enterable: boolean; extraCssText: string };
+    };
+    expect(options.tooltip.confine).toBe(true);
+    expect(options.tooltip.enterable).toBe(true);
+    expect(options.tooltip.extraCssText).toContain('max-height: 192px');
+    expect(options.tooltip.extraCssText).toContain('overflow-y: auto');
+    w.unmount();
+  });
+
+  it('图表过矮时 tooltip 最大高度保留最小可读高度', async () => {
+    const w = mount(RangeChart, {
+      props: { series: makeSeries('net'), height: 100 },
+    });
+    await flushPromises();
+
+    const options = setOption.mock.calls[setOption.mock.calls.length - 1][0] as {
+      tooltip: { extraCssText: string };
+    };
+    expect(options.tooltip.extraCssText).toContain('max-height: 120px');
+    w.unmount();
+  });
 });

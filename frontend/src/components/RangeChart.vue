@@ -95,12 +95,17 @@ function render() {
   const visible = props.series
     .map((point, index) => ({ point, index }))
     .filter(({ index }) => !hidden.value.has(index));
+  const maxHeight = Math.max(120, props.height - 48);
   chart?.setOption(
     {
       animation: !matchMedia('(prefers-reduced-motion: reduce)').matches,
       grid: { left: 52, right: 22, top: 14, bottom: 28 },
       tooltip: {
         trigger: 'axis',
+        // 多序列时 tooltip 会超出图表高度并盖住相邻面板：限制在图表内并限高滚动
+        confine: true,
+        enterable: true,
+        extraCssText: `box-sizing: border-box; max-height: ${maxHeight}px; overflow-y: auto; overscroll-behavior: contain;`,
         backgroundColor: css.getPropertyValue('--panel').trim(),
         borderColor: line,
         textStyle: { color: css.getPropertyValue('--text').trim() },

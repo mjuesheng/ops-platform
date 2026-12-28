@@ -58,28 +58,22 @@ dfx-ops-console/
 │   └── common/                # 公共组件
 │
 ├── Service/                   # 后端服务
-│   ├── api_server/            # API 服务 (端口 80)
+│   ├── api_server/            # API 服务
 │   │   ├── server.js          # 服务入口
-│   │   └ api/                 # API 路由
+│   │   └── modules/           # 认证、监控、平台监控与升级模块
 │   ├── dfx_platform/          # DFX 平台模块
 │   │   ├── ops.js             # 运维 API
 │   │   ├── dashboard.js       # 仪表盘 API
 │   │   ├── pipeline.js        # 流水线 API
-│   │   └ detail.js            # 详情 API
-│   ├── dfx_opr/               # DFX 操作脚本 (Python)
-│   │   └ scripts/
-│   │       └ main.py          # 巡检主脚本
-│   │       └ common/tools/    # 工具模块
+│   │   └ test_scene.js        # 测试场景 API
 │   ├── export_service/        # 外部服务模块
 │   │   ├── gitlab.js          # GitLab 服务
 │   │   ├── collect.js         # 采集服务
-│   │   ├── perf_db.js         # 性能数据库服务
 │   │   ├── hardware_api.js    # 硬件信息平台 API 客户端
 │   │   ├── hardware_db.js     # 硬件数据服务（API 数据源，映射旧库字段契约）
 │   │   ├── inspection_service.js # 巡检服务
 │   ├── scheduler/             # 定时任务调度
 │   │   ├── collect_scheduler.js # 采集调度器
-│   ├── result_server/         # 结果文件服务
 │   └ utils/                   # 工具模块
 │       └ logger.js           # 日志模块
 │
@@ -88,7 +82,9 @@ dfx-ops-console/
 │   ├── database.yaml          # 数据库配置
 │   ├── gitlab.yaml            # GitLab 配置
 │   ├── collect.yaml           # 采集配置
-│   ├── schedule.yaml          # 定时任务配置
+│   ├── inspect.yaml           # 巡检调度配置
+│   ├── pipeline.yaml          # 流水线同步配置
+│   ├── issue_sync.yaml        # 问题同步配置
 │   ├── log.yaml               # 日志配置
 │   ├── alert.yaml             # 告警通知配置
 │   ├── crh.yaml               # CRH平台认证配置
@@ -97,22 +93,9 @@ dfx-ops-console/
 │   └ index.js                 # 配置加载模块
 │
 ├── database/                  # 数据库脚本
-│   ├── schema.sql             # 表结构定义
-│   ├── init_data.sql          # 初始数据
-│
-├── references/                # 功能扩展模块
-│   ├── issue_creation/        # Issue 创建功能
-│   ├── pipeline/              # 流水线同步
-│   ├── testcase/              # 测试用例管理
-│   ├── result_analysis/       # 结果分析
-│   └ skill_accumulation/      # 技能积累
-│
-├── skills/                    # Skill 目录
-│   └ gitlab-issue/            # GitLab Issue Skill
-│
-├── deploy/                    # 部署脚本
-│   ├── dfx-ops-console.service   # systemd 服务文件
-│   ├── dfx-ops-console-debug.service # 调试模式服务
+│   ├── schema.sql             # 初始表结构
+│   ├── migrate.js             # 迁移执行器
+│   └── migrations/            # 增量迁移
 │
 ├── scripts/                   # 辅助脚本
 │
@@ -128,12 +111,14 @@ dfx-ops-console/
 
 ### 后端
 - **Node.js**: Express.js REST API
-- **Python**: 巡检脚本（日志获取、去重处理）
+- **Python**: 仅用于部分独立运维脚本，不是 API 主链路
 - **MySQL**: 数据存储
 
 ### 前端
-- **原生 JavaScript**: 无框架依赖
-- **Bootstrap**: UI 组件
+- **Vue 3 + TypeScript**: 主要应用框架
+- **Vite**: 构建工具
+- **Pinia + Vue Router + Naive UI + ECharts**: 状态、路由、组件和图表
+- **Web_UI**: 仍保留部分旧版 JavaScript 页面，正在逐步迁移
 
 ### 外部依赖
 - **GitLab API**: 流水线同步、Issue 创建
@@ -157,7 +142,8 @@ dfx-ops-console/
 
 | 服务 | 端口 | 说明 |
 |------|------|------|
-| API 服务 | 80 | 正式端口 |
+| API 服务 | 18091 | 当前配置的正式端口，可通过环境变量覆盖 |
+| API 重定向 | 80 | 配置文件中的重定向端口，是否启用取决于部署方式 |
 | API 服务 | 8099 | 调试端口 (--debug) |
 
 ## 快速开始
@@ -168,7 +154,7 @@ dfx-ops-console/
 # Node.js 依赖
 npm install
 
-# Python 依赖 (巡检功能)
+# 可选的 Python 运维脚本依赖，只有执行对应脚本时才需要
 pip install requests rsa pymysql
 ```
 
@@ -194,8 +180,8 @@ npm start
 # 调试模式
 node Service/api_server/server.js --debug
 
-# systemd 服务
-systemctl start dfx-ops-console
+# 直接启动 API 服务
+node Service/api_server/server.js
 ```
 
 ### 创建日志目录
@@ -207,7 +193,13 @@ mkdir -p /var/log/dfx-ops-console/inspections
 
 ## 定时任务
 
-通过 `config/schedule.yaml` 配置：
+调度配置分散在以下文件中：
+
+- `config/collect.yaml`：日志采集
+- `config/inspect.yaml`：环境巡检
+- `config/pipeline.yaml`：流水线同步
+- `config/issue_sync.yaml`：问题同步
+- `config/monitor.yaml`：资源泄露检测和监控健康检查
 
 | 任务 | 默认时间 | 说明 |
 |------|---------|------|

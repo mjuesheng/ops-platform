@@ -21,9 +21,9 @@ dfx-ops-console 是一个运维管理平台，提供以下功能：
 
 ### 2.1 系统要求
 - 操作系统: Linux (CentOS/Ubuntu)
-- Node.js: v18+ (推荐 v20+)
+- Node.js: v18+（前端构建建议使用当前 LTS）
 - MySQL: 5.7+ 或 8.0+
-- Python: 3.8+ (巡检脚本依赖)
+- Python: 3.8+（仅执行仓库中的独立 Python 运维脚本时需要）
 
 ### 2.2 必要的访问权限
 - MySQL 数据库访问权限
@@ -32,7 +32,8 @@ dfx-ops-console 是一个运维管理平台，提供以下功能：
 - 目标测试环境 SSH/API 访问权限 (用于巡检)
 
 ### 2.3 端口要求
-- API 服务端口: 80 (正式) / 8099 (调试)
+- API 服务端口: 18091（当前配置的正式端口） / 8099（调试）
+- `config/environment.yaml` 中的 `redirect_port` 默认是 80，是否启用由实际反向代理配置决定
 - 需要确保端口未被占用且可访问
 
 ---
@@ -42,9 +43,9 @@ dfx-ops-console 是一个运维管理平台，提供以下功能：
 ### 3.1 克隆项目代码
 
 ```bash
-# 克隆代码到指定目录 (默认 /home/workspace/dfx-ops-console)
-git clone http://example.internal/00000/dfx-ops /home/workspace/dfx-ops-console
-cd /home/workspace/dfx-ops-console
+# 克隆代码到指定目录
+git clone https://github.com/mjuesheng/ops-platform.git /home/workspace/ops-platform
+cd /home/workspace/ops-platform
 ```
 
 ### 3.2 安装 Node.js 依赖
@@ -93,11 +94,11 @@ bash scripts/deploy_monitor_stack.sh
 # 运行模式：test=测试模式，production=生产模式
 mode: production
 
-# API服务正式端口（默认80）
-port: 8091
+# API服务正式端口
+port: 18091
 
 # API服务调试端口（使用--debug参数时启用）
-debug_port: 8092
+debug_port: 8099
 
 # 各服务主机地址配置
 hosts:
@@ -246,34 +247,17 @@ core_ignore_patterns:
 - `inspection_api`: 巡检 API 地址 (通常为本机)
 - `core_ignore_patterns`: Core文件忽略前缀列表
 
-### 4.5 定时任务配置 (config/schedule.yaml)
+### 4.5 定时任务配置
 
-```yaml
-# 日志采集定时任务
-collect:
-  enabled: true                    # 是否启用定时采集任务
-  cron: "0 2 * * *"                # cron表达式：每天02:00执行
-  description: 每天02:00执行采集
+调度配置分散在以下文件中：
 
-# 环境巡检定时任务
-inspect:
-  enabled: true                    # 是否启用定时巡检任务
-  cron: "0 3 * * *"                # cron表达式：每天03:00执行
-  description: 每天03:00执行巡检
+- `config/collect.yaml`：日志采集，当前默认每天 02:00
+- `config/inspect.yaml`：环境巡检，当前默认每天 03:00
+- `config/pipeline.yaml`：流水线同步，当前默认每天 04:00
+- `config/issue_sync.yaml`：问题同步
+- `config/monitor.yaml`：资源泄露检测和监控健康检查
 
-# 流水线同步定时任务
-pipeline_sync:
-  enabled: true
-  cron: "0 */6 * * *"
-  description: 每6小时同步流水线和构建
-```
-
-**字段说明**:
-- `cron`: cron 表达式，格式 `分钟 小时 日 月 星期`
-- 常用表达式:
-  - `0 2 * * *`: 每天 02:00
-  - `0 */6 * * *`: 每 6 小时
-  - `*/30 * * * *`: 每 30 分钟
+各文件中的 `enabled` 和 `cron` 字段控制对应任务。平台服务启动后由 API 进程内的调度检查逻辑执行这些任务。
 
 ### 4.6 日志配置 (config/log.yaml)
 
@@ -364,10 +348,13 @@ settings:
 mysql -u <DB_USER> -p<DB_PASSWORD> -h <MYSQL_HOST_IP> < database/schema.sql
 ```
 
-### 5.2 初始化基础数据 (可选)
+### 5.2 执行数据库迁移
+
+服务启动时会自动检查并执行 `database/migrations` 中的待执行迁移。部署前也可以手工查看或执行：
 
 ```bash
-mysql -u <DB_USER> -p<DB_PASSWORD> -h <MYSQL_HOST_IP> < database/init_data.sql
+node database/migrate.js --env=prod --status
+node database/migrate.js --env=prod
 ```
 
 ### 5.3 数据库表说明
@@ -387,47 +374,17 @@ mysql -u <DB_USER> -p<DB_PASSWORD> -h <MYSQL_HOST_IP> < database/init_data.sql
 
 ## 6. 服务部署
 
-### 6.1 安装 systemd 服务文件
+### 6.1 启动 API 服务
 
-项目已提供 systemd 服务配置文件 `deploy/dfx-ops-console.service`，直接复制安装即可：
+当前仓库不包含 `deploy/dfx-ops-console.service`。可以先直接启动服务，或由部署方根据实际 Node.js 路径自行创建 systemd unit：
 
 ```bash
-# 复制服务文件到 systemd 目录
-cp deploy/dfx-ops-console.service /etc/systemd/system/
-
-# 根据实际部署路径修改 WorkingDirectory（如果不是 /home/workspace/dfx-ops-console）
-# sed -i 's|/home/workspace/dfx-ops-console|/your/actual/path|g' /etc/systemd/system/dfx-ops-console.service
-```
-
-服务文件内容：
-```ini
-[Unit]
-Description=Ops Platform Service
-After=network.target
-
-[Service]
-Type=simple
-WorkingDirectory=/home/workspace/dfx-ops-console
-ExecStart=/usr/local/nodejs/bin/node Service/api_server/server.js
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
+node Service/api_server/server.js
 ```
 
 ### 6.2 启动服务
 
-```bash
-# 重载 systemd 配置
-systemctl daemon-reload
-
-# 设置开机自启
-systemctl enable dfx-ops-console
-
-# 启动服务
-systemctl start dfx-ops-console
-```
+如果部署方创建了 systemd unit，再执行对应的 `daemon-reload`、`enable` 和 `start`。当前仓库不提供该 unit 文件。
 
 ### 6.3 查看服务状态
 
@@ -453,7 +410,7 @@ systemctl status dfx-ops-console
 ### 7.1 检查 API 服务
 
 ```bash
-curl http://localhost:80/api/health
+curl http://localhost:18091/api/health
 ```
 
 预期返回:
@@ -464,12 +421,12 @@ curl http://localhost:80/api/health
 ### 7.2 检查运维统计接口
 
 ```bash
-curl http://localhost:80/api/ops/stats
+curl http://localhost:18091/api/ops/stats
 ```
 
 ### 7.3 检查前端页面
 
-访问: `http://<SERVER_IP>:80/`
+访问: `http://<SERVER_IP>:18091/`（如果部署了反向代理，也可以使用代理暴露的 80 端口）
 
 应显示运维平台首页，页面右下角有 AI 助手悬浮按钮。
 
@@ -513,7 +470,7 @@ tail -f /var/log/dfx-ops-console/api_server.log
 
 ### 8.3 定时任务不执行
 
-1. 检查定时配置: `config/schedule.yaml`
+1. 检查对应配置文件：`config/collect.yaml`、`config/inspect.yaml`、`config/pipeline.yaml`、`config/issue_sync.yaml` 或 `config/monitor.yaml`
 2. 检查 `enabled` 字段是否为 `true`
 3. 查看定时任务日志: `grep "定时任务" /var/log/dfx-ops-console/ops.log`
 
@@ -556,8 +513,8 @@ tail -f /var/log/dfx-ops-console/api_server.log
 
 ```bash
 # 1. 克隆代码
-git clone http://example.internal/00000/dfx-ops /home/workspace/dfx-ops-console
-cd /home/workspace/dfx-ops-console
+git clone https://github.com/mjuesheng/ops-platform.git /home/workspace/ops-platform
+cd /home/workspace/ops-platform
 
 # 2. 安装依赖
 npm install
@@ -576,14 +533,11 @@ mkdir -p /var/log/dfx-ops-console/inspections
 # 5. 初始化数据库
 mysql -u root -p<password> -h <mysql_host> < database/schema.sql
 
-# 6. 安装 systemd 服务
-cp deploy/dfx-ops-console.service /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable dfx-ops-console
-systemctl start dfx-ops-console
+# 6. 启动 API 服务
+node Service/api_server/server.js
 
 # 7. 验证部署
-curl http://localhost:80/api/health
+curl http://localhost:18091/api/health
 ```
 
 ---

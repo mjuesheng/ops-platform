@@ -8,7 +8,7 @@
 | 文档 | 角色 |
 |---|---|
 | `AGENTS.md`（本文件） | 全部开发规格、验收规则、变更边界、运维约定的唯一事实来源 |
-| `CLAUDE.md`、`docs/standards/开发规范.md`、`docs/standards/注意列表.md`、`docs/api/common.md` | 指针，指向本文件；不再维护规则正文 |
+| `docs/standards/开发规范.md`、`docs/standards/注意列表.md`、`docs/api/common.md` | 指针，指向本文件；不再维护规则正文 |
 | `README.md` | 项目概述、功能模块、目录结构、技术栈、启动方式参考 |
 | `DEPLOY.md` | 部署与故障排查步骤参考（其中的规范要求以本文件为准） |
 | `docs/platform-integration.md` | 平台改版说明与产品口径背景参考 |

@@ -8,12 +8,21 @@
 
 首页和 `/app.html` 使用同一套 Vue 3 + TypeScript 应用。框架入口在 `frontend/src/main.ts`，应用布局以新平台的 `App.vue`、`AppShell.vue` 为基础，使用 Vue Router、Pinia、Naive UI 和 Vite。顶栏产品库、环境归属、监控接入和升级中心使用 Vue 组件。侧栏沿用新平台的分类：观测与分析、环境与资源、运维与交付、知识与工具、团队与协作、系统管理。14 个菜单入口（含仅 HCI&SCP 可见的“问题管理”）加上详情页，共 21 个页面路由。模型库在“知识与工具”下，问题管理在“运维与交付”下。各分类可以独立收起，浏览器记住折叠偏好。旧页面通过路由组件挂载原表单和控制器，离开时调用原清理逻辑，继续使用原 Express 接口。产品范围保存在标签页 URL 中。
 
-随包提供编译资源 `Web_UI/console-assets`，按原方式启动服务即可使用。修改前端后，在 `source/frontend` 用 Node.js 24 运行 `npm ci` 和 `npm run build`。构建会先运行 TypeScript 检查，再更新原 Web_UI 目录中的 JS 和 CSS。`npm run dev` 会在源码变化时重新构建，预览沿用原 Express 服务。字体使用本机系统字体，可在 `Web_UI/css/base.css` 的 `--console-font` 统一替换。公共操作按钮、指标卡、列表分页、加载和空状态由 Naive UI 渲染。公共列表保留服务端与本地分页、可排序表头、列筛选、多选、固定列与行展开。修改历史业务表单仍在 `Web_UI` 对应页面进行。
+随包提供编译资源 `Web_UI/console-assets`，按原方式启动服务即可使用。修改前端后，在仓库根目录安装后端依赖，再进入实际的 `frontend` 目录安装前端依赖并构建：
+
+```bash
+npm ci
+cd frontend
+npm ci
+npm run build
+```
+
+构建会先运行 TypeScript 检查，再更新 `Web_UI/console-assets` 中的 JS 和 CSS。`npm run dev` 会在源码变化时重新构建，预览沿用原 Express 服务。字体使用本机系统字体，可在 `Web_UI/css/base.css` 的 `--console-font` 统一替换。公共操作按钮、指标卡、列表分页、加载和空状态由 Naive UI 渲染。公共列表保留服务端与本地分页、可排序表头、列筛选、多选、固定列与行展开。修改历史业务表单仍在 `Web_UI` 对应页面进行。
 
 ## 安装与配置
 
-1. 沿用原项目部署目录、运行用户、数据库配置和文件挂载。包内 `../sample-db/sample_db.sql` 是包含建表、删表和样例行的脱敏快照，仅用于新建的测试库。生产升级使用原数据库迁移流程。部署前保存原程序、数据库备份和当前配置。
-2. 从 `source` 运行 `npm ci` 安装锁定的依赖。原样本锁文件中的占位镜像已换为 npm 官方镜像，三处无效的脱敏版本约束恢复为各自锁定版本。
+1. 沿用实际部署目录、运行用户、数据库配置和文件挂载。当前仓库不包含 `sample-db/sample_db.sql`，新库应使用 `database/schema.sql`，已有库使用 `database/migrations` 中的迁移流程。部署前保存原程序、数据库备份和当前配置。
+2. 从仓库根目录和 `frontend` 目录分别运行 `npm ci` 安装锁定的依赖。
 3. 按原部署设置实际数据库、硬件库、IDTrust 和日志路径。原项目启动时会运行待执行的迁移。要在启动前手工检查，可先执行 `node database/migrate.js --env=prod --status` 查看记录，再执行 `node database/migrate.js --env=prod`。在调试库使用 `--env=debug`。此次增量迁移以 `20261123_` 开头，数据库用户需要已有表的读写权限、建表、修改表和创建触发器的权限。
 4. 新模块沿用原 IDTrust 的认证回调。设置 `OPS_PLATFORM_ADMIN_IDS` 和 `OPS_PLATFORM_OPERATOR_IDS`，各值为逗号分隔的已认证身份（IDTrust 返回的 name）。管理员可维护环境归属，操作员可提交接入和升级，其他已认证用户可以查看。配置完成后重启 API 服务。
 5. 在顶部“环境归属”核对原环境，或点击“从硬件库同步未归属环境”。自动同步使用真实硬件产品字段。有冲突、缺少产品字段或产品未知的记录留给管理员核对。

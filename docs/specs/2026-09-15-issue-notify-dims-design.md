@@ -1,5 +1,8 @@
 # issue 事件监听与 DIM 通知 — 设计文档
 
+> 状态：历史设计方案。本文描述的是拟实施的结构，不代表当前仓库已经包含对应功能。当前未发现 `Service/export_service/issue_notify_scheduler.js`，请以实际代码和 `docs/api` 为准。
+
+
 ## 一、需求
 
 扫描 `config/gitlab.yaml` 的 `issue_repos` 配置的仓库，当 issue 发生以下事件时，通过 DIM（example.internal，bot=DFX运维助手）发通知：

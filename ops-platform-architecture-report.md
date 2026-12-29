@@ -5,11 +5,10 @@
 - 仓库：`https://github.com/mjuesheng/ops-platform.git`
 - 本地目录：`/Users/shengjue/Documents/projects/ops-platform`
 - 分析分支：`main`
-- 远端提交：`011aba46b1b2619688feaff4e320e6516c9cffee`
+- 远端提交：`5af302185cd9e8690af7ce08d2b56736b2c8ae38`
 - 证据格式：`相对路径:起始行-结束行`
 - 本报告只新增本文件，未修改业务代码、配置或测试。
-
-由于当前环境的 SSH 端口 22 被限制，HTTPS 连接也出现 DNS/超时问题，本地代码是通过 GitHub 官方 codeload 归档恢复的同一 `main` 提交。仓库已设置 `origin`，但本地 Git 提交是快照提交，不包含远端原始提交历史。
+- 本次复评通过 `git fetch origin main` 后快进更新，本地 `main` 与 `origin/main` 均指向上述提交。
 
 ## 2. 项目定位与核心功能
 
@@ -54,7 +53,7 @@ Ops Platform 是面向 HCI、SCP、ACG 等测试环境的综合运维平台。RE
 | `config` | YAML 配置和 `config/index.js` 配置加载、缓存、模式切换 |
 | `database` | `schema.sql`、迁移文件和迁移执行器 |
 | `frontend/src` | Vue 业务模块、API 层、组件和状态管理 |
-| `Web_UI` | 旧版 JavaScript 页面、公共组件、静态资源和 Vue 构建产物 |
+| `Web_UI` | 应用壳、公共脚本、页面宿主、静态资源和 Vue 构建产物 |
 | `tests` | API、E2E、平台级和回归测试 |
 | `docs` | API、设计、规范和实施计划文档 |
 
@@ -179,7 +178,7 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 | **P1** | 服务启动自动执行数据库迁移，见 `Service/api_server/server.js:160-170`。迁移文件按文件名排序执行，见 `database/migrate.js:130-143`。 | 降低生产发布期间的不可控变更风险 | 数据库发布流程 | 需要独立 migration job 和回滚策略 |
 | **P1** | 所有 JSON 和 URL 编码请求体统一允许 `50mb`，见 `Service/api_server/server.js:72-76`。 | 降低大请求带来的内存和 DoS 风险 | Express API、上传和报告接口 | 需要按接口设定大小上限 |
 | **P1** | SSH 远程执行位于 API 业务进程，见 `Service/export_service/inspection_service.js:30-64`。升级、监控安装和巡检都依赖同步的网络任务模型。 | 提升 API 并发和故障隔离 | 巡检、升级、监控安装 | 引入 worker 后需要处理任务状态迁移 |
-| **P2** | Vue 新前端与旧版 `Web_UI` 页面并存。Vue 构建输出到旧静态目录，见 `frontend/vite.config.mjs:5-20`，入口仍由 `Web_UI/app.html` 同时加载旧脚本和 `console-assets/console.js`。 | 降低双重维护和迁移复杂度 | 全部 Web UI | 需要逐页迁移和兼容旧链接 |
+| **P2** | 页面主体已迁入 Vue，但应用壳仍通过 `Web_UI/app.html` 的页面宿主和 `LegacyWidgets.vue` 的 Teleport 桥接旧 DOM 生命周期，见 `Web_UI/app.html:69-181`、`frontend/src/components/LegacyWidgets.vue:145-191`。 | 降低双重维护和迁移复杂度 | 全部 Web UI | 需要逐步收口页面宿主和桥接协议 |
 | **P2** | 硬件适配层保留大量旧字段和旧状态映射，见 `Service/export_service/hardware_db.js:14-19` 和 `Service/export_service/hardware_adapter.js:8-19`。 | 逐步统一领域模型 | 环境、监控和巡检 | 需要定义新旧契约切换周期 |
 | **P2** | 未发现 OpenAPI/Swagger 机器可读规范，发现的是 Markdown API 文档，例如 `docs/api/README.md` 和 `docs/api/monitor.md`。 | 支持契约校验和客户端生成 | API 消费者和测试 | 初始整理成本较高 |
 | **P2** | `package.json:23-39` 未发现 Redis、Kafka、RabbitMQ、BullMQ 等消息队列依赖，长任务主要依赖数据库状态和进程内定时器。 | 改善任务重试、限流和水平扩展 | AI、采集、升级、审核 | 增加队列组件会提高部署复杂度 |
@@ -204,3 +203,37 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 - 未连接真实 MySQL、GitLab、硬件平台、Prometheus、OpenClaw 或 CSC，因此未验证真实运行时性能、数据一致性和外部接口可用性。
 - 未安装依赖、未执行完整测试套件、未执行生产部署。
 - 性能瓶颈和扩展性判断基于静态代码、配置、模块规模和调用关系，不能替代压测结论。
+
+## 11. 最新远端代码复评
+
+### 11.1 版本与迁移状态
+
+- 当前本地分支已与 `origin/main` 同步到 `5af3021`，最近的迁移提交包括运维页 Vue 迁移、AI 运维详情页 Vue 迁移和旧平台桥脚本清理。
+- `Web_UI/pages/batch-ops.js`、`detail-actions.js`、`inspection-detail.js`、`log-detail.js`、`ops.js`、`testclaw-detail.js` 等旧页面脚本已从仓库删除。页面入口保留在 `Web_UI/app.html:69-181`，由 `frontend/src/components/LegacyWidgets.vue:145-191` 分发到 Vue 组件。
+- 路由由 `frontend/src/app/router.ts:29-60` 创建，旧页面名从 `window.legacyConsole.names` 动态注册。`Web_UI/common/nav.js:205-228` 仍承担页面宿主移动和进入/离开事件派发，因此目前属于 Vue 页面与兼容桥并存的过渡架构。
+
+### 11.2 复评问题清单
+
+| 优先级 | 问题与证据 | 优化建议 | 预期收益 | 影响范围 | 实施风险 |
+|---|---|---|---|---|---|
+| **P1** | 运维环境接口将环境记录整体展开，并额外返回硬件库密码 `node_password`，见 `Service/dfx_platform/ops.js:837-917`。服务入口直接挂载 `opsRouter`，未看到统一的 `platformSession.authorize`，见 `Service/api_server/server.js:225-240`。前端接口类型和 AI 参数组装也明确接收并使用多类密码，见 `frontend/src/api/ops.ts:252-259`、`frontend/src/modules/ops/opsAiModel.ts:318-337`。 | 将环境列表改为只返回展示字段。凭据按一次性、最小权限的动作接口读取，并按用户、环境归属和操作角色校验，同时记录审计日志。 | 减少浏览器、网络抓包和前端状态中的凭据暴露面。 | 运维页、AI 巡检、环境管理和鉴权中间件 | 需要调整前端预填流程和权限口径，可能影响现有自动下发。 |
+| **P1** | 全局 CORS 仍为开放配置，见 `Service/api_server/server.js:72-77`。用户信息 Cookie 使用 `httpOnly: false`，见 `Service/api_server/modules/auth.js:225-235`。 | 按部署域名设置允许来源，启用 `HttpOnly`、`Secure` 和合适的 `SameSite`，前端需要展示的信息改由受控接口返回。 | 降低跨站读取和跨站请求风险。 | 登录会话和全部 API | 需要核对测试环境子路径、OAuth 回调和跨域调用方。 |
+| **P2** | AI 运维详情操作列把 `action.id` 插入内联 `onclick`，只做 HTML 转义，见 `frontend/src/modules/testclaw-detail/testclawPageModel.ts:741-747`。HTML 转义不能阻止 JavaScript 语法注入，若服务端返回非数值字符串会形成 DOM XSS。 | 使用 Vue 事件绑定或事件委托传递 `dataset` 值。若必须生成字符串，应使用 JavaScript 字符串序列化并拒绝不符合 ID 格式的值。 | 消除数据上下文混用造成的脚本注入风险。 | AI 运维详情表格和异常详情弹窗 | 改动操作列渲染协议，需要补充回归测试。 |
+| **P2** | `LegacyWidgets` 在应用外壳启动时为页面宿主 Teleport 全部页面组件，见 `frontend/src/app/layout/AppShell.vue:285-296`、`frontend/src/components/LegacyWidgets.vue:145-168`。页面宿主本身全部常驻于 `#page-cache`，见 `Web_UI/app.html:69-181`。隐藏页面仍需创建组件树并保留监听器和响应式状态。 | 仅常驻通用桥接组件。页面组件按当前路由懒加载，离开页面时销毁或采用明确的 keep-alive 白名单。 | 降低首屏初始化成本、内存占用和隐藏页面副作用。 | 全部前端页面和路由切换 | 需要重新设计旧全局桥接的生命周期，回归范围较大。 |
+| **P2** | 产物校验器用文件修改时间判断构建新旧，见 `scripts/check_console_assets.js:159-170`。本地当前提交的源码树和清单哈希未报告差异，但 `npm run test:assets` 仍因产物与源码存在毫秒级时间顺序差异而失败。 | 以构建时记录的 Git tree hash 或提交号作为主要判据，文件时间只作为辅助信息。对全新检出和归档解压场景增加专门测试。 | 避免 CI 和发布流程因检出时间顺序产生误报。 | 前端构建、发布门禁和回滚核验 | 修改校验规则需要同步更新构建和发布脚本。 |
+
+### 11.3 本地复评命令与结果
+
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run check:webui` | 通过 | 页面挂载点、旧脚本下线断言和资源版本断言均通过。 |
+| `npm run test:versions` | 通过 | 19 个脚本和样式引用的版本号一致。 |
+| `node --check Service/dfx_platform/ops.js`、`node --check Web_UI/common/nav.js`、`node --check Web_UI/common/api.js` | 通过 | 本次静态检查涉及的 JavaScript 语法有效。 |
+| `bash -n scripts/check_webui_anchors.sh` | 通过 | 锚点检查脚本语法有效。 |
+| `npm run test:assets` | 未通过 | 仅报告产物与源码的修改时间顺序问题，未报告源码树哈希或产物文件哈希差异。 |
+| `npm run test:ratchet` | 未完成 | 本地缺少 `node_modules/jest`，脚本无法收集 Jest 失败集。 |
+| `frontend` 的 `vue-tsc`、Vitest、完整 Jest 和 Playwright | 未执行 | 本地未安装项目依赖，也未连接真实数据库、外部平台或测试服务。远端 changelog 中的全量通过记录属于远端执行结果，本地未复现。 |
+
+### 11.4 最新结论
+
+本次远端迁移已基本完成页面主体从旧脚本到 Vue 的收口，导航、页面宿主和 API 层仍保留较多兼容桥。当前最需要优先处理的是运维环境接口的明文凭据暴露和鉴权边界，其次是详情页内联事件的上下文转义问题。前端构建门禁的时间判断应在下一次发布前修正，否则会持续产生无法区分真实过期产物与新检出环境的红灯。

@@ -5,10 +5,11 @@
 - 仓库：`https://github.com/mjuesheng/ops-platform.git`
 - 本地目录：`/Users/shengjue/Documents/projects/ops-platform`
 - 分析分支：`main`
-- 远端提交：`5af302185cd9e8690af7ce08d2b56736b2c8ae38`
+- 复评基线：`origin/main@354228793f1c5b121e82144282df00825fe0c68`
+- 本轮实现：在上述基线之上修复第一章节流水线功能问题，提交前会重新记录最终提交号。
 - 证据格式：`相对路径:起始行-结束行`
-- 本报告只新增本文件，未修改业务代码、配置或测试。
-- 本次复评通过 `git fetch origin main` 后快进更新，本地 `main` 与 `origin/main` 均指向上述提交。
+- 本报告随本轮代码修复同步更新，业务代码、迁移、测试和文档均有变更。
+- 本轮安全问题按用户要求暂缓处理，密码、开放 CORS 等内容保留为第二章节待办，不作为本次修复范围。
 
 ## 2. 项目定位与核心功能
 
@@ -120,11 +121,13 @@ SSH 连接和远程命令执行见 `Service/export_service/inspection_service.js
 ### 6.4 流水线同步
 
 ```text
-GitLab API → pipeline.js → pipeline_info / pipeline_build
+CRH API → pipeline.js → pipeline_info / pipeline_build
 → case_result / case_failure → Dashboard、分析和问题管理
+手动批量同步 → pipeline_sync_job → job_id 轮询 → PipelineAnalysis.vue
+详情页 → spec-results → 规格去重汇总 → PipelineDetailPage.vue
 ```
 
-GitLab 客户端见 `Service/export_service/gitlab.js:1-140`，数据库表定义见 `database/schema.sql` 中 `pipeline_info`、`pipeline_build`、`case_result` 和 `case_failure`。
+CRH 请求由 `Service/utils/crh.js` 统一封装，流水线同步实现见 `Service/dfx_platform/pipeline.js:1380-1770`，任务状态迁移见 `database/migrations/20261229_223500_pipeline_sync_job.sql`。规格级聚合接口见 `Service/dfx_platform/pipeline.js:3336-3480`。
 
 ### 6.5 AI 巡检和审核
 
@@ -145,7 +148,7 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 ### 数据库
 
 - 初始 schema：`database/schema.sql`
-- 迁移目录：`database/migrations`，当前约 172 个 SQL 文件
+- 迁移目录：`database/migrations`，本轮新增 `pipeline_sync_job` 任务表迁移
 - 迁移锁表和排序执行逻辑：`database/migrate.js:87-143`
 - 迁移执行逻辑：`database/migrate.js:149-180`
 - 服务启动自动迁移：`Service/api_server/server.js:160-170`
@@ -232,8 +235,28 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 | `bash -n scripts/check_webui_anchors.sh` | 通过 | 锚点检查脚本语法有效。 |
 | `npm run test:assets` | 未通过 | 仅报告产物与源码的修改时间顺序问题，未报告源码树哈希或产物文件哈希差异。 |
 | `npm run test:ratchet` | 未完成 | 本地缺少 `node_modules/jest`，脚本无法收集 Jest 失败集。 |
-| `frontend` 的 `vue-tsc`、Vitest、完整 Jest 和 Playwright | 未执行 | 本地未安装项目依赖，也未连接真实数据库、外部平台或测试服务。远端 changelog 中的全量通过记录属于远端执行结果，本地未复现。 |
+| `frontend` 的 `vue-tsc`、Vitest、完整 Jest 和 Playwright | 未完成 | 依赖安装受内部 npm 源不可达影响，临时复用的外部依赖目录仍缺少 `pinia`、`vitest` 等包，类型检查和构建在依赖解析阶段失败。未连接真实数据库、外部平台或测试服务。 |
 
 ### 11.4 最新结论
 
 本次远端迁移已基本完成页面主体从旧脚本到 Vue 的收口，导航、页面宿主和 API 层仍保留较多兼容桥。当前最需要优先处理的是运维环境接口的明文凭据暴露和鉴权边界，其次是详情页内联事件的上下文转义问题。前端构建门禁的时间判断应在下一次发布前修正，否则会持续产生无法区分真实过期产物与新检出环境的红灯。
+
+### 11.5 本轮第一章节修复结果
+
+| 问题 | 修复内容 | 代码证据 |
+|---|---|---|
+| 新增流水线接口缺少真实身份校验 | 为批量同步、同步进度、规格明细增加严格平台身份中间件，保留旧接口兼容口径 | `Service/api_server/modules/platform-session.js:127-139`、`Service/api_server/server.js:230-239` |
+| 批量同步没有产品隔离和数量上限 | 新增批量流水线归属检查，限制一次最多 50 个测试套 | `Service/dfx_platform/pipeline_product_guard.js:12-20`、`68-73` |
+| 手动同步进度是进程全局状态 | 新增 `pipeline_sync_job` 迁移，任务按 `job_id + actor_id + product_code` 查询，重启中断任务按心跳租约回收 | `Service/dfx_platform/pipeline.js:1141-1348`、`database/migrations/20261229_223500_pipeline_sync_job.sql:1-28` |
+| 规格统计误用例数口径 | 页面主卡片优先使用规格接口去重结果，没有规格接口数据时明确显示用例总数 | `frontend/src/modules/pipeline/PipelineDetailPage.vue:247-273`、`frontend/src/modules/pipeline/PipelineDetailPage.vue:1235-1250` |
+| 规格名解析丢失 `real_case_name` | 规格名、环境和分类统一优先使用 `real_case_name` | `Service/dfx_platform/pipeline.js:3373-3404` |
+| CRH 同步失败没有反馈 | history、任务组、用例查询和数据库写入失败会进入 `errors` 并使结果失败 | `Service/dfx_platform/pipeline.js:1466-1476`、`1535-1544`、`1619-1621`、`1687-1689` |
+| 文档与接口清单过期 | 更新流水线 API 契约、API 清单、README 和部署说明 | `docs/api/pipeline.md:164-210`、`docs/api/MANIFEST.md:194-250`、`README.md:50-110`、`DEPLOY.md:256-260` |
+
+本轮未修改密码泄漏、开放 CORS、Cookie 属性等第二章节安全问题，按用户要求保留为后续专项。真实 CRH、数据库和内部认证环境未连接，页面逻辑和静态检查已验证，外部数据链路仍需在具备环境后执行验收。
+
+### 11.6 全局重构与文档检视
+
+- `Web_UI/pages` 当前为空，业务页面位于 `frontend/src/modules`，`LegacyWidgets.vue` 和 `Web_UI/common/nav.js` 仍是兼容桥，属于已识别的过渡代码，不判定为死代码。
+- `Service/dfx_platform/ai_session.js`、`docs/specs` 和历史 `changelog` 中仍有旧路径文字。这些内容记录历史变更背景，不能作为当前运行路径，已在本报告中明确区分。活动 README、部署指南和 API 清单已更新为当前路径。
+- 未发现可以安全删除且没有运行时或历史引用的业务文件。本轮没有删除兼容桥和历史文档，避免影响页面宿主和回滚追溯。

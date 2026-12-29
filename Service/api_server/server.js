@@ -227,6 +227,16 @@ app.use('/api/platform-monitor', platformSession.authorize, require('./modules/p
 app.use('/api/platform-upgrade', platformSession.authorize, require('./modules/platform-upgrade').createRouter({pool: opsDbPool, external: externalService}));
 app.use(require('../dfx_platform/inspection_product_scope').middleware(opsDbPool));
 app.use(require('../dfx_platform/pipeline_product_guard').createPipelineProductGuard(opsDbPool));
+// These newer pipeline APIs expose user-triggered background jobs or the
+// latest build data. Keep the legacy pipeline read compatibility while making
+// the new endpoints require an actual platform identity.
+app.use((req, res, next) => {
+    const path = req.path.replace(/\/$/, '');
+    const protectedRoute = path === '/api/pipelines/sync-builds-batch'
+        || path === '/api/pipelines/sync-builds-progress'
+        || /^\/api\/pipelines\/[^/]+\/spec-results$/.test(path);
+    return protectedRoute ? platformSession.requireAuthenticated(req, res, next) : next();
+});
 app.use(monitorRouter);
 app.use(batchOpsRouter);
 app.use(vmCleanRouter);

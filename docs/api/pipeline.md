@@ -171,19 +171,21 @@ POST /api/pipelines/sync-builds-batch
 实际同步调用 `syncBuilds(id, product, { incremental: true, skipUnfinished: true })`：
 只拉本地完全没有的构建，历史未完成构建的补全交给定时任务。
 
-**请求体**：`{ pipeline_ids: [...] }`
-**响应**：成功 `{ success: true, started: true, total }`；
+**请求体**：`{ pipeline_ids: [...] }`，最多 50 个流水线 ID。接口要求已登录平台会话，且请求中的 `x-platform-product` 会校验每个流水线属于当前产品。
+**响应**：成功 `{ success: true, started: true, total, job_id }`；
 已有手动同步在执行或未勾选时返回 409 `{ success:false, started:false, reason, total, done, error }`
-（`reason` 为 `manual_sync_busy` / `empty_selection`）。
+（`reason` 为 `manual_sync_busy` / `empty_selection` / `selection_too_large`）。任务状态写入 `pipeline_sync_job`，服务重启会将未完成任务标记为失败。
 
 ---
 
 ### 3.3.2 手动批量同步进度
 ```
-GET /api/pipelines/sync-builds-progress
+GET /api/pipelines/sync-builds-progress?job_id=<任务编号>
 ```
 
-**响应**：`{ success: true, data: { running, total, done, current, currentIndex, startedAt, finishedAt, errors, synced } }`
+接口要求已登录平台会话。任务编号仅能由创建任务的操作者在相同产品范围下读取。
+
+**响应**：`{ success: true, data: { job_id, status, running, total, done, current, currentIndex, startedAt, finishedAt, errors, synced } }`
 （`errors` 最多 20 条，`synced` 为 `{ pipelines, builds, cases, failures }` 汇总）
 
 ---
@@ -199,7 +201,7 @@ GET /api/pipelines/:pipeline_id/spec-results?build_id=<可选>
 **口径**：
 
 - 不传 `build_id` 时取 `case_result` 里最近一次有结果的构建（`ORDER BY start_time DESC, id DESC`）；
-- 规格名取 `case_name`（优先）或 `real_case_name`，从 `(ACG:...)` 环境标记处截断；
+- 规格名取 `real_case_name`（优先）或 `case_name`，从 `(ACG:...)` 环境标记处截断；
   `env_info` 列全库为空，环境只能用例名尾巴里的 `(ACG: <环境>)` 提取；
 - 同一规格在多个环境各跑一次时按规格名合并：**任一环境失败即判失败**，环境列表全部保留；
 - `category` 按用例名里的业务关键词归类（算力池/敏感词与内容安全/限流与SLO/配额/访问控制与标签/

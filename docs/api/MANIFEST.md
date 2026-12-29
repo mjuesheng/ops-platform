@@ -5,7 +5,7 @@ Claude 每次修改代码后必须运行脚本自检，对比文档差异。
 
 **生成命令**：
 ```bash
-cd /root/workspace/dfx-ops-console
+cd "$(git rev-parse --show-toplevel)"
 grep -rn "router\." Service/dfx_platform/ Service/api_server/ --include="*.js" \
   | grep -v node_modules | grep "router\.\(get\|post\|put\|delete\|patch\)" \
   | sort | python3 -c "
@@ -20,7 +20,7 @@ for line in sys.stdin:
 "
 ```
 
-\*\*最后更新\*\*：2026-10-27
+\*\*最后更新\*\*：2026-12-29
 **接口总数**：见脚本 Step 1 输出（本清单只列有文档的模块）
 
 ---
@@ -191,39 +191,58 @@ for line in sys.stdin:
 | GET | /api/pipelines/available | pipeline_config.js |
 | POST | /api/env-pipelines/:env_ip/pipelines | pipeline_config.js |
 
-## dfx_platform/pipeline.js（25 个）
+## dfx_platform/pipeline.js（48 个）
 
 | 方法 | 路径 | 文件 |
 |------|------|------|
+| GET | /api/pipelines | pipeline.js |
+| GET | /api/pipelines/stats | pipeline.js |
+| GET | /api/pipelines/failure-stats | pipeline.js |
+| GET | /api/pipelines/recent-builds | pipeline.js |
+| POST | /api/pipelines/sync | pipeline.js |
+| GET | /api/pipelines/executors | pipeline.js |
+| POST | /api/pipelines/sync-builds | pipeline.js |
+| POST | /api/pipelines/sync-builds-batch | pipeline.js |
+| GET | /api/pipelines/sync-builds-progress | pipeline.js |
+| POST | /api/pipelines | pipeline.js |
+| GET | /api/pipelines/:id | pipeline.js |
+| GET | /api/pipelines/:id/crh-timed-tasks | pipeline.js |
+| PUT | /api/pipelines/:id | pipeline.js |
+| DELETE | /api/pipelines/:id | pipeline.js |
+| POST | /api/pipelines/batch-edit | pipeline.js |
+| POST | /api/pipelines/batch-move | pipeline.js |
+| GET | /api/crh/pipeline-tree | pipeline.js |
+| POST | /api/pipelines/:pipeline_id/sync-builds | pipeline.js |
+| GET | /api/pipelines/:pipeline_id/failure-stats | pipeline.js |
 | GET | /api/pipelines/:pipeline_id/failures | pipeline.js |
 | GET | /api/pipelines/:pipeline_id/failures/aggregated | pipeline.js |
 | GET | /api/pipelines/:pipeline_id/cases/aggregated | pipeline.js |
+| GET | /api/pipelines/:pipeline_id/spec-results | pipeline.js |
+| GET | /api/pipelines/:pipeline_id/latest-build | pipeline.js |
 | GET | /api/pipelines/:pipeline_id/env-stats | pipeline.js |
 | PUT | /api/failures/:id | pipeline.js |
 | POST | /api/failures/:id/issue | pipeline.js |
+| GET | /api/failures/overview | pipeline.js |
 | GET | /api/failures/all | pipeline.js |
+| GET | /api/failures/crh-options | pipeline.js |
+| GET | /api/failures/grouped-by-reason | pipeline.js |
+| GET | /api/failures/by-reasons | pipeline.js |
+| POST | /api/failures/auto-classify | pipeline.js |
+| POST | /api/failures/batch-mark | pipeline.js |
 | GET | /api/failures/filter-options | pipeline.js |
-| GET | /api/pipelines | pipeline.js |
 | GET | /api/failures/:id/builds | pipeline.js |
 | GET | /api/cases/environments | pipeline.js |
 | GET | /api/config/:key | pipeline.js |
 | PUT | /api/config/:key | pipeline.js |
 | GET | /api/gitlab/config | pipeline.js |
 | GET | /api/stats | pipeline.js |
-| GET | /api/environments | pipeline.js |
 | GET | /api/pipelines-detail/:id | pipeline.js |
 | GET | /api/pipelines/failures/:failure_id/issue-template | pipeline.js |
-| GET | /api/pipelines/stats | pipeline.js |
-| GET | /api/pipelines/failure-stats | pipeline.js |
-| POST | /api/pipelines/sync | pipeline.js |
-| POST | /api/pipelines/sync-builds | pipeline.js |
-| POST | /api/pipelines | pipeline.js |
-| GET | /api/pipelines/:id | pipeline.js |
-| GET | /api/pipelines/:id/crh-timed-tasks | pipeline.js |
-| PUT | /api/pipelines/:id | pipeline.js |
-| DELETE | /api/pipelines/:id | pipeline.js |
-| POST | /api/pipelines/:pipeline_id/sync-builds | pipeline.js |
-| GET | /api/pipelines/:pipeline_id/failure-stats | pipeline.js |
+| GET | /api/crh/product-tree | pipeline.js |
+| POST | /api/crh/validate-token | pipeline.js |
+| GET | /api/pipeline-sync/config | pipeline.js |
+| PUT | /api/pipeline-sync/config | pipeline.js |
+| GET | /api/pipeline-sync/path-options | pipeline.js |
 
 ## dfx_platform/report.js（4 个）
 

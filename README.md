@@ -46,16 +46,16 @@ Ops Platform 是一个运维管理平台，用于管理和监控 HCI/SCP 测试�
 ## 目录结构
 
 ```
-dfx-ops-console/
+ops-platform/
 ├── Web_UI/                    # 前端界面
-│   ├── app.html               # 主页面入口
-│   ├── pages/                 # 页面模块
-│   │   ├── dashboard.js       # 仪表盘页面
-│   │   ├── ops.js             # 运维管理页面
-│   │   ├── pipeline-detail.js # 流水线详情页面
-│   │   ├── settings.js        # 设置页面
-│   │   └── test-suite.js      # 测试套页面
-│   └── common/                # 公共组件
+│   ├── app.html               # 静态壳与页面挂载点
+│   ├── common/                # 产品范围、导航和兼容桥
+│   └── console-assets/        # frontend 构建产物
+│
+├── frontend/src/              # Vue 3 + TypeScript 页面、组件与 API 层
+│   ├── app/                   # 应用壳、路由、布局和全局状态
+│   ├── api/                   # 领域 API 封装
+│   └── modules/               # 业务页面与纯逻辑模型
 │
 ├── Service/                   # 后端服务
 │   ├── api_server/            # API 服务
@@ -118,7 +118,7 @@ dfx-ops-console/
 - **Vue 3 + TypeScript**: 主要应用框架
 - **Vite**: 构建工具
 - **Pinia + Vue Router + Naive UI + ECharts**: 状态、路由、组件和图表
-- **Web_UI**: 仍保留部分旧版 JavaScript 页面，正在逐步迁移
+- **Web_UI**: 提供静态应用壳、公共兼容桥和 Vite 构建产物。业务页面已迁入 `frontend/src/modules`，`Web_UI/pages` 已退役。
 
 ### 外部依赖
 - **GitLab API**: 流水线同步、Issue 创建
@@ -285,7 +285,10 @@ agents:
 | `/api/env/import` | POST | 导入环境 |
 | `/api/inspect/run` | POST | 执行巡检 |
 | `/api/collect/run` | POST | 执行采集 |
-| `/api/pipeline/list` | GET | 获取流水线列表 |
-| `/api/pipeline/sync` | POST | 同步流水线 |
-| `/api/failure/list` | GET | 获取失败用例列表 |
-| `/api/issue/create` | POST | 创建 Issue |
+| `/api/pipelines` | GET | 获取流水线列表 |
+| `/api/pipelines/sync` | POST | 同步流水线 |
+| `/api/pipelines/sync-builds-batch` | POST | 启动选中测试套的后台构建同步 |
+| `/api/failures/all` | GET | 获取失败用例列表 |
+| `/api/issues` | GET | 查询问题聚合 |
+
+完整接口契约见 [`docs/api/README.md`](docs/api/README.md)，构建同步任务的状态表为 `pipeline_sync_job`。

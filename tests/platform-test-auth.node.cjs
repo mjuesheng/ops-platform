@@ -42,6 +42,7 @@ test('测试登录只在本机启用，按配置发放权限并在退出时撤�
     app.use('/api/auth', init(pool));
     app.use('/api/platform-products', products.router(pool));
     app.post('/operator-action', session.authorize, (req, res) => res.json(req.platformActor));
+    app.get('/strict-action', session.requireAuthenticated, (req, res) => res.json(req.platformActor));
     const server = await new Promise(resolve => {
         const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });
@@ -55,6 +56,7 @@ test('测试登录只在本机启用，按配置发放权限并在退出时撤�
     const getCookie = res => res.headers['set-cookie'].find(cookie => cookie.startsWith('dfx_platform_session=')).split(';')[0];
 
     await login().expect(404);
+    await client.get('/strict-action').expect(401);
     session.init(pool, { testRole: 'viewer' });
     await client.post(loginPath).set('Host', 'remote.example').set('Origin', base).send({}).expect(404);
     await client.post(loginPath).set('Origin', 'https://remote.example').send({}).expect(403);
@@ -79,6 +81,7 @@ test('测试登录只在本机启用，按配置发放权限并在退出时撤�
     assert.deepEqual(staleViewer.body.actor, { id: 'anonymous', role: 'admin' });
     const operator = getCookie(await login().expect(200));
     await client.post('/operator-action').set('Cookie', operator).send({}).expect(200, { id: 'dfx-test:operator', role: 'operator' });
+    await client.get('/strict-action').set('Cookie', operator).expect(200, { id: 'dfx-test:operator', role: 'operator' });
     await client.get('/api/platform-products/assignments').set('Cookie', operator).expect(403);
 
     session.init(pool, { testRole: 'admin' });

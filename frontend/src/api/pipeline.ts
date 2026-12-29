@@ -405,6 +405,8 @@ export function syncPipelineBuilds(): Promise<LegacyResponse & { builds?: number
 
 /** 手动批量同步构建进度 GET /api/pipelines/sync-builds-progress */
 export interface ManualSyncProgress {
+  job_id?: string;
+  status?: 'queued' | 'running' | 'succeeded' | 'failed' | string;
   running?: boolean;
   total?: number;
   done?: number;
@@ -423,15 +425,16 @@ export interface ManualSyncProgress {
  */
 export function startBatchBuildSync(
   pipelineIds: Array<string | number>,
-): Promise<LegacyResponse & { started?: boolean; total?: number; reason?: string }> {
+): Promise<LegacyResponse & { started?: boolean; total?: number; job_id?: string; reason?: string }> {
   return pipelinePost('/api/pipelines/sync-builds-batch', { pipeline_ids: pipelineIds }, undefined);
 }
 
 /** 读取手动批量同步进度 */
 export function getBatchBuildSyncProgress(
+  jobId: string,
   signal?: AbortSignal,
 ): Promise<LegacyResponse & { data?: ManualSyncProgress }> {
-  return pipelineGet('/api/pipelines/sync-builds-progress', undefined, signal);
+  return pipelineGet('/api/pipelines/sync-builds-progress', { job_id: jobId }, signal);
 }
 
 /** 同步单条流水线构建 POST /api/pipelines/:id/sync-builds */

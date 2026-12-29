@@ -253,7 +253,7 @@ core_ignore_patterns:
 
 - `config/collect.yaml`：日志采集，当前默认每天 02:00
 - `config/inspect.yaml`：环境巡检，当前默认每天 03:00
-- `config/pipeline.yaml`：流水线同步，当前默认每天 04:00
+- `config/pipeline.yaml`：流水线同步，当前默认每 2 小时执行一次（`0 */2 * * *`）
 - `config/issue_sync.yaml`：问题同步
 - `config/monitor.yaml`：资源泄露检测和监控健康检查
 
@@ -364,6 +364,7 @@ node database/migrate.js --env=prod
 |------|------|
 | `env_info` | 测试环境信息 |
 | `pipeline_info` | 流水线/测试套信息 |
+| `pipeline_sync_job` | 失败分析页手动构建同步任务状态 |
 | `case_failure` | 用例失败记录 |
 | `case_result` | 用例执行结果 |
 | `inspection_result` | 巡检结果记录 |

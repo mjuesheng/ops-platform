@@ -124,6 +124,20 @@ async function authorize(req, res, next) {
         next();
     } catch (err) { next(err); }
 }
+/**
+ * Require a real platform identity for APIs that create or expose user-scoped
+ * background work. The legacy authorize middleware intentionally keeps
+ * anonymous read compatibility for existing pages, so these routes opt into
+ * the stricter check explicitly.
+ */
+async function requireAuthenticated(req, res, next) {
+    return authorize(req, res, () => {
+        if (!req.platformActor || req.platformActor.id === 'anonymous') {
+            return res.status(401).json({ success: false, error: '请先登录平台' });
+        }
+        next();
+    });
+}
 function init(db, { testRole: role = null } = {}) {
     if (role !== null && !testRoles.has(role)) {
         throw new Error('OPS_PLATFORM_TEST_ROLE 取值需要为 viewer、operator 或 admin');
@@ -131,5 +145,5 @@ function init(db, { testRole: role = null } = {}) {
     pool = db;
     testRole = role;
 }
-module.exports = { init, begin, issue, canTestLogin, issueTest, revoke, authorize };
+module.exports = { init, begin, issue, canTestLogin, issueTest, revoke, authorize, requireAuthenticated };
 

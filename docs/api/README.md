@@ -115,4 +115,4 @@ git diff --name-only | xargs -I{} sh -c '
 
 ---
 
-更新时间：2026-06-20
+更新时间：2026-12-29。流水线手动同步接口已采用 `job_id` 持久化任务状态，详见 [pipeline.md](./pipeline.md) 3.3.1–3.3.3。

@@ -30,6 +30,8 @@ const apiMocks = vi.hoisted(() => ({
   getTestScenes: vi.fn(),
   getRecentPipelineBuilds: vi.fn(),
   getAnalysisSuites: vi.fn(),
+  getBatchBuildSyncProgress: vi.fn(),
+  startBatchBuildSync: vi.fn(),
 }));
 
 const issueDraftMocks = vi.hoisted(() => ({

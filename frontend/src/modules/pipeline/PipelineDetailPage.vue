@@ -251,6 +251,27 @@ const specSummary = computed(() => {
   return { passed, failed, total: specRows.value.length };
 });
 
+const latestDisplayMetrics = computed(() => {
+  if (!latestBuild.value) return { total: 0, passed: 0, failed: 0, passRate: 0, unitLabel: '规格总数' };
+  if (!specSummary.value) {
+    return {
+      total: latestBuild.value.total,
+      passed: latestBuild.value.passed,
+      failed: latestBuild.value.failed,
+      passRate: latestBuild.value.passRate,
+      unitLabel: '用例总数',
+    };
+  }
+  const { total, passed, failed } = specSummary.value;
+  return {
+    total,
+    passed,
+    failed,
+    passRate: total ? Math.round((passed / total) * 10000) / 100 : 0,
+    unitLabel: '规格总数',
+  };
+});
+
 const specGroups = computed<SpecViewGroup[]>(() => {
   const groups = new Map<string, SpecViewGroup>();
   for (const row of specRows.value) {
@@ -1212,19 +1233,19 @@ defineExpose({ activate, deactivate, refresh });
         <div class="pd-latest-head">
           <div class="pd-latest-metrics">
             <div class="pd-latest-metric">
-              <span class="pd-latest-value pd-stat-total">{{ latestBuild.total }}</span>
-              <span class="pd-latest-label">规格总数</span>
+              <span class="pd-latest-value pd-stat-total">{{ latestDisplayMetrics.total }}</span>
+              <span class="pd-latest-label">{{ latestDisplayMetrics.unitLabel }}</span>
             </div>
             <div class="pd-latest-metric">
-              <span class="pd-latest-value pd-stat-passed">{{ latestBuild.passed }}</span>
+              <span class="pd-latest-value pd-stat-passed">{{ latestDisplayMetrics.passed }}</span>
               <span class="pd-latest-label">通过</span>
             </div>
             <div class="pd-latest-metric">
-              <span class="pd-latest-value pd-stat-failed">{{ latestBuild.failed }}</span>
+              <span class="pd-latest-value pd-stat-failed">{{ latestDisplayMetrics.failed }}</span>
               <span class="pd-latest-label">失败</span>
             </div>
             <div class="pd-latest-metric">
-              <span class="pd-latest-value">{{ latestBuild.passRate }}%</span>
+              <span class="pd-latest-value">{{ latestDisplayMetrics.passRate }}%</span>
               <span class="pd-latest-label">通过率</span>
             </div>
           </div>

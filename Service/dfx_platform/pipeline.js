@@ -1,3 +1,4 @@
+const { randomUUID } = require('crypto');
 const { source, ownsEnvironments, canonicalProduct } = require('./pipeline_product_scope');
 const { reposFor, requireRepo, labelsFor, publicRepos } = require('./issue_product_scope');
 const { aliasesFor } = require('../api_server/modules/product-codes');
@@ -106,6 +107,16 @@ function init(dbPool, hwDbPool, extService) {
   pool = dbPool;
   hardwarePool = hwDbPool;
   externalService = extService;
+  // A process restart cannot resume an in-flight CRH sync. Reclaim only jobs
+  // whose heartbeat lease has expired so another live instance is not killed.
+  setImmediate(() => {
+    if (!pool) return;
+    pool.query(`UPDATE pipeline_sync_job
+                SET status='failed', errors_json=?, finished_at=UTC_TIMESTAMP(), updated_at=UTC_TIMESTAMP()
+                WHERE status IN ('queued','running')
+                  AND heartbeat_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 MINUTE)`, [JSON.stringify([{ error: '同步任务租约过期，任务中断' }])])
+      .catch(err => log.warn(`[构建同步] 清理中断任务失败: ${err.message}`));
+  });
   // 服务启动后异步预热失败分析 stage1 缓存，让用户首屏直接命中（10ms 而非 852ms）
   // 用 setImmediate 确保不阻塞服务启动；预热失败不影响服务运行，下次访问会重新填
   setImmediate(async () => {
@@ -1131,26 +1142,120 @@ let buildSyncStartedAt = 0;
 //
 // 单条流水线同步实测 40~60 秒，同步 3 个已选测试套就要两三分钟，直接同步等响应
 // 必被网关 60s 超时切断（用户看到 Failed to fetch，实际后端还在跑）。
-// 所以改成后台跑 + 前端轮询进度：POST 立即返回，进度从 GET 读。
-let manualSyncState = {
-  running: false, total: 0, done: 0, current: '', currentIndex: 0,
-  startedAt: 0, finishedAt: 0, errors: [],
-  synced: { pipelines: 0, builds: 0, cases: 0, failures: 0 },
-};
+// 任务主状态写入 pipeline_sync_job，进程内 Map 只作为写入期间的轻量缓存，
+// 查询始终按 job_id、操作者和产品范围读取，避免不同页面互相看到进度。
+const manualSyncJobs = new Map();
+let manualSyncStartLock = Promise.resolve();
+const manualSyncRunnerId = randomUUID();
 
-/** 读取手动同步进度（只读快照，供接口返回） */
-function getManualSyncState() {
+function newManualSyncState(jobId, ids, product, actorId) {
   return {
-    running: manualSyncState.running,
-    total: manualSyncState.total,
-    done: manualSyncState.done,
-    current: manualSyncState.current,
-    currentIndex: manualSyncState.currentIndex,
-    startedAt: manualSyncState.startedAt,
-    finishedAt: manualSyncState.finishedAt,
-    errors: manualSyncState.errors.slice(0, 20),
-    synced: { ...manualSyncState.synced },
+    job_id: jobId,
+    pipeline_ids: ids,
+    product_code: product || null,
+    actor_id: actorId,
+    status: 'queued',
+    running: true,
+    total: ids.length,
+    done: 0,
+    current: '',
+    currentIndex: 0,
+    startedAt: 0,
+    finishedAt: 0,
+    errors: [],
+    synced: { pipelines: 0, builds: 0, cases: 0, failures: 0 },
   };
+}
+
+function publicManualSyncState(state) {
+  if (!state) return null;
+  return {
+    job_id: state.job_id,
+    status: state.status,
+    running: state.status === 'queued' || state.status === 'running',
+    total: state.total,
+    done: state.done,
+    current: state.current,
+    currentIndex: state.currentIndex,
+    startedAt: state.startedAt,
+    finishedAt: state.finishedAt,
+    errors: Array.isArray(state.errors) ? state.errors.slice(0, 20) : [],
+    synced: { ...(state.synced || {}) },
+  };
+}
+
+function decodeJson(value, fallback) {
+  if (!value) return fallback;
+  try { return JSON.parse(value); } catch (_) { return fallback; }
+}
+
+function releaseManualSyncCache(jobId) {
+  const timer = setTimeout(() => manualSyncJobs.delete(jobId), 30 * 60 * 1000);
+  timer.unref?.();
+}
+
+async function saveManualSyncJob(state) {
+  manualSyncJobs.set(state.job_id, state);
+  if (!pool) throw new Error('数据库未初始化');
+  await pool.query(
+    `INSERT INTO pipeline_sync_job
+      (job_id, runner_id, product_code, actor_id, pipeline_ids_json, status, total, done,
+       current_pipeline_id, current_index, errors_json, synced_json, started_at, finished_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [state.job_id, manualSyncRunnerId, state.product_code, state.actor_id, JSON.stringify(state.pipeline_ids), state.status,
+      state.total, state.done, state.current || null, state.currentIndex,
+      JSON.stringify(state.errors), JSON.stringify(state.synced),
+      state.startedAt ? new Date(state.startedAt) : null, state.finishedAt ? new Date(state.finishedAt) : null]
+  );
+}
+
+async function updateManualSyncJob(state) {
+  manualSyncJobs.set(state.job_id, state);
+  if (!pool) return;
+  await pool.query(
+    `UPDATE pipeline_sync_job
+        SET status=?, total=?, done=?, current_pipeline_id=?, current_index=?,
+            errors_json=?, synced_json=?, started_at=?, finished_at=?, heartbeat_at=UTC_TIMESTAMP(), updated_at=UTC_TIMESTAMP()
+      WHERE job_id=? AND actor_id=? AND product_code <=> ?`,
+    [state.status, state.total, state.done, state.current || null, state.currentIndex,
+      JSON.stringify(state.errors), JSON.stringify(state.synced),
+      state.startedAt ? new Date(state.startedAt) : null, state.finishedAt ? new Date(state.finishedAt) : null,
+      state.job_id, state.actor_id, state.product_code]
+  );
+}
+
+/** 读取指定操作者在当前产品下的手动同步进度。 */
+async function getManualSyncState(jobId, actorId, product = null) {
+  if (!jobId || !actorId) return null;
+  if (pool) {
+    const [rows] = await pool.query(
+      `SELECT job_id, status, total, done, current_pipeline_id, current_index,
+              errors_json, synced_json,
+              UNIX_TIMESTAMP(started_at) * 1000 AS started_at_ms,
+              UNIX_TIMESTAMP(finished_at) * 1000 AS finished_at_ms
+         FROM pipeline_sync_job
+        WHERE job_id=? AND actor_id=? AND product_code <=> ? LIMIT 1`,
+      [String(jobId), String(actorId), product || null]
+    );
+    if (rows.length) {
+      const row = rows[0];
+      return publicManualSyncState({
+        job_id: row.job_id,
+        status: row.status,
+        total: Number(row.total) || 0,
+        done: Number(row.done) || 0,
+        current: row.current_pipeline_id || '',
+        currentIndex: Number(row.current_index) || 0,
+        startedAt: Number(row.started_at_ms) || 0,
+        finishedAt: Number(row.finished_at_ms) || 0,
+        errors: decodeJson(row.errors_json, []),
+        synced: decodeJson(row.synced_json, { pipelines: 0, builds: 0, cases: 0, failures: 0 }),
+      });
+    }
+  }
+  const cached = manualSyncJobs.get(String(jobId));
+  if (!cached || cached.actor_id !== String(actorId) || (cached.product_code || null) !== (product || null)) return null;
+  return publicManualSyncState(cached);
 }
 
 /**
@@ -1161,35 +1266,47 @@ function getManualSyncState() {
  *
  * @param {string[]} pipelineIds - 要同步的流水线 ID 列表
  * @param {string|null} product - 产品范围
- * @returns {{started:boolean, total?:number, reason?:string}}
+ * @returns {Promise<{started:boolean, total?:number, job_id?:string, reason?:string}>}
  */
-function startManualBuildSync(pipelineIds, product = null) {
-  if (manualSyncState.running) {
-    return { started: false, reason: 'manual_sync_busy', total: manualSyncState.total, done: manualSyncState.done };
-  }
-  const ids = Array.from(new Set((pipelineIds || []).map((x) => String(x || '').trim()).filter(Boolean)));
-  if (ids.length === 0) {
-    return { started: false, reason: 'empty_selection', total: 0 };
-  }
+async function startManualBuildSync(pipelineIds, product = null, actorId = 'anonymous') {
+  const previous = manualSyncStartLock;
+  let release;
+  manualSyncStartLock = new Promise(resolve => { release = resolve; });
+  await previous;
+  try {
+    const ids = Array.from(new Set((pipelineIds || []).map((x) => String(x || '').trim()).filter(Boolean)));
+    if (ids.length === 0) {
+      return { started: false, reason: 'empty_selection', total: 0 };
+    }
+    if (ids.length > 50) {
+      return { started: false, reason: 'selection_too_large', total: ids.length };
+    }
+    if (!pool) throw new Error('数据库未初始化');
+    const [active] = await pool.query(
+      `SELECT job_id, total, done FROM pipeline_sync_job
+        WHERE status IN ('queued','running')
+          AND heartbeat_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 MINUTE)
+        ORDER BY id DESC LIMIT 1`
+    );
+    if (active.length) {
+      return { started: false, reason: 'manual_sync_busy', total: Number(active[0].total) || 0, done: Number(active[0].done) || 0 };
+    }
 
-  manualSyncState.running = true;
-  manualSyncState.total = ids.length;
-  manualSyncState.done = 0;
-  manualSyncState.current = '';
-  manualSyncState.currentIndex = 0;
-  manualSyncState.startedAt = Date.now();
-  manualSyncState.finishedAt = 0;
-  manualSyncState.errors = [];
-  manualSyncState.synced = { pipelines: 0, builds: 0, cases: 0, failures: 0 };
+    const state = newManualSyncState(randomUUID(), ids, product, String(actorId));
+    await saveManualSyncJob(state);
 
-  log.info(`[构建同步] 手动同步开始，共 ${ids.length} 条流水线`);
+    log.info(`[构建同步] 手动同步开始，共 ${ids.length} 条流水线`);
 
   // 不 await：立刻把控制权还给 HTTP 处理器，进度走轮询
-  (async () => {
+    (async () => {
+    state.status = 'running';
+    state.startedAt = Date.now();
+    await updateManualSyncJob(state);
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
-      manualSyncState.current = id;
-      manualSyncState.currentIndex = i + 1;
+      state.current = id;
+      state.currentIndex = i + 1;
+      await updateManualSyncJob(state);
       try {
         // 只拉「本地完全没有」的构建。
         // 每个用例都要单独请求一次 test_result，一个 2000+ 用例的构建重拉就是几千次
@@ -1197,33 +1314,43 @@ function startManualBuildSync(pipelineIds, product = null) {
         // 历史 ongoing 构建的补全交给定时任务，不能卡住页面。
         const r = await syncBuilds(id, product, { incremental: true, skipUnfinished: true });
         if (r && r.skipped) {
-          manualSyncState.errors.push({ pipeline_id: id, error: '定时任务正在同步，本轮跳过' });
+          state.errors.push({ pipeline_id: id, error: '定时任务正在同步，本轮跳过' });
         } else if (r && r.success === false) {
-          manualSyncState.errors.push({ pipeline_id: id, error: (r.errors && r.errors[0] && r.errors[0].error) || '同步失败' });
+          state.errors.push({ pipeline_id: id, error: (r.errors && r.errors[0] && r.errors[0].error) || '同步失败' });
         } else if (r) {
-          manualSyncState.synced.pipelines += 1;
-          manualSyncState.synced.builds += r.builds || 0;
-          manualSyncState.synced.cases += r.cases || 0;
-          manualSyncState.synced.failures += r.failures || 0;
+          state.synced.pipelines += 1;
+          state.synced.builds += r.builds || 0;
+          state.synced.cases += r.cases || 0;
+          state.synced.failures += r.failures || 0;
         }
       } catch (e) {
-        manualSyncState.errors.push({ pipeline_id: id, error: e.message });
+        state.errors.push({ pipeline_id: id, error: e.message });
         log.error(`[构建同步] 手动同步流水线 ${id} 失败: ${e.message}`);
       }
-      manualSyncState.done = i + 1;
+      state.done = i + 1;
+      await updateManualSyncJob(state);
     }
-    manualSyncState.running = false;
-    manualSyncState.current = '';
-    manualSyncState.finishedAt = Date.now();
-    const mins = Math.round((manualSyncState.finishedAt - manualSyncState.startedAt) / 60000);
-    log.info(`[构建同步] 手动同步结束，用时 ${mins} 分钟，失败 ${manualSyncState.errors.length} 条`);
-  })().catch((e) => {
-    manualSyncState.running = false;
-    manualSyncState.finishedAt = Date.now();
-    log.error(`[构建同步] 手动同步异常: ${e.message}`);
-  });
+    state.status = state.errors.length ? 'failed' : 'succeeded';
+    state.current = '';
+    state.finishedAt = Date.now();
+    await updateManualSyncJob(state);
+    releaseManualSyncCache(state.job_id);
+    const mins = Math.round((state.finishedAt - state.startedAt) / 60000);
+    log.info(`[构建同步] 手动同步结束，用时 ${mins} 分钟，失败 ${state.errors.length} 条`);
+    })().catch((e) => {
+      state.status = 'failed';
+      state.errors.push({ error: e.message || '后台同步异常' });
+      state.current = '';
+      state.finishedAt = Date.now();
+      void updateManualSyncJob(state).catch(err => log.warn(`[构建同步] 保存失败任务状态失败: ${err.message}`));
+      releaseManualSyncCache(state.job_id);
+      log.error(`[构建同步] 手动同步异常: ${e.message}`);
+    });
 
-  return { started: true, total: ids.length };
+    return { started: true, total: ids.length, job_id: state.job_id };
+  } finally {
+    release();
+  }
 }
 
 /** 当前是否有构建同步在跑（供健康检查/接口观察用） */
@@ -1344,6 +1471,7 @@ async function syncBuildsInner(pipeline_id = null, product = null, options = {})
           const historyResult = await crhRequest(historyPath);
 
           if (historyResult.status !== 200 || !historyResult.data?.data) {
+            results.errors.push({ pipeline: pipeline.name, error: `CRH 构建历史查询失败（HTTP ${historyResult.status || 'unknown'}）` });
             break;
           }
           if (historyResult.data.code !== 200) {
@@ -1351,6 +1479,7 @@ async function syncBuildsInner(pipeline_id = null, product = null, options = {})
             if (historyResult.data.message && historyResult.data.message.includes('ObjectId')) {
               break;
             }
+            results.errors.push({ pipeline: pipeline.name, error: historyResult.data.message || 'CRH 构建历史返回失败' });
             break;
           }
 
@@ -1413,11 +1542,13 @@ async function syncBuildsInner(pipeline_id = null, product = null, options = {})
             if (groupResult.status === 403) {
               const errorMsg = groupResult.data?.message || groupResult.data?.error || '权限不足';
               log.warn(`[构建同步] groupResult 403错误: ${errorMsg}, groupId=${groupId}`);
+              results.errors.push({ pipeline: pipeline.name, build_id: build.build_id || '', error: `构建任务组无权访问：${errorMsg}` });
               continue;
             }
 
             if (groupResult.status !== 200 || !groupResult.data) {
               log.info(`[构建同步] 跳过: groupResult 失败, status=${groupResult.status}`);
+              results.errors.push({ pipeline: pipeline.name, build_id: build.build_id || '', error: `构建任务组查询失败（HTTP ${groupResult.status || 'unknown'}）` });
               continue;
             }
 
@@ -1492,7 +1623,10 @@ async function syncBuildsInner(pipeline_id = null, product = null, options = {})
             const casesBody = { object_id: buildId, case_base_info: { id_list: [], layer_list: [], level_list: [], tag: [], x_feature: [] }, type: 'features' };
             const casesResult = await crhRequest(casesPath, 'POST', casesBody);
 
-            if (casesResult.status !== 200 || !casesResult.data?.data) continue;
+            if (casesResult.status !== 200 || !casesResult.data?.data) {
+              results.errors.push({ pipeline: pipeline.name, build_id: buildId, error: `构建用例查询失败（HTTP ${casesResult.status || 'unknown'}）` });
+              continue;
+            }
 
             const testCases = casesResult.data.data;
             if (!Array.isArray(testCases) || testCases.length === 0) continue;
@@ -1559,6 +1693,7 @@ async function syncBuildsInner(pipeline_id = null, product = null, options = {})
                 results.cases++;
               } catch (e) {
                 log.error(`[构建同步] 存储用例失败: ${e.message}`);
+                results.errors.push({ pipeline: pipeline.name, build_id: buildId, case_id: caseId, error: `存储用例失败：${e.message}` });
               }
 
               // 处理失败用例
@@ -1623,6 +1758,7 @@ async function syncBuildsInner(pipeline_id = null, product = null, options = {})
             }
           } catch (e) {
             log.error(`[构建同步] 处理构建失败: ${e.message}`);
+            results.errors.push({ pipeline: pipeline.name, build_id: build.build_id || '', error: e.message });
           }
         }
       } catch (e) {
@@ -1707,14 +1843,16 @@ router.post('/api/pipelines/sync-builds', async (req, res) => {
 router.post('/api/pipelines/sync-builds-batch', async (req, res) => {
   try {
     const ids = Array.isArray(req.body?.pipeline_ids) ? req.body.pipeline_ids : [];
-    const r = startManualBuildSync(ids, req.productCode);
+    const r = await startManualBuildSync(ids, req.productCode, req.platformActor?.id || 'anonymous');
     if (!r.started) {
       return res.status(409).json({
         success: false, started: false, reason: r.reason, total: r.total || 0, done: r.done || 0,
-        error: r.reason === 'empty_selection' ? '请先勾选至少一个测试套' : '已有手动同步在进行中，请等待完成',
+        error: r.reason === 'empty_selection' ? '请先勾选至少一个测试套'
+          : r.reason === 'selection_too_large' ? '一次最多同步 50 个测试套'
+            : '已有手动同步在进行中，请等待完成',
       });
     }
-    res.json({ success: true, started: true, total: r.total });
+    res.json({ success: true, started: true, total: r.total, job_id: r.job_id });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
@@ -1722,7 +1860,14 @@ router.post('/api/pipelines/sync-builds-batch', async (req, res) => {
 
 // 手动同步进度（页面轮询用）
 router.get('/api/pipelines/sync-builds-progress', async (req, res) => {
-  res.json({ success: true, data: getManualSyncState() });
+  try {
+    const jobId = String(req.query.job_id || '').trim();
+    const state = await getManualSyncState(jobId, req.platformActor?.id, req.productCode);
+    if (!state) return res.status(404).json({ success: false, error: '同步任务不存在或已无权访问' });
+    res.json({ success: true, data: state });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
 });
 
 // 从CI系统拉取指定路径的流水线
@@ -3233,18 +3378,19 @@ router.get('/api/pipelines/:pipeline_id/spec-results', async (req, res) => {
     // real_case_name 形如「规格名 (ACG:IP gw0)」，规格名本身可能带括号，
     // 所以只从「(ACG:」这种环境标记处截断，保留规格名里的括号。
     const ENV_MARK = /\s*\(ACG:([^)]*)\)\s*$/;
+    const specSourceName = (row) => String(row.real_case_name || row.case_name || '').trim();
     const specName = (row) => {
-      const raw = String(row.case_name || row.real_case_name || '').trim();
+      const raw = specSourceName(row);
       const cut = raw.search(/\s*\(ACG:/);
       return cut > 0 ? raw.slice(0, cut).trim() : raw;
     };
     // env_info 列全库为空（实测 128624 行全 EMPTY），环境只能从用例名尾巴里取。
     const specEnv = (row) => {
-      const raw = String(row.case_name || row.real_case_name || '').trim();
+      const raw = specSourceName(row);
       const m = raw.match(ENV_MARK);
       return m ? m[1].trim() : '';
     };
-    // 分类：case_name 是唯一稳定的规格标识（case_id 每次构建都换 UUID，failure_reason 只有部分带 tag）。
+    // 分类：real_case_name/case_name 是唯一稳定的规格标识（case_id 每次构建都换 UUID，failure_reason 只有部分带 tag）。
     // 用名称里的业务关键词归模块，取不到就落「其它」。
     const SPEC_CATEGORY_RULES = [
       ['算力池', /算力池/],
@@ -3261,7 +3407,7 @@ router.get('/api/pipelines/:pipeline_id/spec-results', async (req, res) => {
       ['品牌定制', /品牌/]
     ];
     const specCategory = (row) => {
-      const name = String(row.case_name || row.real_case_name || '');
+      const name = specSourceName(row);
       for (const [label, re] of SPEC_CATEGORY_RULES) {
         if (re.test(name)) return label;
       }

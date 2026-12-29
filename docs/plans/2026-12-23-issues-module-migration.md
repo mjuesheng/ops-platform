@@ -1,6 +1,8 @@
 # 生产「问题管理」迁移到测试平台 — 重构方案与计划
 
 > 日期：2026-12-23
+> 状态：已完成。本文保留原始方案和验收记录，当前实现以 `frontend/src/modules/issues/`、`Service/dfx_platform/issues.js`、`docs/api/issues.md` 和 `AGENTS.md` 为准。
+> 维护说明：文中 `Web_UI/pages/issues.js` 等路径属于迁移前快照，不能作为当前运行路径。
 > 目标（用户需求）：
 > 1. 生成重构方案和计划；
 > 2. 将生产「问题管理」功能完整迁移到测试平台「运维与交付」模块；

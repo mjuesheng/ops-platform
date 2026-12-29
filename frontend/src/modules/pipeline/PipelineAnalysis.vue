@@ -154,6 +154,7 @@ const suiteConfigShow = ref(false);
 // 后端是后台跑 + 轮询进度：单条流水线要 40~60 秒，同步 3 条就两三分钟，
 // 直接等响应会被网关超时切断。
 const syncRunning = ref(false);
+const syncJobId = ref('');
 const syncTotal = ref(0);
 const syncDone = ref(0);
 const syncCurrent = ref('');
@@ -555,6 +556,13 @@ async function onSyncSelected(): Promise<void> {
       return;
     }
     syncRunning.value = true;
+    syncJobId.value = String(result.job_id || '');
+    if (!syncJobId.value) {
+      syncRunning.value = false;
+      syncMessage.value = '同步任务未返回任务编号，请重试';
+      syncMessageTone.value = 'error';
+      return;
+    }
     syncTotal.value = Number(result.total || ids.length);
     syncDone.value = 0;
     syncCurrent.value = '';
@@ -574,8 +582,16 @@ async function onSyncSelected(): Promise<void> {
  * 轮询一次同步进度；跑完就停轮询 + 刷新页面数据（同步的目的就是看到新数据）。
  */
 async function syncPollOnce(): Promise<void> {
+  if (!syncJobId.value) return;
   try {
-    const result = await getBatchBuildSyncProgress();
+    const result = await getBatchBuildSyncProgress(syncJobId.value);
+    if (result?.success === false) {
+      stopSyncPolling();
+      syncRunning.value = false;
+      syncMessage.value = String(result.error || result.message || '同步任务读取失败');
+      syncMessageTone.value = 'error';
+      return;
+    }
     const data = result?.data || {};
     syncTotal.value = Number(data.total || syncTotal.value || 0);
     syncDone.value = Number(data.done || 0);
@@ -602,8 +618,14 @@ async function syncPollOnce(): Promise<void> {
     failPage.value = 1;
     await reloadRecentAndFailures(failView.value === 'similar');
   } catch (error) {
-    void error;
-    // 轮询失败不打断，下一轮再试；连续失败由用户自己刷新页面兜底
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('不存在') || message.includes('无权访问')) {
+      stopSyncPolling();
+      syncRunning.value = false;
+      syncMessage.value = '同步任务已失效，请重新发起同步';
+      syncMessageTone.value = 'error';
+    }
+    // 临时网络失败不打断，下一轮再试。
   }
 }
 

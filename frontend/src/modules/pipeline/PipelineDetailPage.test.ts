@@ -690,6 +690,8 @@ describe('PipelineDetailPage · 测试套详情', () => {
     expect(groups[1].find('.pd-spec-group-count').text()).toBe('1');
     const latestText = w.find('#pipeline-detail-latest-build').text();
     expect(latestText).toContain('规格总数');
+    expect(latestText).toContain('2');
+    expect(latestText).toContain('66.67%');
     expect(latestText).toContain('通过');
     w.unmount();
   });

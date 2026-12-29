@@ -9,6 +9,16 @@ function outside(message = '目标不属于当前产品') {
 
 function createPipelineProductGuard(pool) {
     const router = express.Router();
+    router.use((req, res, next) => {
+        const path = String(req.path || req.url || '').split('?')[0].replace(/\/$/, '');
+        const requiresProduct = path === '/api/pipelines/sync-builds-batch'
+            || path === '/api/pipelines/sync-builds-progress'
+            || /^\/api\/pipelines\/[^/]+\/spec-results$/.test(path);
+        if (requiresProduct && !req.productCode) {
+            return res.status(400).json({ code: 1, msg: '请求必须指定产品范围', error: '请求必须指定产品范围' });
+        }
+        next();
+    });
     function on(method, paths, check) {
         router[method](paths, async (req, res, next) => {
             if (!req.productCode) return next();
@@ -55,6 +65,12 @@ function createPipelineProductGuard(pool) {
     on('get', '/api/crh/pipeline-tree', ({ req, product }) => product(req.query.product));
     on('post', '/api/pipelines/sync-builds', ({ body, pipe }) => pipe(body.pipeline_id));
     on('post', '/api/pipelines/:pipeline_id/sync-builds', ({ params, pipe }) => pipe(params.pipeline_id));
+    on('post', '/api/pipelines/sync-builds-batch', async ({ body, pipe }) => {
+        const pipelineIds = Array.isArray(body.pipeline_ids) ? body.pipeline_ids : [];
+        if (pipelineIds.length > 50) outside('一次最多同步 50 个测试套');
+        await pipe(pipelineIds);
+    });
+    on('get', '/api/pipelines/:pipeline_id/spec-results', ({ params, pipe }) => pipe(params.pipeline_id));
     on('get', '/api/pipelines/:id/crh-timed-tasks', ({ params, owns, pipe }) =>
         /^\d+$/.test(params.id) ? owns('pipeline_info', 'id', params.id) : pipe(params.id));
     on('put', '/api/pipelines/:id', async ({ params, body, owns, pipe, env }) => {

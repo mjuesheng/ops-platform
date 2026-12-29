@@ -30,6 +30,19 @@ jest.mock('../../Service/dfx_platform/pipeline', () => {
     res.json({ success: true });
   });
   router.post('/api/pipelines/sync', (req, res) => res.json({ success: true, synced: 0 }));
+  router.post('/api/pipelines/sync-builds-batch', (req, res) => {
+    const ids = Array.isArray(req.body?.pipeline_ids) ? req.body.pipeline_ids : [];
+    if (ids.length > 50) return res.status(409).json({ success: false, reason: 'selection_too_large' });
+    if (!ids.length) return res.status(409).json({ success: false, reason: 'empty_selection' });
+    res.json({ success: true, started: true, total: ids.length, job_id: 'job-test-001' });
+  });
+  router.get('/api/pipelines/sync-builds-progress', (req, res) => {
+    if (!req.query.job_id) return res.status(404).json({ success: false, error: '同步任务不存在或已无权访问' });
+    res.json({ success: true, data: { job_id: req.query.job_id, status: 'succeeded', running: false, total: 1, done: 1, errors: [], synced: { pipelines: 1, builds: 2, cases: 5, failures: 1 } } });
+  });
+  router.get('/api/pipelines/:pipeline_id/spec-results', (req, res) => res.json({
+    data: { build: { build_id: 'B1' }, summary: { total: 1, passed: 1, failed: 0, skipped: 0 }, specs: [{ spec_name: '规格一', result: 'passed' }] },
+  }));
   router.get('/api/stats', (req, res) => res.json({ total: 0, running: 0, failed: 0, passed: 0 }));
   router.get('/api/config/:key', (req, res) => res.json({ data: null }));
   router.get('/api/failures/all', (req, res) => res.json({ data: [] }));
@@ -177,6 +190,25 @@ describe('pipeline 模块', () => {
       const res = await request(app).post('/api/pipelines/sync').send({});
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('success');
+    });
+  });
+
+  describe('手动同步任务契约', () => {
+    it('should return a job id and require it for progress polling', async () => {
+      const started = await request(app).post('/api/pipelines/sync-builds-batch').send({ pipeline_ids: ['tlx-123'] });
+      expect(started.status).toBe(200);
+      expect(started.body).toMatchObject({ success: true, started: true, total: 1, job_id: 'job-test-001' });
+
+      const progress = await request(app).get('/api/pipelines/sync-builds-progress').query({ job_id: started.body.job_id });
+      expect(progress.status).toBe(200);
+      expect(progress.body.data).toMatchObject({ job_id: 'job-test-001', status: 'succeeded', done: 1 });
+      await request(app).get('/api/pipelines/sync-builds-progress').expect(404);
+    });
+
+    it('should expose the spec-level summary endpoint', async () => {
+      const res = await request(app).get('/api/pipelines/tlx-123/spec-results');
+      expect(res.status).toBe(200);
+      expect(res.body.data.summary).toEqual({ total: 1, passed: 1, failed: 0, skipped: 0 });
     });
   });
 

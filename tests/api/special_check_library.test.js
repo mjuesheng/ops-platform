@@ -41,7 +41,8 @@ function makeRepo(root) {
     fs.writeFileSync(path.join(root, 'references', 'check-items.json'),
         JSON.stringify(ITEMS, null, 2));
     const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'ignore' });
-    git('init', '-q', '-b', 'main', '.');
+    git('init', '-q', '.');
+    git('symbolic-ref', 'HEAD', 'refs/heads/main');
     git('add', '.');
     git('-c', 'user.email=a@b', '-c', 'user.name=t', 'commit', '-qm', 'init');
 }

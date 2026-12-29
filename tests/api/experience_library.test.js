@@ -200,8 +200,10 @@ function makeRepoFixture() {
     const bare = path.join(root, 'remote.git');
     const seed = path.join(root, 'seed');
     fs.mkdirSync(seed, { recursive: true });
-    git(seed, 'init', '--bare', '-b', 'main', bare);
-    git(seed, 'init', '-b', 'main');
+    git(seed, 'init', '--bare', bare);
+    git(bare, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+    git(seed, 'init');
+    git(seed, 'symbolic-ref', 'HEAD', 'refs/heads/main');
     git(seed, 'config', 'user.email', 'user30@example.com');
     git(seed, 'config', 'user.name', 'tester');
     buildFixture(seed);
@@ -389,5 +391,4 @@ describe('经验库浏览（只读）', () => {
 });
 
 // ---------- 辅助：直接跑一条任务并回读 ----------
-
 

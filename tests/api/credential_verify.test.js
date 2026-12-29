@@ -244,8 +244,10 @@ describe('credential_verify.verifyCredential', () => {
             expect(text).not.toContain(SECRET);
             // 脚本从环境变量取值，所以文件本身可以不含 secret
             expect(text).toContain('$GIT_ASKPASS_PASS');
-            const mode = fs.statSync(opts.env.GIT_ASKPASS).mode & 0o777;
-            expect(mode).toBe(0o700);
+            if (process.platform !== 'win32') {
+                const mode = fs.statSync(opts.env.GIT_ASKPASS).mode & 0o777;
+                expect(mode).toBe(0o700);
+            }
             return { code: 0, stdout: '', stderr: '' };
         });
         await verifier.verifyCredential({ host: HOST, secret: SECRET, runGit });

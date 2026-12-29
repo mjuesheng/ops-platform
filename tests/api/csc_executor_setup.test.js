@@ -355,9 +355,23 @@ describe('csc_executor_setup · codex 免审批配置', () => {
     const path = require('path');
     const { spawnSync } = require('child_process');
 
+    function bashPath() {
+        if (process.platform !== 'win32') return 'bash';
+        const candidates = [
+            'C:\\Program Files\\Git\\bin\\bash.exe',
+            'C:\\Program Files\\Git\\usr\\bin\\bash.exe',
+        ];
+        return candidates.find(p => require('fs').existsSync(p)) || 'bash';
+    }
+
+    function toBashHome(home) {
+        if (process.platform !== 'win32') return home;
+        return home.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+    }
+
     function runCmd(home, script) {
-        const r = spawnSync('bash', ['-c', script], {
-            encoding: 'utf8', env: { ...process.env, HOME: home },
+        const r = spawnSync(bashPath(), ['-c', script], {
+            encoding: 'utf8', env: { ...process.env, HOME: toBashHome(home) },
         });
         return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
     }
@@ -469,11 +483,14 @@ describe('csc_executor_setup · 模型清单', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'curpy-'));
         const scriptPath = path.join(dir, 'cur.py');
         fs.writeFileSync(scriptPath, setup.READ_MODEL_PY);
+        const pythonCmd = ['python3', 'python'].find(cmd => {
+            try { execFileSync(cmd, ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+        }) || 'python3';
 
         const run = (content) => {
             const f = path.join(dir, 'config.toml');
             fs.writeFileSync(f, content);
-            try { return execFileSync('python3', [scriptPath, f], { encoding: 'utf8' }).trim(); }
+            try { return execFileSync(pythonCmd, [scriptPath, f], { encoding: 'utf8' }).trim(); }
             catch (e) { return 'ERR:' + e.message; }
         };
 

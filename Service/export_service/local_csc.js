@@ -53,7 +53,9 @@ function syncAgentSkills(slugs) {
     try {
       // 已有的软链/目录都清掉，避免旧内容残留
       try { fs.rmSync(target, { recursive: true, force: true }); } catch (_) { /* ignore */ }
-      fs.symlinkSync(source, target, 'dir');
+      // Windows 下普通目录符号链接需要管理员权限，用 junction 兼容
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      fs.symlinkSync(path.resolve(source), path.resolve(target), linkType);
       result.linked.push(slug);
     } catch (e) {
       result.errors.push({ slug, error: e.message });

@@ -209,7 +209,8 @@ describe('product_library 只读接口', () => {
     });
 
     test('safePath 拒绝越界读取', () => {
-        expect(() => lib._safePath('/tmp/base', '../etc/passwd')).toThrow('路径越界');
-        expect(lib._safePath('/tmp/base', 'releases/x')).toBe('/tmp/base/releases/x');
+        const base = path.resolve('/tmp/base');
+        expect(() => lib._safePath(base, '../etc/passwd')).toThrow('路径越界');
+        expect(lib._safePath(base, 'releases/x')).toBe(path.resolve(base, 'releases/x'));
     });
 });

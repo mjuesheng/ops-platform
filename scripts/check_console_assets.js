@@ -42,6 +42,21 @@ const shouldWrite = process.argv.includes('--write');
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
+const TEXT_HASH_EXT_RE = /\.(?:js|mjs|cjs|ts|tsx|jsx|vue|css|scss|less|html|htm|json|md|txt|ya?ml|svg)$/i;
+
+/** 文本按 LF 统一后再哈希，避免 Windows/Linux 检出换行差异导致指纹漂移 */
+function contentBytesForHash(filePath) {
+  const raw = fs.readFileSync(filePath);
+  if (!TEXT_HASH_EXT_RE.test(filePath)) return raw;
+  const normalized = Buffer.allocUnsafe(raw.length);
+  let n = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === 0x0d && raw[i + 1] === 0x0a) continue;
+    normalized[n++] = raw[i];
+  }
+  return normalized.subarray(0, n);
+}
+
 function walk(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -79,7 +94,7 @@ function sourceTreeFingerprint() {
   for (const rel of files) {
     hash.update(rel);
     hash.update('\0');
-    hash.update(sha256(fs.readFileSync(path.join(REPO_ROOT, rel))));
+    hash.update(sha256(contentBytesForHash(path.join(REPO_ROOT, rel))));
     hash.update('\n');
   }
   return { treeHash: hash.digest('hex'), fileCount: files.length };
@@ -109,7 +124,7 @@ function newestSourceMtime() {
 function artifactHashes() {
   const result = {};
   for (const file of walk(ASSETS_DIR).sort()) {
-    result[path.relative(ASSETS_DIR, file).split(path.sep).join('/')] = sha256(fs.readFileSync(file));
+    result[path.relative(ASSETS_DIR, file).split(path.sep).join('/')] = sha256(contentBytesForHash(file));
   }
   return result;
 }
@@ -193,5 +208,9 @@ function check() {
   console.log('[ok] 前端产物与源码树一致');
 }
 
-if (shouldWrite) build();
-else check();
+if (require.main === module) {
+  if (shouldWrite) build();
+  else check();
+}
+
+module.exports = { contentBytesForHash, sourceTreeFingerprint, artifactHashes };

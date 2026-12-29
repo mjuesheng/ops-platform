@@ -45,8 +45,9 @@ function productDir() {
 
 /** 限制在 base 目录内的绝对路径，越界直接拒绝。 */
 function safePath(base, rel) {
-    const target = path.resolve(base, rel);
-    if (target !== base && !target.startsWith(base + path.sep)) {
+    const baseDir = path.resolve(base);
+    const target = path.resolve(baseDir, rel);
+    if (target !== baseDir && !target.startsWith(baseDir + path.sep)) {
         const e = new Error('路径越界');
         e.code = 'INVALID_REPO_PATH';
         throw e;

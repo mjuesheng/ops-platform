@@ -1,0 +1,7 @@
+# 统一换行策略：构建与产物指纹相关文本统一 LF，避免 Windows/Linux 检出差异导致 hash 漂移
+frontend/src/** text eol=lf
+frontend/package.json text eol=lf
+frontend/vite.config.mjs text eol=lf
+Web_UI/** text eol=lf
+scripts/stamp_asset_versions.js text eol=lf
+scripts/check_console_assets.js text eol=lf

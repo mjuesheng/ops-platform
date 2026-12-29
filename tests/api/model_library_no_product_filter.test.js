@@ -20,6 +20,7 @@
  *   3. 用真实数据验证「为什么不能过滤」：acg 过滤后确实是 0。
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '../..');
@@ -46,9 +47,28 @@ describe('模型库路由 · 不按当前产品过滤', () => {
 
 describe('模型库 · 过滤能力仍保留（只是路由不调用）', () => {
     let lib;
+    let fixtureDir;
     beforeAll(() => {
-        // dataDir 靠 fs 探测，找不到数据时相关用例跳过，不算失败
+        // 造一份最小模型数据，避免本地/CI 依赖真实 test-models 目录
+        fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-lib-'));
+        fs.writeFileSync(path.join(fixtureDir, '_generated.json'), JSON.stringify([
+            {
+                name: 'ops',
+                module: 'ops_demo',
+                typed_ops: [{
+                    name: 'demo_ops',
+                    products: ['hci', 'scp'],
+                    category: 'ops',
+                    docstring: '演示模型',
+                }],
+            },
+        ]));
+        process.env.MODEL_LIBRARY_DIR = fixtureDir;
         lib = require(path.join(ROOT, 'Service/dfx_platform/model_library'));
+    });
+    afterAll(() => {
+        delete process.env.MODEL_LIBRARY_DIR;
+        fs.rmSync(fixtureDir, { recursive: true, force: true });
     });
 
     test('buildCatalog 支持按产品过滤（能力不删）', () => {
@@ -59,14 +79,7 @@ describe('模型库 · 过滤能力仍保留（只是路由不调用）', () => 
     });
 
     test('不传产品时返回全部（这就是路由现在的行为）', () => {
-        let all;
-        try {
-            all = lib.buildCatalog();
-        } catch (e) {
-            // 环境里没有模型数据时跳过，不把环境问题当回归
-            console.warn('跳过：模型库数据不可用 -', e.message);
-            return;
-        }
+        const all = lib.buildCatalog();
         expect(Array.isArray(all.models)).toBe(true);
         expect(all.models.length).toBeGreaterThan(0);
         // 关键：全量里必须能看到 hci/scp 之外没有 acg 的事实

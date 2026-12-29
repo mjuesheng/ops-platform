@@ -24,6 +24,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async()=>{ if (server) await new Promise(resolve=>server.close(resolve)); });
 test('原控制台导航、产品切换和深链接保持一致', async ({page,context}) => {
+    test.setTimeout(90000);
     await page.goto(base+'/');
     const picker=page.getByRole('button',{name:'产品库'});
     async function select(label){

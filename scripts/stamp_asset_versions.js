@@ -36,10 +36,17 @@ const VERSION_LENGTH = 10;
 const args = new Set(process.argv.slice(2));
 const mode = args.has('--write') ? 'write' : args.has('--check') ? 'check' : 'preview';
 
-/** 计算文件内容指纹；文件不存在返回 null */
+/** 计算文件内容指纹；统一按 LF 计算，避免 Windows/Linux 检出换行差异导致版本号漂移 */
 function fileFingerprint(absPath) {
   if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) return null;
-  return crypto.createHash('sha256').update(fs.readFileSync(absPath)).digest('hex').slice(0, VERSION_LENGTH);
+  const raw = fs.readFileSync(absPath);
+  const normalized = Buffer.allocUnsafe(raw.length);
+  let n = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === 0x0d && raw[i + 1] === 0x0a) continue;
+    normalized[n++] = raw[i];
+  }
+  return crypto.createHash('sha256').update(normalized.subarray(0, n)).digest('hex').slice(0, VERSION_LENGTH);
 }
 
 /** 从标签里取出 (属性名, 原始 URL) */
@@ -135,4 +142,6 @@ function main() {
   console.log(`\n已写入 ${path.relative(REPO_ROOT, APP_HTML)}（${changes.length} 处）`);
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { fileFingerprint };

@@ -666,9 +666,9 @@ function compareGroupParts(a: OpsConfigGroup, b: OpsConfigGroup, dims: GroupDimK
     if (dim === 'version') {
       const va = a.displayParts[i] === '未知版本' ? '' : a.displayParts[i];
       const vb = b.displayParts[i] === '未知版本' ? '' : b.displayParts[i];
-      diff = vb.localeCompare(va, undefined, { numeric: true });
+      diff = vb.localeCompare(va, 'zh-CN', { numeric: true });
     } else {
-      diff = a.displayParts[i].localeCompare(b.displayParts[i], undefined, { numeric: true });
+      diff = a.displayParts[i].localeCompare(b.displayParts[i], 'zh-CN', { numeric: true });
     }
     if (diff !== 0) return diff;
   }

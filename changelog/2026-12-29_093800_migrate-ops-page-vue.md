@@ -2,7 +2,7 @@
 
 - 时间：2026-12-29 09:38（Asia/Shanghai）
 - 环境：测试环境 `/root/workspace/ops-platform-v2`；生产 `/root/workspace/ops-platform` 只读未触碰，生产变更：无。
-- 备份：本地 `D:\core3\_ops-refactor\_work\backups\p3-ops-20261228_231220\`（`ops.js`/`app.html`/`nav.js`/`legacy.d.ts`/`api-ops.ts`/`AppShell.vue`/`LegacyWidgets.vue`）；远端 `/root/backups/p3-ops-20261229_0940/`（部署前生成 `MANIFEST.sha256`）。
+- 备份：本地 `D:\core3\_ops-refactor\_work\backups\p3-ops-20261228_231220\`（`ops.js`/`app.html`/`nav.js`/`legacy.d.ts`/`api-ops.ts`/`AppShell.vue`/`LegacyWidgets.vue`）；远端 `/root/backups/p3-ops-20261229_0940/`（部署前生成 `MANIFEST.sha256`）；远端二次补丁备份 `/root/backups/p3-locale-20261229_0955/`。
 
 ## 改动
 
@@ -23,7 +23,7 @@
 | `Web_UI/pages/ops.js` | 旧实现退役删除 |
 | `frontend/src/modules/ops/*.test.ts`、`tests/api/*`（14 个旧静态测试迁移） | 新增模型/组件单测并把原读取 ops.js 的静态测试改为加载新模型；覆盖列定义、状态映射、快捷筛选、提示词、AI 环境联动、采集日志、导入节点等 |
 | `tests/e2e/ops.spec.js`、`ops-overview-dataview.spec.js`、`env-import-specific.spec.js`、`smart-table-p1-migration.spec.js` | 适配新页面：自包含 mock fixture、新选择器与页签切换 |
-| `Web_UI/console-assets/console.js`、`console.css`、`Web_UI/console-assets.manifest.json` | 重建并盖章（`console.js?v=44c1b2a3c2`、`console.css?v=6be5cf1fd1`，源码树 `9e602466e27be8f2...`） |
+| `Web_UI/console-assets/console.js`、`console.css`、`Web_UI/console-assets.manifest.json` | 重建并盖章（最终 `console.js?v=6c624d7a60`、`console.css?v=6be5cf1fd1`） |
 
 ## 验证命令与结果（本地，2026-12-29）
 
@@ -34,7 +34,15 @@
 - E2E（本机 Chrome，`PW_CHROMIUM_PATH`）：`ops.spec.js`、`ops-overview-dataview.spec.js`、`env-import-specific.spec.js` 6/6 通过；`platform-product-shell.spec.js` 11/11 通过。`smart-table-p1-migration.spec.js` 依赖 `http://localhost:80` 活服务，本机无该服务（`ERR_CONNECTION_REFUSED`，既有环境依赖），选择器已同步为新页签结构。
 - 护栏：`check_console_assets.js` 通过；`stamp_asset_versions.js --check` 通过；`check_ui_kit.js` 通过（扫描 43 个改动文件）；`bash scripts/check_webui_anchors.sh` 全部通过（exit 0）。
 - 真实浏览器界面验收：深浅主题截图覆盖运维总览、AI 运维（表单/表格/快捷筛选）、运维配置（列表/分组）、定时配置、提示词、AI 渠道菜单、环境配置、导入弹窗、提交 Issue 等；发现并修复：徽章底色在 CSS 变量下不可见（改为十六进制 alpha 回退）、表格 render VNode 无 scoped 作用域（`:deep()` 样式桥接）、`actions` 列右固定、浅色主题验证方式。
-- 备注：本地 `Web_UI/base-path.js` 保持 `BASE=''` 仅用于端到端 fixture；提交时保持仓库原值 `/test`（通过 LF 与版本兜底恢复）。
+- 备注：本地 `Web_UI/base-path.js` 保持仓库原值 `BASE='/test'`（端到端 fixture 运行时临时置空，结束后恢复，未进入提交）。
+
+## 远端验证（测试环境 `root@10.84.48.204:/root/workspace/ops-platform-v2`，2026-12-29）
+
+- 部署前完成冲突检查（除热修 `app.html`/`ops.js` 一行外，其余文件规范内容与本地基线一致）；上传 62 个 P3 变更文件，删除远端 `Web_UI/pages/ops.js`，备份见上；`systemctl restart ops-platform-v2-test.service` 后服务 active。
+- 页面与资源：`http://cop.sangfor.com/test/app.html` 返回 200，含 `<dfx-ops-page>`（第 110 行）、`console.js?v=6c624d7a60`（第 44 行）、`console.css?v=6be5cf1fd1`（第 42 行）；资源/版本/锚点检查通过（`check_console_assets.js`、`stamp_asset_versions.js --check`、`bash scripts/check_webui_anchors.sh`）。
+- 全量 Jest：138/138 套件、2774/2774 用例通过；`node scripts/check_test_baseline.js` ratchet 通过（基线 0 失败）。
+- 远端 vitest 首轮发现 2 个失败：`opsConfigModel` 分组排序在 Linux 默认 locale 下与 Windows 不一致（`localeCompare` 未显式指定 locale）。已修复：`frontend/src/modules/ops/opsConfigModel.ts` 分组比较统一显式 `'zh-CN'`；重跑本地全量 vitest 167 文件 2342 用例全部通过、`vue-tsc --noEmit` 0 错误；远端上传补丁（`opsConfigModel.ts`、`console.js`、`console-assets.manifest.json`、`app.html`）后全量 vitest 167/167 文件、2342/2342 用例通过，`vue-tsc` 0 错误。
+- 远端 `check_ui_kit.js` 因远端 git HEAD 仍为 `011aba4`（含大量历史未提交改动）扫描到 `app.html:137 class="btn-group"`、`app.html:149 class="btn"` 两处旧页面行误报（非本次 P3 新增/改动行）；本地 `check_ui_kit.js` 通过（0 违规）。
 
 ## 回滚步骤
 

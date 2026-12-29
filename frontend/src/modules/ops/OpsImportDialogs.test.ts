@@ -737,7 +737,7 @@ describe('OpsImportDialogs 竞态、关闭与卸载', () => {
     expect(dialog.find('#import-count').text()).toBe('ACG · 1 个环境 · 未导入 1');
   });
 
-  it('关闭中止请求并允许重新打开时重置筛选与选择', async () => {
+  it('关闭中止请求并在重新打开时保留筛选、重置选择', async () => {
     const pending = deferred<OkResponse<{ data: ImportClusterRow[] }>>();
     apiMocks.searchImportClustersRaw
       .mockReturnValueOnce(pending.promise)
@@ -754,9 +754,12 @@ describe('OpsImportDialogs 竞态、关闭与卸载', () => {
     expect(dialog.find('#import-modal').attributes('open')).toBeUndefined();
 
     await openDialog(dialog);
-    expect(apiMocks.searchImportClustersRaw.mock.calls[1][0]).toEqual({});
-    expect((dialog.find('#import-filter-ip').element as HTMLInputElement).value).toBe('');
-    expect((dialog.find('#import-filter-imported').element as HTMLSelectElement).value).toBe('');
+    expect(apiMocks.searchImportClustersRaw.mock.calls[1][0]).toEqual({
+      keyword: 'abc',
+      imported: 'yes',
+    });
+    expect((dialog.find('#import-filter-ip').element as HTMLInputElement).value).toBe('abc');
+    expect((dialog.find('#import-filter-imported').element as HTMLSelectElement).value).toBe('yes');
     expect(dialog.find('#import-selected-count').text()).toBe('已选 0 个环境');
     expect(dialog.find('#import-modal').attributes('open')).toBeDefined();
   });

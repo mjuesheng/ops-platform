@@ -10,53 +10,52 @@
  *   - 待下发且未入批的纠正（pending）
  *   - 已裁决（approved/rejected）且未入批、未处理完的审核行
  *
- * 纯前端函数，用 vm 抽取后把依赖注入成可控桩。
+ * P4 迁移后实现在 testclawBatchModel.ts，直接加载模型并喂入真实数据结构：
+ * 「已选动作」体现在 anomaly.item.actions 里的 queued 动作。
  */
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { stripTypeScriptTypes } = require('module');
 
-const SRC_PATH = path.join(__dirname, '../../Web_UI/pages/testclaw-detail.js');
-const SRC = fs.readFileSync(SRC_PATH, 'utf8');
+const MODEL_DIR = path.join(__dirname, '../../frontend/src/modules/testclaw-detail');
 
-function extractFunction(name) {
-    const start = SRC.indexOf(`function ${name}(`);
-    if (start < 0) throw new Error(`函数未找到: ${name}`);
-    let i = SRC.indexOf('{', start);
-    let depth = 0;
-    for (; i < SRC.length; i++) {
-        if (SRC[i] === '{') depth++;
-        else if (SRC[i] === '}') {
-            depth--;
-            if (depth === 0) return SRC.slice(start, i + 1);
-        }
-    }
-    throw new Error(`函数未闭合: ${name}`);
+function loadModel(files, expr) {
+    const strip = (file) => stripTypeScriptTypes(
+        fs.readFileSync(path.join(MODEL_DIR, file), 'utf8'), { mode: 'transform' })
+        .replace(/^import[\s\S]*?;\s*$/gm, '')
+        .replace(/^export\s+/gm, '');
+    const js = files.map(strip).join('\n');
+    const sandbox = { console };
+    vm.createContext(sandbox);
+    return vm.runInContext(`${js}\n;(${expr});`, sandbox);
 }
 
+const model = loadModel(
+    ['tcTypes.ts', 'testclawDetailModel.ts', 'testclawBatchModel.ts'],
+    '{ tcDispatchPreviewItems, tcDispatchTotal }');
+
 /**
- * 用给定的 anomalies 与桩依赖跑 tcDispatchPreviewItems，返回条目数。
+ * 用给定的 anomalies 与依赖构造输入跑 tcDispatchPreviewItems，返回条目数组。
  * @param {Array} anomalies  每条 { id, item?: { stage } }
- * @param {Object} dep       { queued, corr, review } 均为 id -> value
+ * @param {Object} dep       { queuedIds, corr, corrIds, review } 均为 id -> value
  */
 function runPreview(anomalies, dep) {
-    const body = `${extractFunction('tcDispatchPreviewItems')}
-        ({ preview: tcDispatchPreviewItems })`;
-    const sandbox = {
-        console,
-        testclawDetailAnomalies: anomalies,
-        testclawDetailAllAnomalies: null,
-        tcRows: () => anomalies,
-        tcQueuedV2Actions: () => (dep.queuedIds || []).map(id => ({
-            a: anomalies.find(x => x.id === id), acts: [{ action: 'x' }],
-        })),
-        tcPendingCorrections: () => (dep.corrIds || []).map(id =>
-            anomalies.find(x => x.id === id)),
-        tcCorrectionOf: id => (dep.corr || {})[id] || null,
-        tcReviewOf: id => (dep.review || {})[id] || null,
-    };
-    vm.createContext(sandbox);
-    return vm.runInContext(body, sandbox).preview();
+    const queued = new Set((dep.queuedIds || []).map(String));
+    const rows = anomalies.map(a => (queued.has(String(a.id))
+        ? {
+            ...a,
+            item: {
+                ...(a.item || {}),
+                actions: [{ action: 'x', state: 'queued', batch_id: null }],
+            },
+        }
+        : a));
+    const corrections = {};
+    for (const id of dep.corrIds || []) {
+        corrections[String(id)] = (dep.corr || {})[id] || { status: 'pending', batch_id: null };
+    }
+    return model.tcDispatchPreviewItems(rows, dep.review || {}, corrections);
 }
 
 describe('详情页 · 下发整批处理计数', () => {
@@ -68,6 +67,7 @@ describe('详情页 · 下发整批处理计数', () => {
 
     test('一条都没审核：没有任何待下发来源 → 计数为 0（不再出现"一上来就三条"）', () => {
         expect(runPreview(A, { queuedIds: [], corrIds: [], review: {} }).length).toBe(0);
+        expect(model.tcDispatchTotal(A, {}, {})).toBe(0);
     });
 
     test('只有部分条目有已裁决审核行 → 只计这些', () => {
@@ -86,7 +86,7 @@ describe('详情页 · 下发整批处理计数', () => {
     });
 
     test('已选动作 / 待纠正的条目计入', () => {
-        // corr 桩必须与 corrIds 对应：函数用 tcCorrectionOf(id) 取纠正行。
+        // 纠正行必须 status=pending 且未入批；queued 动作来自 item.actions。
         const corr = { 2: { status: 'pending', batch_id: null } };
         const rows = runPreview(A, { queuedIds: [1], corrIds: [2], review: {}, corr });
         expect(rows.map(r => r.a.id).sort()).toEqual([1, 2]);

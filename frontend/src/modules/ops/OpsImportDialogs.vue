@@ -222,10 +222,8 @@ async function loadImportClusters(preserveResult = false): Promise<void> {
 
 function openImportModal(): void {
   if (importOpen.value) return;
-  Object.assign(filters, createImportFilters());
   selection.clear();
   nodeCache.clear();
-  filteredProductCount.value = 0;
   setImportResult('');
   importOpen.value = true;
   void loadImportClusters();
@@ -331,12 +329,12 @@ function saveImportNodes(): void {
 }
 
 async function refreshEnvironmentList(): Promise<void> {
-  // legacy.d.ts 只声明了 loadEnvData / refreshEnvironmentsPage；loadOpsEnvironments 是旧 ops.js 模块内函数，不在 window。
   if (typeof window.loadEnvData === 'function') {
     await window.loadEnvData();
-    return;
+  } else {
+    window.refreshEnvironmentsPage?.();
   }
-  window.refreshEnvironmentsPage?.();
+  window.dispatchEvent(new Event('ops-environments-changed'));
 }
 
 async function submitImportChange<T extends ImportActionData>(

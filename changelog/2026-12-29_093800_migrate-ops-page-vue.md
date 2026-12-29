@@ -44,6 +44,16 @@
 - 远端 vitest 首轮发现 2 个失败：`opsConfigModel` 分组排序在 Linux 默认 locale 下与 Windows 不一致（`localeCompare` 未显式指定 locale）。已修复：`frontend/src/modules/ops/opsConfigModel.ts` 分组比较统一显式 `'zh-CN'`；重跑本地全量 vitest 167 文件 2342 用例全部通过、`vue-tsc --noEmit` 0 错误；远端上传补丁（`opsConfigModel.ts`、`console.js`、`console-assets.manifest.json`、`app.html`）后全量 vitest 167/167 文件、2342/2342 用例通过，`vue-tsc` 0 错误。
 - 远端 `check_ui_kit.js` 因远端 git HEAD 仍为 `011aba4`（含大量历史未提交改动）扫描到 `app.html:137 class="btn-group"`、`app.html:149 class="btn"` 两处旧页面行误报（非本次 P3 新增/改动行）；本地 `check_ui_kit.js` 通过（0 违规）。
 
+## P3 独立验收修复补丁（2026-12-29 13:00，同一需求的后续补丁）
+
+独立子 agent 验收发现 1 项高危（`window.thSessionUrl` 桥缺失，AI 表格会话链接取值抛错）与若干低危：
+
+- `frontend/src/modules/ops/OpsModalsHost.vue`、`frontend/src/legacy.d.ts`：挂载/卸载 `window.thSessionUrl = thSessionUrl` 并补类型声明。
+- `frontend/src/modules/ops/OpsImportDialogs.vue`、`OpsPage.vue`：打开导入弹窗不再重置筛选条件；导入/移除后派发 `ops-environments-changed`，`OpsPage` 监听并刷新当前页签（`refreshActive`）。
+- `frontend/src/modules/ops/OpsIssueModals.vue`：异步加载被新请求/卸载打断时复位 `submitting` 状态；边框变量修正为 `var(--bd)`。
+- 新增 `frontend/src/modules/ops/OpsModalsHost.test.ts`，更新 `OpsImportDialogs.test.ts`；4 个 ops 测试文件 41 用例通过。
+- 产物与 P4 同批重建（见 `2026-12-29_132500_migrate-testclaw-detail-vue.md`）。
+
 ## 回滚步骤
 
 1. 本地：`git revert <本次提交>`（恢复 `Web_UI/pages/ops.js`、app.html 旧结构与旧产物清单）。

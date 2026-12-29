@@ -393,10 +393,14 @@ function destroyPipelineInspection() {
 }
 
 function initTestclawDetail() {
-    if (typeof initTestclawDetailPage === 'function') initTestclawDetailPage();
+    if (document.querySelector('dfx-testclaw-detail-page')) {
+        window.dispatchEvent(new Event('testclaw-detail-activate'));
+    }
 }
 function destroyTestclawDetail() {
-    if (typeof destroyTestclawDetailPage === 'function') destroyTestclawDetailPage();
+    if (document.querySelector('dfx-testclaw-detail-page')) {
+        window.dispatchEvent(new Event('testclaw-detail-deactivate'));
+    }
 }
 
 // ==================== 工具函数 ====================

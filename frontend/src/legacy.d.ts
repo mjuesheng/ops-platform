@@ -61,6 +61,7 @@ declare global {
     openImportModal?: () => void;
     openCollectModal?: () => void;
     openCollectLogsListModal?: () => void;
+    thSessionUrl?: (threadId: string) => string;
     loadEnvData?: () => Promise<void>;
     refreshEnvironmentsPage?: () => void;
     initEnvironmentsPage?: () => void;
@@ -95,5 +96,12 @@ declare global {
     openBatchOpsModal?: () => void;
     closeBatchOpsModal?: () => void;
     filterLogDetailLogs?: () => void;
+    loadTestclawDetailInfo?: () => void | Promise<void>;
+    confirmTestclawDetail?: () => void | Promise<void>;
+    tcRerunInspection?: () => void;
+    tcOpenAiSession?: () => void;
+    tcToggleEnvDetails?: () => void;
+    openAnomalyDetailModal?: (anomalyId: string | number) => void | Promise<void>;
+    tcOpenBatchFromUrl?: () => void;
   }
 }

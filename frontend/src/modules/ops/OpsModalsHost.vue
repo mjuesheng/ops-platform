@@ -11,6 +11,7 @@ import type { LeakIssuePayload } from '../../api/monitor';
 import OpsImportDialogs from './OpsImportDialogs.vue';
 import OpsIssueModals from './OpsIssueModals.vue';
 import OpsCollectDialogs from './OpsCollectDialogs.vue';
+import { thSessionUrl } from './opsAiModel';
 
 const importRef = ref<InstanceType<typeof OpsImportDialogs> | null>(null);
 const issueRef = ref<InstanceType<typeof OpsIssueModals> | null>(null);
@@ -37,6 +38,7 @@ onMounted(() => {
   window.openCollectModal = openCollect;
   window.openCollectLogsListModal = openCollectLogsList;
   window._openLeakIssueModal = openLeakIssue;
+  window.thSessionUrl = thSessionUrl;
 });
 
 onBeforeUnmount(() => {
@@ -46,6 +48,7 @@ onBeforeUnmount(() => {
     delete window.openCollectLogsListModal;
   }
   if (window._openLeakIssueModal === openLeakIssue) delete window._openLeakIssueModal;
+  if (window.thSessionUrl === thSessionUrl) delete window.thSessionUrl;
 });
 </script>
 

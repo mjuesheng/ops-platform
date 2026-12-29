@@ -16,10 +16,9 @@
     <script src="common/api.js?v=da0d470fcc"></script>
     <!-- 必须在 nav.js 之前：nav.js 的 pageModules 是立即求值，
          其中引用的 init/destroy 函数此刻必须已定义，否则抛 ReferenceError 导致全局导航失效 -->
-    <script src="common/nav.js?v=995fc01c99"></script>
+    <script src="common/nav.js?v=0e3b479dd5"></script>
     <script src="pages/platform-monitor.js?v=6e8b48b0f9"></script>
     <script src="pages/platform-upgrade.js?v=efdf5ab8ba"></script>
-    <script src="pages/testclaw-detail.js?v=6e9dd59b84"></script>
     <link rel="stylesheet" href="css/base.css?v=93a9e3f50c">
     <link rel="stylesheet" href="css/components.css?v=cb9a1a5a9c">
     <link rel="stylesheet" href="css/pages.css?v=6d14fa07ac">
@@ -39,9 +38,9 @@
             animation: tcJumpFade 3s ease-out forwards;
         }
     </style>
-    <link rel="stylesheet" href="console-assets/console.css?v=6be5cf1fd1">
+    <link rel="stylesheet" href="console-assets/console.css?v=5acddc469b">
     <link rel="stylesheet" href="css/component-alignment.css?v=5ed76871d8">
-    <script type="module" src="console-assets/console.js?v=6c624d7a60"></script>
+    <script type="module" src="console-assets/console.js?v=99f8cc7775"></script>
     <link rel="stylesheet" href="css/platform-8191.css?v=7204e27668">
 </head>
 <body>
@@ -127,68 +126,7 @@
 
             <!-- AI 运维详情页面 -->
             <div id="page-testclaw-detail" class="page-container">
-                <!-- 详情页主体是表格，顶部信息只占一行行的位置：全局 .header 的
-                     24px 下边距 + 20px 下内边距在这里是白占高度，特意收紧 -->
-                <div class="header" style="margin-bottom:8px;padding-bottom:8px">
-                    <div>
-                        <h1>AI 运维详情</h1>
-                        <p class="sub">记录ID: <span id="tc-detail-id">-</span> | 环境: <span id="tc-detail-env">-</span></p>
-                    </div>
-                    <div class="btn-group">
-                        <dfx-button onclick="switchPage('ops')" data-kind="default" data-label="返回运维页面" data-icon="back"></dfx-button>
-                        <!-- 审核与下发入口统一在表格上方的 .tc-action-bar，
-                             这里不再放第二个，两处入口做同一件事只会让人以为功能重复 -->
-                        <!-- 重跑：有的巡检结果明显不对（环境不通、AI 理解偏了），
-                             需要原样再跑一遍。提示词由后端按当前环境配置重建，
-                             不复用记录里已被报告回填覆盖的 init_prompt。 -->
-                        <dfx-button onclick="tcRerunInspection()" data-kind="default" data-label="重新执行运维" data-icon="refresh"></dfx-button>
-                        <!-- 会话入口统一放页头：表格上方的批次进度条不再重复给「会话 ↗」，
-                             免得同一件事有两个入口。目标优先取当前批次，没有批次时退回本次检查的会话。 -->
-                        <dfx-button onclick="tcOpenAiSession()" data-kind="default" data-label="查看 AI 会话"></dfx-button>
-                        <dfx-button onclick="loadTestclawDetailInfo()" data-kind="default" data-label="刷新" data-icon="refresh"></dfx-button>
-                        <button id="tc-confirm-btn" class="btn" style="background:rgba(234,179,8,0.15);color:var(--y);border:1px solid var(--y)" onclick="confirmTestclawDetail()">✓ 确认记录</button>
-                    </div>
-                </div>
-
-                <!-- 运维信息卡：分布条 + 图例 + 环境行，三行通栏。
-                     统计按诊断结果（disposition）分桶，与表格「诊断结果」列同口径；
-                     环境信息只放排查时真会看的字段，其余进「环境详情」展开。 -->
-                <div class="control-panel tc-info-card">
-                    <div class="tc-info-l1">
-                        <div class="tc-ov-total"><b id="tc-summary-total">-</b><i>项检查</i></div>
-                        <div class="tc-ov-bar" id="tc-summary-bar"></div>
-                        <span class="tc-status-pill" id="tc-detail-status">-</span>
-                        <span class="tc-confirm" id="tc-summary-confirm">○ 待确认</span>
-                    </div>
-                    <div class="tc-info-l2" id="tc-summary-legend"></div>
-                    <div class="tc-info-l3">
-                        <div class="tc-ov-meta" id="tc-info-meta"></div>
-                        <button type="button" class="tc-ov-envtoggle" id="tc-env-toggle"
-                            onclick="tcToggleEnvDetails()">环境详情 ⌄</button>
-                    </div>
-                    <div id="tc-env-context-panel" class="tc-info-env" style="display:none"></div>
-                </div>
-
-                <!-- CSC 定时巡检原始输出（仅 csc 可靠性/稳定性定时巡检脚本跑完会有） -->
-                <div id="tc-csc-raw-panel" style="padding:0 16px;display:none"></div>
-
-                <!-- 失败/超时错误详情（CSC/OpenClaw 调用失败时写入 error_msg） -->
-                <div id="tc-error-msg-panel" style="padding:0 16px;display:none"></div>
-
-                <!-- 分组匹配结果：滚动交给 SmartTable 内部（fillContainer），
-                     外层只负责占满剩余高度，不再各自 overflow，避免双滚动条 -->
-                <div id="tc-detail-main">
-                    <!-- 审核操作栏：三个阶段的数字和入口放在表格正上方，
-                         不用先去弹窗里找「下发」。审查/下发/处理中一眼看全。 -->
-                    <div class="tc-action-bar">
-                        <h3 style="margin:0;color:var(--c)">AI 运维结果</h3>
-                        <div class="tc-action-stats" id="tc-action-stats"></div>
-                        <div class="tc-action-btns" id="tc-action-btns"></div>
-                    </div>
-                    <div id="tc-detail-groups">
-                        <div class="loading" style="padding:40px;text-align:center"><dfx-state data-kind="loading" data-label="加载中..."></dfx-state></div>
-                    </div>
-                </div>
+                <dfx-testclaw-detail-page style="display:flex;flex-direction:column;height:100%;min-height:0;min-width:0"></dfx-testclaw-detail-page>
             </div>
 
             <!-- 流水线详情页面 -->

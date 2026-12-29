@@ -505,17 +505,19 @@ describe('rerun 接口契约', () => {
   });
 
   test('前端按钮已接到该接口', () => {
-    const ui = fs.readFileSync(
-      path.join(__dirname, '../../Web_UI/pages/testclaw-detail.js'), 'utf8');
-    expect(ui).toContain('/api/testclaw/results/${testclawDetailId}/rerun');
-    expect(ui).toContain('tcRerunInspection');
+    const dir = path.join(__dirname, '../../frontend/src/modules/testclaw-detail');
+    const modal = fs.readFileSync(path.join(dir, 'TestclawRerunModal.vue'), 'utf8');
+    expect(modal).toContain("tcRequest('POST', tcResultPath(id, '/rerun'), tcRerunPayload(picked))");
+    const page = fs.readFileSync(path.join(dir, 'TestclawDetailPage.vue'), 'utf8');
+    expect(page).toContain('<TestclawRerunModal');
+    expect(page).toContain('w.tcRerunInspection = openRerun;');
   });
 
   test('详情页按钮存在', () => {
-    const html = fs.readFileSync(
-      path.join(__dirname, '../../Web_UI/app.html'), 'utf8');
-    expect(html).toContain('tcRerunInspection()');
-    expect(html).toContain('重新执行运维');
+    const page = fs.readFileSync(
+      path.join(__dirname, '../../frontend/src/modules/testclaw-detail/TestclawDetailPage.vue'), 'utf8');
+    expect(page).toContain('@click="openRerun"');
+    expect(page).toContain('重新执行运维');
   });
 });
 

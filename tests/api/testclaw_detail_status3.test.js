@@ -8,44 +8,35 @@
  * 不一致，用户点进详情就会发现"列表说 6 个待处理，详情说 5 个"。
  *
  * 这里把同一组数据分别喂给前后端两份实现，断言得到同样的三元组。
+ * P4 迁移后前端实现位于 testclawDetailModel.ts。
  */
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { stripTypeScriptTypes } = require('module');
 
 const { computeStageCounts } = require('../../Service/dfx_platform/result_stage');
 
-const SRC = fs.readFileSync(
-    path.join(__dirname, '../../Web_UI/pages/testclaw-detail.js'), 'utf8');
+const MODEL_DIR = path.join(__dirname, '../../frontend/src/modules/testclaw-detail');
 
-function extractFunction(name) {
-    const start = SRC.indexOf(`function ${name}(`);
-    if (start < 0) throw new Error(`函数未找到: ${name}`);
-    let i = SRC.indexOf('{', start);
-    let depth = 0;
-    for (; i < SRC.length; i++) {
-        if (SRC[i] === '{') depth++;
-        else if (SRC[i] === '}') {
-            depth--;
-            if (depth === 0) return SRC.slice(start, i + 1);
-        }
-    }
-    throw new Error(`函数未闭合: ${name}`);
+function loadModel(files, expr) {
+    const strip = (file) => stripTypeScriptTypes(
+        fs.readFileSync(path.join(MODEL_DIR, file), 'utf8'), { mode: 'transform' })
+        .replace(/^import[\s\S]*?;\s*$/gm, '')
+        .replace(/^export\s+/gm, '');
+    const js = files.map(strip).join('\n');
+    const sandbox = { console };
+    vm.createContext(sandbox);
+    return vm.runInContext(`${js}\n;(${expr});`, sandbox);
 }
 
-/** 在 vm 里跑前端 tcReviewBuckets。anomalies 每条 { id, item?: { stage } } */
+const detailModel = loadModel(
+    ['tcTypes.ts', 'testclawDetailModel.ts'],
+    '{ tcReviewBuckets }');
+
+/** 在模型层跑前端 tcReviewBuckets。anomalies 每条 { id, item?: { stage } } */
 function runFrontend(anomalies, reviewOf) {
-    const body = `${extractFunction('tcReviewBuckets')}
-;({ c: tcReviewBuckets() })`;
-    const sandbox = {
-        testclawDetailAnomalies: anomalies,
-        testclawDetailAllAnomalies: null,
-        // 真分页后前端读的是 tcRows()：有全量快照用全量，否则退回当前页
-        tcRows: () => anomalies,
-        tcReviewOf: id => reviewOf[id] || null,
-    };
-    vm.createContext(sandbox);
-    return vm.runInContext(body, sandbox).c;
+    return detailModel.tcReviewBuckets(anomalies, reviewOf || {});
 }
 
 describe('详情页 tcReviewBuckets 与后端 computeStageCounts 口径一致', () => {
@@ -163,7 +154,7 @@ describe('详情页 tcReviewBuckets 与后端 computeStageCounts 口径一致', 
         expect(fe.pending).toBe(0);
     });
 
-    test('tcReviewBuckets 确实存在于详情页源码（防止被误删后函数桩静默失败）', () => {
-        expect(SRC).toContain('function tcReviewBuckets()');
+    test('tcReviewBuckets 确实存在于详情模型（防止被误删后函数桩静默失败）', () => {
+        expect(typeof detailModel.tcReviewBuckets).toBe('function');
     });
 });

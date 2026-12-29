@@ -3,40 +3,33 @@
 /**
  * 批量关闭的勾选范围必须和后端 closeMany 的放行范围一致：
  * 待人工处理（no_review + manual_processing）要能勾选，普通 no_review 不能。
+ *
+ * P4 迁移后直接加载 `frontend/src/modules/testclaw-detail/testclawDetailModel.ts`。
  */
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { stripTypeScriptTypes } = require('module');
 
-const SRC = fs.readFileSync(
-    path.join(__dirname, '../../Web_UI/pages/testclaw-detail.js'), 'utf8');
+const MODEL_DIR = path.join(__dirname, '../../frontend/src/modules/testclaw-detail');
 
-function extractFunction(name) {
-    const start = SRC.indexOf(`function ${name}(`);
-    if (start < 0) throw new Error(`函数未找到: ${name}`);
-    let i = SRC.indexOf('{', start);
-    let depth = 0;
-    for (; i < SRC.length; i++) {
-        if (SRC[i] === '{') depth++;
-        else if (SRC[i] === '}') {
-            depth--;
-            if (depth === 0) return SRC.slice(start, i + 1);
-        }
-    }
-    throw new Error(`函数未闭合: ${name}`);
+function loadModel(files, expr) {
+    const strip = (file) => stripTypeScriptTypes(
+        fs.readFileSync(path.join(MODEL_DIR, file), 'utf8'), { mode: 'transform' })
+        .replace(/^import[\s\S]*?;\s*$/gm, '')
+        .replace(/^export\s+/gm, '');
+    const js = files.map(strip).join('\n');
+    const sandbox = { console };
+    vm.createContext(sandbox);
+    return vm.runInContext(`${js}\n;(${expr});`, sandbox);
 }
 
-const stages = SRC.match(/const TC_BULK_CLOSE_STAGES = \[([\s\S]*?)\];/);
-if (!stages) throw new Error('TC_BULK_CLOSE_STAGES 未找到');
+const model = loadModel(
+    ['tcTypes.ts', 'testclawDetailModel.ts'],
+    '{ TC_BULK_CLOSE_STAGES, tcCanBulkClose }');
 
 function canClose(row, review) {
-    const body = `const TC_BULK_CLOSE_STAGES = [${stages[1]}];
-${extractFunction('tcCanBulkClose')}
-;({ ok: tcCanBulkClose(__row) })`;
-    return vm.runInNewContext(body, {
-        __row: row,
-        tcReviewOf: () => review || null,
-    }).ok;
+    return model.tcCanBulkClose(row, review ? { [row.id]: review } : {});
 }
 
 test('待人工处理可以勾选批量关闭', () => {
@@ -52,6 +45,9 @@ test('普通 no_review 不能勾选', () => {
 });
 
 test('有待处理阶段可以勾选，执行中/已闭环不可以', () => {
+    expect(model.TC_BULK_CLOSE_STAGES).toContain('review_pending_diagnosed');
+    expect(model.TC_BULK_CLOSE_STAGES).not.toContain('ai_processing');
+    expect(model.TC_BULK_CLOSE_STAGES).not.toContain('closed');
     expect(canClose({ id: 3, item: { stage: 'review_pending_diagnosed' } })).toBe(true);
     expect(canClose({ id: 4, item: { stage: 'ai_processing' } })).toBe(false);
     expect(canClose({ id: 5, item: { stage: 'closed' } })).toBe(false);

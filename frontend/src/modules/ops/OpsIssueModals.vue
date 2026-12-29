@@ -141,7 +141,10 @@ async function openLeakIssue(p: LeakIssuePayload): Promise<void> {
   } catch {
     // 认证信息读取失败时使用默认值
   }
-  if (disposed || seq !== issueRequestSeq) return;
+  if (disposed || seq !== issueRequestSeq) {
+    submitting.value = false;
+    return;
+  }
 
   // 拉取 GitLab 配置（失败忽略，按未配置提示）
   let gitlabUrl = '';
@@ -155,7 +158,10 @@ async function openLeakIssue(p: LeakIssuePayload): Promise<void> {
   } catch {
     // GitLab 配置读取失败时走未配置提示
   }
-  if (disposed || seq !== issueRequestSeq) return;
+  if (disposed || seq !== issueRequestSeq) {
+    submitting.value = false;
+    return;
+  }
 
   if (!gitlabUrl) {
     window.showToast?.('请先在设置中配置 GitLab 地址', 'error');
@@ -172,7 +178,10 @@ async function openLeakIssue(p: LeakIssuePayload): Promise<void> {
   } catch {
     // 凭据解析失败按无 token 处理
   }
-  if (disposed || seq !== issueRequestSeq) return;
+  if (disposed || seq !== issueRequestSeq) {
+    submitting.value = false;
+    return;
+  }
 
   // 拉取真实 HCI/SCP 版本信息（失败保留降级文案）
   let hciVersion = DEFAULT_HCI_VERSION;
@@ -187,7 +196,10 @@ async function openLeakIssue(p: LeakIssuePayload): Promise<void> {
   } catch {
     // 版本信息读取失败时保留降级文案
   }
-  if (disposed || seq !== issueRequestSeq) return;
+  if (disposed || seq !== issueRequestSeq) {
+    submitting.value = false;
+    return;
+  }
 
   const values = buildLeakFormValues({
     payload: p,
@@ -617,7 +629,7 @@ defineExpose({ openLeakIssue });
   gap: 16px;
   padding: 12px;
   background: var(--surface-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--bd);
   border-radius: var(--radius, 8px);
 }
 .oi-group > .oi-flex-1 > .filter-label,

@@ -84,6 +84,8 @@ if (!customElements.get('dfx-inspection-detail-page'))
   customElements.define('dfx-inspection-detail-page', class extends WidgetHost {});
 if (!customElements.get('dfx-ops-page'))
   customElements.define('dfx-ops-page', class extends WidgetHost {});
+if (!customElements.get('dfx-testclaw-detail-page'))
+  customElements.define('dfx-testclaw-detail-page', class extends WidgetHost {});
 if (!customElements.get('dfx-ai-assistant-page'))
   customElements.define('dfx-ai-assistant-page', class extends WidgetHost {});
 if (!customElements.get('dfx-settings-page'))
@@ -112,6 +114,7 @@ import LogDetailPage from '../modules/pipeline/LogDetailPage.vue';
 import InspectionDetailPage from '../modules/pipeline/InspectionDetailPage.vue';
 import AiAssistantPage from '../modules/ai-assistant/AiAssistantPage.vue';
 import OpsPage from '../modules/ops/OpsPage.vue';
+import TestclawDetailPage from '../modules/testclaw-detail/TestclawDetailPage.vue';
 import SettingsPage from '../modules/settings/SettingsPage.vue';
 import { NButton, NCard, NEmpty, NSpin, NStatistic } from 'naive-ui';
 import {
@@ -224,6 +227,7 @@ function hostAttr(host: HTMLElement, key: 'start' | 'end' | 'preset'): string {
     <LogDetailPage v-else-if="host.localName === 'dfx-log-detail-page'" />
     <InspectionDetailPage v-else-if="host.localName === 'dfx-inspection-detail-page'" />
     <OpsPage v-else-if="host.localName === 'dfx-ops-page'" />
+    <TestclawDetailPage v-else-if="host.localName === 'dfx-testclaw-detail-page'" />
     <AiAssistantPage v-else-if="host.localName === 'dfx-ai-assistant-page'" />
     <SettingsPage v-else-if="host.localName === 'dfx-settings-page'" />
     <SmartTable

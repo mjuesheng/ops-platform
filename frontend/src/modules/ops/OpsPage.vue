@@ -49,9 +49,14 @@ function deactivate(): void {
   // 保留各页签当前状态，仅由子页签自行清理临时请求
 }
 
+function onEnvironmentsChanged(): void {
+  refreshActive();
+}
+
 onMounted(() => {
   window.addEventListener('ops-activate', activate);
   window.addEventListener('ops-deactivate', deactivate);
+  window.addEventListener('ops-environments-changed', onEnvironmentsChanged);
   const pageEl = document.getElementById('page-ops');
   if (pageEl && !pageEl.closest('#page-cache')) activate();
 });
@@ -59,6 +64,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('ops-activate', activate);
   window.removeEventListener('ops-deactivate', deactivate);
+  window.removeEventListener('ops-environments-changed', onEnvironmentsChanged);
 });
 
 defineExpose({ activate, deactivate, refresh: refreshActive });

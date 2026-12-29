@@ -4869,15 +4869,6 @@ body.rt-resizing .rt-resizer{background:rgba(0,212,255,.4)}
     background: var(--surface-solid);
 }
 
-#page-dashboard #dashboard-kpi-grid > dfx-metric {
-    display: block;
-    min-width: 0;
-}
-
-#page-dashboard #dashboard-kpi-grid > dfx-metric + dfx-metric {
-    border-inline-start: 1px solid var(--row-border, var(--bd));
-}
-
 #page-dashboard .metric-link {
     text-decoration: none;
 }
@@ -5088,8 +5079,6 @@ body.rt-resizing .rt-resizer{background:rgba(0,212,255,.4)}
 
 @media (max-width: 840px) {
     #page-dashboard #dashboard-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    #page-dashboard #dashboard-kpi-grid > dfx-metric:nth-child(odd) { border-inline-start: 0; }
-    #page-dashboard #dashboard-kpi-grid > dfx-metric:nth-child(n+3) { border-top: 1px solid var(--row-border, var(--bd)); }
     #page-dashboard .dashboard-overview-row { grid-template-columns: minmax(0, 1fr); }
 }
 

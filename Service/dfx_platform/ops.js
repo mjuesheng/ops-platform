@@ -3937,7 +3937,7 @@ function renderWithCommonTemplate(envDataList) {
  * {{user}}/{{password}}，用户改好的模板定时任务跑起来一半不生效。
  * 现在统一为逐字段语法，手动下发和定时任务渲染结果一致。
  *
- * 和 Web_UI/pages/ops.js 的 renderOpsAiPromptTemplate 必须保持一致：
+ * 和 frontend/src/modules/ops/opsAiModel.ts 的 renderOpsAiPromptTemplate 必须保持一致：
  * 那边是浏览器里渲染手动下发用的，这边是服务端渲染定时/预览用的。
  * 两边字段语义若有出入，就是日志里最难查的一类问题（"同样的模板两个结果"）。
  */

@@ -158,6 +158,6 @@
 ## 相关代码
 
 - 后端：`Service/dfx_platform/product_library.js`
-- 前端：`Web_UI/pages/product-library.js`（知识库页的第二个选项卡）
+- 前端：`frontend/src/modules/product-library/ProductLibraryPanel.vue`（知识库页的第二个选项卡）
 - 配置：`config/experience_git.yaml` 的 `product_rel_path`（默认 `product`）
 - 发布内容：经验仓库 `product/active.json`、`product/releases/<revision>/`

@@ -55,8 +55,6 @@ declare global {
     destroyProductLibraryPage?: () => void;
     elOpenAiSession?: (selection?: string) => void;
     elOpenAiSessionForSelection?: () => void;
-    PlatformUpgrade?: { open(clusterIp?: string): void };
-    PlatformMonitor?: { open(clusterIp?: string): void };
     getPageParams?: (pageName?: string) => Record<string, string> | undefined;
     openImportModal?: () => void;
     openCollectModal?: () => void;

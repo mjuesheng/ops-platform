@@ -191,8 +191,6 @@ const DEFAULT_PAGE_PARAMS = {};
 
 let wrappers: VueWrapper[] = [];
 let consoleRouterGo: ReturnType<typeof vi.fn>;
-let platformMonitorOpen: ReturnType<typeof vi.fn>;
-let platformUpgradeOpen: ReturnType<typeof vi.fn>;
 
 interface DialogContentOptions {
   title?: string;
@@ -301,8 +299,6 @@ beforeEach(() => {
     options.onPositiveClick?.();
   });
   consoleRouterGo = vi.fn();
-  platformMonitorOpen = vi.fn();
-  platformUpgradeOpen = vi.fn();
   window.ConsoleRouter = { go: consoleRouterGo, replaceTab: vi.fn() } as unknown as Window['ConsoleRouter'];
   window.PlatformProduct = {
     current: () => 'hci',
@@ -310,8 +306,6 @@ beforeEach(() => {
     catalog: vi.fn(),
     authenticate: vi.fn(),
   } as unknown as Window['PlatformProduct'];
-  window.PlatformMonitor = { open: platformMonitorOpen } as unknown as Window['PlatformMonitor'];
-  window.PlatformUpgrade = { open: platformUpgradeOpen } as unknown as Window['PlatformUpgrade'];
   window.getPageParams = vi.fn(() => DEFAULT_PAGE_PARAMS) as unknown as Window['getPageParams'];
   window.openImportModal = vi.fn();
   window.openCollectModal = vi.fn();
@@ -333,8 +327,6 @@ afterEach(() => {
   for (const key of [
     'ConsoleRouter',
     'PlatformProduct',
-    'PlatformMonitor',
-    'PlatformUpgrade',
     'getPageParams',
     'openImportModal',
     'openCollectModal',
@@ -646,8 +638,19 @@ describe('EnvironmentsPage', () => {
     expect(labels).not.toContain('停用监控');
     expect(labels).toContain('删除环境');
 
+    const monitorOpen = vi.fn();
+    window.addEventListener('dfx-monitor-open', monitorOpen);
+    await clickMenuEntry('接入监控');
+    expect(monitorOpen).toHaveBeenCalledTimes(1);
+    expect((monitorOpen.mock.calls[0][0] as CustomEvent).detail).toEqual({ clusterIp: '192.0.2.31' });
+    window.removeEventListener('dfx-monitor-open', monitorOpen);
+
+    await openMoreMenu(wrapper, 0);
     await clickMenuEntry('升级');
-    expect(platformUpgradeOpen).toHaveBeenCalledWith('192.0.2.31');
+    expect(consoleRouterGo).toHaveBeenCalledWith('upgrades', {
+      tab: 'create',
+      env: '192.0.2.31',
+    });
     expect(upgradeModal(wrapper).props('open')).toBe(false);
   });
 

@@ -243,7 +243,6 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'getPageParams');
   Reflect.deleteProperty(window, 'ConsoleRouter');
   Reflect.deleteProperty(window, 'showToast');
-  window.PlatformMonitor = undefined;
 });
 
 describe('MonitorDetailPage · 监控详情', () => {

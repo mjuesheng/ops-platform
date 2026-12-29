@@ -95,12 +95,10 @@ vi.mock('./NetworkPanel.vue', async () => {
 import MonitorPage from './MonitorPage.vue';
 
 const getPageParams = vi.fn<() => Record<string, string> | undefined>(() => ({}));
-const platformOpen = vi.fn();
 
 function setGlobals(): void {
   const target = window as unknown as Record<string, unknown>;
   target.getPageParams = getPageParams;
-  target.PlatformMonitor = { open: platformOpen };
 }
 
 function mountPageInCache(): ReturnType<typeof mount> {
@@ -123,7 +121,6 @@ function mountPageActive(): ReturnType<typeof mount> {
 beforeEach(() => {
   getPageParams.mockReset();
   getPageParams.mockReturnValue({});
-  platformOpen.mockReset();
   customEnvOpen.mockReset();
   setGlobals();
   document.body.innerHTML = '';
@@ -133,7 +130,6 @@ afterEach(() => {
   document.body.innerHTML = '';
   const target = window as unknown as Record<string, unknown>;
   delete target.getPageParams;
-  delete target.PlatformMonitor;
 });
 
 describe('MonitorPage 监控中心根页面', () => {
@@ -214,7 +210,7 @@ describe('MonitorPage 监控中心根页面', () => {
     wrapper.unmount();
   });
 
-  it('接入管理按钮：接入监控调用 PlatformMonitor.open，刷新/模板/自定义环境联动子组件', async () => {
+  it('接入管理按钮：接入监控派发 dfx-monitor-open 事件，刷新/模板/自定义环境联动子组件', async () => {
     const wrapper = mountPageActive();
     await nextTick();
     await wrapper.find('.tab-btn[data-monitor-tab="access"]').trigger('click');
@@ -223,8 +219,11 @@ describe('MonitorPage 监控中心根页面', () => {
     const buttons = wrapper.findAll('.monitor-access-actions button');
     expect(buttons).toHaveLength(1);
     expect(buttons[0].text()).toBe('接入监控');
+    const monitorOpen = vi.fn();
+    window.addEventListener('dfx-monitor-open', monitorOpen);
     await buttons[0].trigger('click');
-    expect(platformOpen).toHaveBeenCalledTimes(1);
+    expect(monitorOpen).toHaveBeenCalledTimes(1);
+    window.removeEventListener('dfx-monitor-open', monitorOpen);
     expect(wrapper.find('.stub-inventory').exists()).toBe(true);
 
     const actions = wrapper.findAll('.monitor-collector-actions button');

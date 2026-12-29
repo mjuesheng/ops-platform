@@ -1,6 +1,6 @@
 /**
  * 监控中心看板与告警：按产品读取监控概览、主机看板与告警列表；
- * 由 LegacyWidgets 的 dfx-monitor-center 挂载，接口见 api/monitoring.ts。
+ * 由 MonitorPage.vue 直接渲染，接口见 api/monitoring.ts。
  */
 <script setup lang="ts">
 import {

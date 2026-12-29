@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
-import { defineComponent, h, nextTick } from 'vue';
+import { nextTick } from 'vue';
 
 vi.mock('naive-ui', async () => {
   const { defineComponent, h } = await import('vue');
@@ -12,17 +12,6 @@ vi.mock('naive-ui', async () => {
           slots.icon?.(),
           slots.default?.(),
         ]);
-      },
-    }),
-    NCard: defineComponent({
-      setup(_, { slots }) {
-        return () => h('div', { class: 'n-card-stub' }, slots.default?.());
-      },
-    }),
-    NStatistic: defineComponent({
-      props: ['label'],
-      setup(props, { slots }) {
-        return () => h('div', { class: 'n-statistic-stub', 'data-label': props.label }, slots.default?.());
       },
     }),
     NEmpty: defineComponent({
@@ -46,36 +35,6 @@ vi.mock('./ListPagination.vue', async () => {
 vi.mock('./SmartTable.vue', async () => {
   const { defineComponent, h } = await import('vue');
   return { default: defineComponent({ props: ['host'], setup: () => () => h('div', { class: 'mock-smart-table' }, '表格') }) };
-});
-vi.mock('../modules/monitoring/InventoryPanel.vue', async () => {
-  const { defineComponent, h } = await import('vue');
-  return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-inventory' }, '清单') }) };
-});
-vi.mock('../modules/monitoring/MonitoringCenter.vue', async () => {
-  const { defineComponent, h } = await import('vue');
-  return {
-    default: defineComponent({
-      props: ['mode'],
-      setup: (props) => () => h('div', { class: 'mock-monitor', 'data-mode': props.mode }, '监控'),
-    }),
-  };
-});
-vi.mock('../modules/ops/OpsTimeRange.vue', async () => {
-  const { defineComponent, h } = await import('vue');
-  return {
-    default: defineComponent({
-      props: ['start', 'end', 'preset'],
-      emits: ['change'],
-      setup: (props, { emit }) => () =>
-        h('button', {
-          class: 'mock-time-range',
-          'data-start': props.start,
-          'data-end': props.end,
-          'data-preset': props.preset,
-          onClick: () => emit('change', { start: 's', end: 'e', preset: 'p' }),
-        }, '时间'),
-    }),
-  };
 });
 vi.mock('../modules/personnel/PersonnelPage.vue', async () => {
   const { defineComponent, h } = await import('vue');
@@ -110,13 +69,6 @@ vi.mock('../modules/test-plan/TestPlanPage.vue', async () => {
 
 import LegacyWidgets from './LegacyWidgets.vue';
 
-const RouterLinkStub = defineComponent({
-  props: ['to'],
-  setup(props, { slots }) {
-    return () => h('a', { class: 'router-link-stub', 'data-to': JSON.stringify(props.to) }, slots.default?.());
-  },
-});
-
 const hosts: HTMLElement[] = [];
 
 function makeHost(tag: string, dataset: Record<string, string> = {}) {
@@ -134,13 +86,15 @@ afterEach(async () => {
 });
 
 describe('LegacyWidgets · 自定义元素注册', () => {
-  it('14 个 dfx-* 宿主元素全部注册', () => {
+  it('23 个 dfx-* 宿主元素全部注册', () => {
     for (const tag of [
-      'dfx-button', 'dfx-metric', 'dfx-state', 'dfx-pagination',
-      'dfx-monitor-center', 'dfx-monitor-inventory',
-      'dfx-ops-time-range', 'dfx-smart-table', 'dfx-personnel-page', 'dfx-dashboard-page',
-      'dfx-special-check-page', 'dfx-model-library-page', 'dfx-knowledge-library-page',
-      'dfx-test-plan-page',
+      'dfx-button', 'dfx-state', 'dfx-pagination', 'dfx-smart-table',
+      'dfx-personnel-page', 'dfx-dashboard-page', 'dfx-special-check-page',
+      'dfx-model-library-page', 'dfx-knowledge-library-page', 'dfx-test-plan-page',
+      'dfx-environments-page', 'dfx-monitor-page', 'dfx-monitor-detail-page',
+      'dfx-monitor-processes-page', 'dfx-test-suite-page', 'dfx-pipeline-detail-page',
+      'dfx-pipeline-inspection-page', 'dfx-log-detail-page', 'dfx-inspection-detail-page',
+      'dfx-ops-page', 'dfx-testclaw-detail-page', 'dfx-ai-assistant-page', 'dfx-settings-page',
     ]) {
       expect(customElements.get(tag), tag).toBeTruthy();
     }
@@ -153,7 +107,7 @@ describe('LegacyWidgets · 元素分发', () => {
     const empty = makeHost('dfx-state', { label: '暂无数据', kind: 'empty' });
     const loading = makeHost('dfx-state', { label: '加载中', kind: 'loading' });
 
-    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
+    const w = mount(LegacyWidgets);
     await nextTick();
     await nextTick();
 
@@ -165,25 +119,8 @@ describe('LegacyWidgets · 元素分发', () => {
     w.unmount();
   });
 
-  it('dfx-metric 渲染为可点击指标链接卡片', async () => {
-    const metric = makeHost('dfx-metric', {
-      click: 'personnel', title: '人员总数', value: '9', subtitle: '说明', color: '#fff',
-    });
-    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
-    await nextTick();
-    await nextTick();
-
-    expect(metric.textContent).toContain('9');
-    expect(metric.textContent).toContain('说明');
-    expect(metric.querySelector('.n-statistic-stub')?.getAttribute('data-label')).toBe('人员总数');
-    expect(metric.querySelector('a.router-link-stub')?.getAttribute('data-to')).toContain('personnel');
-    w.unmount();
-  });
-
-  it('分页/监控中心/清单/人员/表格/时间控件各自分发到对应组件', async () => {
+  it('分页/人员/页面/表格各自分发到对应组件', async () => {
     const pagination = makeHost('dfx-pagination', { total: '10' });
-    const monitor = makeHost('dfx-monitor-center', { mode: 'alerts' });
-    const inventory = makeHost('dfx-monitor-inventory');
     const personnel = makeHost('dfx-personnel-page');
     const dashboard = makeHost('dfx-dashboard-page');
     const specialCheck = makeHost('dfx-special-check-page');
@@ -191,15 +128,12 @@ describe('LegacyWidgets · 元素分发', () => {
     const knowledgeLibrary = makeHost('dfx-knowledge-library-page');
     const testPlanPage = makeHost('dfx-test-plan-page');
     const smt = makeHost('dfx-smart-table');
-    const timeRange = makeHost('dfx-ops-time-range', { start: 'a', end: 'b', preset: 'last24h' });
 
-    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
+    const w = mount(LegacyWidgets);
     await nextTick();
     await nextTick();
 
     expect(pagination.querySelector('.mock-pagination')).toBeTruthy();
-    expect(monitor.querySelector('.mock-monitor')?.getAttribute('data-mode')).toBe('alerts');
-    expect(inventory.querySelector('.mock-inventory')).toBeTruthy();
     expect(personnel.querySelector('.mock-personnel')).toBeTruthy();
     expect(dashboard.querySelector('.mock-dashboard')).toBeTruthy();
     expect(specialCheck.querySelector('.mock-special-check')).toBeTruthy();
@@ -207,47 +141,6 @@ describe('LegacyWidgets · 元素分发', () => {
     expect(knowledgeLibrary.querySelector('.mock-knowledge-library')).toBeTruthy();
     expect(testPlanPage.querySelector('.mock-test-plan-page')).toBeTruthy();
     expect(smt.querySelector('.mock-smart-table')).toBeTruthy();
-    expect(timeRange.querySelector('.mock-time-range')?.getAttribute('data-preset')).toBe('last24h');
-    w.unmount();
-  });
-
-  it('时间控件变化会向宿主派发 ops-ai-time-change 事件', async () => {
-    const timeRange = makeHost('dfx-ops-time-range', { preset: 'last24h' });
-    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
-    await nextTick();
-    await nextTick();
-
-    const spy = vi.fn();
-    timeRange.addEventListener('ops-ai-time-change', spy);
-    (timeRange.querySelector('.mock-time-range') as HTMLElement).click();
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect((spy.mock.calls[0][0] as CustomEvent).detail).toEqual({ start: 's', end: 'e', preset: 'p' });
-    w.unmount();
-  });
-
-  it('宿主 data-start/end/preset 变化后，时间控件 props 同步更新', async () => {
-    const timeRange = makeHost('dfx-ops-time-range', {
-      start: '2026-12-24T00:00', end: '2026-12-25T00:00', preset: 'custom',
-    });
-    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
-    await nextTick();
-    await nextTick();
-
-    const el = timeRange.querySelector('.mock-time-range') as HTMLElement;
-    expect(el.getAttribute('data-start')).toBe('2026-12-24T00:00');
-    expect(el.getAttribute('data-end')).toBe('2026-12-25T00:00');
-    expect(el.getAttribute('data-preset')).toBe('custom');
-
-    timeRange.dataset.start = '2026-12-20T00:00';
-    timeRange.dataset.end = '2026-12-21T00:00';
-    timeRange.dataset.preset = 'last24h';
-    await new Promise((r) => setTimeout(r, 0));
-    await nextTick();
-    await nextTick();
-
-    expect(el.getAttribute('data-start')).toBe('2026-12-20T00:00');
-    expect(el.getAttribute('data-end')).toBe('2026-12-21T00:00');
-    expect(el.getAttribute('data-preset')).toBe('last24h');
     w.unmount();
   });
 
@@ -263,7 +156,7 @@ describe('LegacyWidgets · 元素分发', () => {
     const ownerFilter = document.createElement('input');
     ownerFilter.id = 'ts-suite-owner-filter';
     document.body.appendChild(ownerFilter);
-    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
+    const w = mount(LegacyWidgets);
     await nextTick();
     await nextTick();
 
@@ -292,7 +185,7 @@ describe('LegacyWidgets · 元素分发', () => {
     const ownerFilter = document.createElement('input');
     ownerFilter.id = 'ts-suite-owner-filter';
     document.body.appendChild(ownerFilter);
-    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
+    const w = mount(LegacyWidgets);
     await nextTick();
     await nextTick();
 
@@ -310,7 +203,7 @@ describe('LegacyWidgets · 元素分发', () => {
 
   it('宿主从 DOM 移除后，Teleport 内容被清理', async () => {
     const state = makeHost('dfx-state', { label: '空' });
-    const w = mount(LegacyWidgets, { global: { stubs: { RouterLink: RouterLinkStub } } });
+    const w = mount(LegacyWidgets);
     await nextTick();
     await nextTick();
     expect(state.textContent).toContain('空');

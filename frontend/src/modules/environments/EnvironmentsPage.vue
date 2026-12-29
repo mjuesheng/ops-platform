@@ -1050,7 +1050,7 @@ function buildMenuEntries(env: EnvRecord): MenuEntry[] {
       key: 'monitor',
       label: monitorEnabled ? '配置监控' : '接入监控',
       onClick: () =>
-        monitorEnabled ? window.goMonitorProcesses?.(ip, true) : window.PlatformMonitor?.open(ip),
+        monitorEnabled ? window.goMonitorProcesses?.(ip, true) : openMonitorOnboarding(ip),
     });
     if (monitorEnabled) {
       entries.push({ key: 'monitor-disable', label: '停用监控', onClick: () => void disableMonitorFor(ip) });
@@ -1920,11 +1920,11 @@ function openUpgrade(ip: string): void {
 
 function openUpgradePage(ip: string): void {
   if (!ip) return;
-  if (window.PlatformUpgrade?.open) {
-    window.PlatformUpgrade.open(ip);
-    return;
-  }
   window.ConsoleRouter?.go('upgrades', { tab: 'create', env: ip });
+}
+
+function openMonitorOnboarding(ip: string): void {
+  window.dispatchEvent(new CustomEvent('dfx-monitor-open', { detail: { clusterIp: ip } }));
 }
 
 function onDrawerUpgrade(envOrIp: EnvRecord | string): void {

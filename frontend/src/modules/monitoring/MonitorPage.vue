@@ -100,7 +100,7 @@ function refreshCollectors(): void {
 }
 
 function openPlatformMonitor(): void {
-  window.PlatformMonitor?.open();
+  window.dispatchEvent(new CustomEvent('dfx-monitor-open'));
 }
 
 function openTemplateModal(): void {

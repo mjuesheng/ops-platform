@@ -1882,7 +1882,7 @@ issue 是人在 GitLab 那边的事——页面的确认弹窗写明了这一点
   `errorText` / `assignee` / `repoName`），其中 `repoName` 是 issue 草稿对应仓库的展示短名
   （按 `gitlab.yaml issue_repos` 匹配，未命中回退 `group/name`）。列表接口同样带，方便一次渲染完。
 
-页面（`Web_UI/pages/testclaw-detail.js`）：
+页面（`frontend/src/modules/testclaw-detail/TestclawDetailPage.vue` 及同目录子组件/Model）：
 - 表格新增「闭环」列（`tcRenderLifecycleCell`），可排序可筛选；
 - 详情弹窗顶部新增闭环状态条（`tcRenderLifecycleBar`），一行说明"结束没有 + 卡在哪"；
 - 产物卡片（`tcRenderArtifactCard` / `tcRenderDraftPane`）：展开式详情卡，

@@ -4,52 +4,22 @@ import { shallowReactive } from 'vue';
 // Legacy renderers replace table bodies and move forms between tabs. Register only
 // the explicit widget hosts, preserving native Vue lifecycle during those moves.
 const hosts = shallowReactive(new Map<HTMLElement, number>());
-const hostVersions = shallowReactive(new Map<HTMLElement, number>());
-const attrObservers = new Map<HTMLElement, MutationObserver>();
 let nextKey = 0;
-
-function watchHostAttributes(host: HTMLElement) {
-  if (attrObservers.has(host) || typeof MutationObserver === 'undefined') return;
-  const obs = new MutationObserver(() => {
-    hostVersions.set(host, (hostVersions.get(host) ?? 0) + 1);
-  });
-  obs.observe(host, { attributes: true, attributeFilter: ['data-start', 'data-end', 'data-preset'] });
-  attrObservers.set(host, obs);
-}
-
-function unwatchHostAttributes(host: HTMLElement) {
-  const obs = attrObservers.get(host);
-  if (obs) {
-    obs.disconnect();
-    attrObservers.delete(host);
-  }
-  hostVersions.delete(host);
-}
 
 class WidgetHost extends HTMLElement {
   readonly widgetKey = ++nextKey;
   connectedCallback() {
     hosts.set(this, this.widgetKey);
-    watchHostAttributes(this);
   }
   disconnectedCallback() {
     hosts.delete(this);
-    unwatchHostAttributes(this);
   }
 }
 if (!customElements.get('dfx-button'))
   customElements.define('dfx-button', class extends WidgetHost {});
-if (!customElements.get('dfx-metric'))
-  customElements.define('dfx-metric', class extends WidgetHost {});
-if (!customElements.get('dfx-monitor-inventory'))
-  customElements.define('dfx-monitor-inventory', class extends WidgetHost {});
 if (!customElements.get('dfx-pagination')) customElements.define('dfx-pagination', class extends WidgetHost {});
-if (!customElements.get('dfx-monitor-center'))
-  customElements.define('dfx-monitor-center', class extends WidgetHost {});
 if (!customElements.get('dfx-state'))
   customElements.define('dfx-state', class extends WidgetHost {});
-if (!customElements.get('dfx-ops-time-range'))
-  customElements.define('dfx-ops-time-range', class extends WidgetHost {});
 if (!customElements.get('dfx-smart-table'))
   customElements.define('dfx-smart-table', class extends WidgetHost {});
 if (!customElements.get('dfx-personnel-page'))
@@ -93,9 +63,6 @@ if (!customElements.get('dfx-settings-page'))
 </script>
 <script setup lang="ts">
 import ListPagination from './ListPagination.vue';
-import InventoryPanel from '../modules/monitoring/InventoryPanel.vue';
-import MonitoringCenter from '../modules/monitoring/MonitoringCenter.vue';
-import OpsTimeRange from '../modules/ops/OpsTimeRange.vue';
 import SmartTable from './SmartTable.vue';
 import PersonnelPage from '../modules/personnel/PersonnelPage.vue';
 import DashboardPage from '../modules/dashboard/DashboardPage.vue';
@@ -116,7 +83,7 @@ import AiAssistantPage from '../modules/ai-assistant/AiAssistantPage.vue';
 import OpsPage from '../modules/ops/OpsPage.vue';
 import TestclawDetailPage from '../modules/testclaw-detail/TestclawDetailPage.vue';
 import SettingsPage from '../modules/settings/SettingsPage.vue';
-import { NButton, NCard, NEmpty, NSpin, NStatistic } from 'naive-ui';
+import { NButton, NEmpty, NSpin } from 'naive-ui';
 import {
   Activity,
   ArrowLeft,
@@ -130,14 +97,6 @@ import {
   Search,
   Settings,
 } from 'lucide-vue-next';
-/** 把时间范围变更转成 legacy 能直接消费的 CustomEvent */
-function onOpsTimeRangeChange(
-  host: HTMLElement,
-  v: { start: string; end: string; preset: string },
-) {
-  host.dispatchEvent(new CustomEvent('ops-ai-time-change', { bubbles: true, detail: v }));
-}
-
 /** 人员页「查看测试套」：切到流水线页并打开测试套视图（原 detail-actions.js showSuitesForOwner） */
 function onPersonnelOpenSuites(ownerName: string) {
   const router = window.ConsoleRouter;
@@ -181,33 +140,10 @@ function typeFor(host: HTMLElement) {
       : 'default';
 }
 
-function hostAttr(host: HTMLElement, key: 'start' | 'end' | 'preset'): string {
-  hostVersions.get(host); // 建立响应式依赖：宿主 data-* 变化后重新渲染
-  return host.dataset[key] || '';
-}
 </script>
 <template>
   <Teleport v-for="[host, key] in hosts" :key="key" :to="host">
     <ListPagination v-if="host.localName === 'dfx-pagination'" :host="host" />
-    <RouterLink
-      v-else-if="host.localName === 'dfx-metric'"
-      class="metric-link"
-      :to="{ name: host.dataset.click }"
-    >
-      <NCard size="small" hoverable
-        ><NStatistic :label="host.dataset.title">
-          <span :style="{ color: host.dataset.color }">{{
-            host.dataset.value
-          }}</span>
-        </NStatistic>
-        <div class="metric-note">{{ host.dataset.subtitle }}</div></NCard
-      >
-    </RouterLink>
-    <MonitoringCenter
-      v-else-if="host.localName === 'dfx-monitor-center'"
-      :mode="host.dataset.mode === 'alerts' ? 'alerts' : 'dashboard'"
-    />
-    <InventoryPanel v-else-if="host.localName === 'dfx-monitor-inventory'" />
     <PersonnelPage
       v-else-if="host.localName === 'dfx-personnel-page'"
       :on-open-suites="onPersonnelOpenSuites"
@@ -233,13 +169,6 @@ function hostAttr(host: HTMLElement, key: 'start' | 'end' | 'preset'): string {
     <SmartTable
       v-else-if="host.localName === 'dfx-smart-table'"
       :host="host"
-    />
-    <OpsTimeRange
-      v-else-if="host.localName === 'dfx-ops-time-range'"
-      :start="hostAttr(host, 'start')"
-      :end="hostAttr(host, 'end')"
-      :preset="hostAttr(host, 'preset') || 'last24h'"
-      @change="onOpsTimeRangeChange(host, $event)"
     />
     <NButton
       v-else-if="host.localName === 'dfx-button'"

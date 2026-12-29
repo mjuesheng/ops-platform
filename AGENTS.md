@@ -50,8 +50,8 @@
 ### 3.1 技术栈与目录
 
 - 后端：Node.js Express REST API（入口 `Service/api_server/server.js`），MySQL，Python 巡检脚本（`Service/dfx_opr/`）。
-- 前端：Vue 3 + TypeScript + Vite + naive-ui + Vue Router + Pinia；框架入口 `frontend/src/main.ts`；构建产物 `Web_UI/console-assets/console.js`、`console.css`。旧页面仍在 `Web_UI/pages/*.js`，经路由组件挂载并调用原清理逻辑（`LegacyWidgets.vue`），继续使用原 Express 接口。
-- 旧前端（legacy）：`Web_UI/app.html` + `Web_UI/pages/*.js` + `Web_UI/common/*.js` + `Web_UI/css/*`。
+- 前端：Vue 3 + TypeScript + Vite + naive-ui + Vue Router + Pinia；框架入口 `frontend/src/main.ts`；构建产物 `Web_UI/console-assets/console.js`、`console.css`。全部页面已迁入 Vue 模块，以 `<dfx-*-page>` 挂载于 `Web_UI/app.html`（`LegacyWidgets.vue` 同时保留按钮/分页/状态/表格等少量仍被引用的 `dfx-*` 桥）；旧 `Web_UI/pages/*.js` 已全部迁出并删除，页面继续使用原 Express 接口。
+- 旧前端（legacy）：`Web_UI/app.html` + `Web_UI/common/*.js` + `Web_UI/css/*`（`Web_UI/pages` 已清空删除）。
 - 目录：`frontend/`（Vue 源码）、`Web_UI/`（旧前端与构建产物）、`Service/`（后端：`api_server/` 服务入口与平台路由、`dfx_platform/` 业务模块、`export_service/` 外部服务、`scheduler/`、`result_server/`、`utils/`）、`config/`（配置）、`database/`（迁移）、`docs/`（文档）、`scripts/`（护栏脚本）、`tests/`（Jest API / e2e / node:test）、`changelog/`（变更记录）。
 - 数据库表（主要）：`env_info`、`pipeline_info`、`case_failure`、`case_result`、`inspection_result`、`inspection_log`、`issue_info` 等（详见 README/DEPLOY）。
 
@@ -226,7 +226,7 @@ node database/migrate.js --env=debug
 |---|---|---|---|
 | 2.1 | 前端按领域分模块 `frontend/src/modules/<domain>/`；统一请求层 `api/`（按域 `api/<domain>.ts`，底层仅 `api/client.ts`）；公共组件 `components/`；外壳/路由 `app/`；全局状态 `stores/`；组合式逻辑 `composables/`；纯数据处理 `common/` | 建议 | 前端 |
 | 2.2 | 页面复杂必须拆分：页面仅状态与交互；详情独立组件；纯逻辑 `*Model.ts` | 建议 | 前端 |
-| 2.3 | legacy 页面位于 `Web_UI/pages/*.js`；迁移后的页面以 `<dfx-*-page>` 挂载于 `Web_UI/app.html`，并移除旧脚本引用 | 建议 | 前端 |
+| 2.3 | 页面统一以 `<dfx-*-page>` 挂载于 `Web_UI/app.html`；`Web_UI/pages/*.js` 已全部迁出并删除，禁止再新增 legacy 页面脚本 | 建议 | 前端 |
 | 2.4 | 后端按领域分模块：业务路由 `Service/dfx_platform/<domain>.js`；平台路由 `Service/api_server/modules/*`；在 `Service/api_server/server.js` 以 `app.use(...)` 注册 | 强制 | 后端 |
 | 2.5 | 迁移文件目录 `database/migrations/`；一次改动一文件；命名 `YYYYMMDD_HHMMSS_<简述>.sql` | 强制 | 数据库 |
 | 2.6 | API 文档按模块放 `docs/api/<模块>.md`；索引 `docs/api/README.md`；`MANIFEST.md` 由脚本生成 | 强制 | 后端/接口 |

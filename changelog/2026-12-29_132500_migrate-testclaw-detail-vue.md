@@ -43,7 +43,8 @@ p4-review 首轮验收不通过，列明 4 高 / 6 中 / 7 低问题；已全部
 
 ## 远端验证（测试环境）
 
-（部署后补充）
+- 2026-12-29 14:56 已部署到 `root@10.84.48.204:/root/workspace/ops-platform-v2`：上传 P4 产物与 `app.html`/`common/nav.js`/前端文件，删除远端 `Web_UI/pages/testclaw-detail.js`，`systemctl restart ops-platform-v2-test.service` 后服务 active。
+- 部署后远端资源：`console.js?v=99f8cc7775`（sha256 `99f8cc7775...`）、`console.css?v=5acddc469b`（sha256 `5acddc469b...`）、`app.html` sha256 `9705c944607aefdb...`、`console-assets.manifest.json` sha256 `8cd61de052e0f183...`；测试环境页面可访问，后续 P5 部署前复核一致。
 
 ## 回滚步骤
 

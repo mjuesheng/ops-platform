@@ -2,7 +2,7 @@
  * 监控平台接入清单面板：读取 /api/platform-monitor，展示每个环境的采集/绑定状态；
  * 每次刷新清单后端按 Prometheus up 检查采集健康状态（health/health_detail），
  * 异常环境提供「重新接入」（onboard）与「清除」（unlink，移除本平台采集目标）；
- * 由 LegacyWidgets 的 dfx-monitor-inventory 挂载，接口见 api/monitoring.ts。
+ * 由 MonitorPage.vue 直接渲染，接口见 api/monitoring.ts。
  */
 <script setup lang="ts">
 import { computed, h, onMounted, onBeforeUnmount, ref } from 'vue';

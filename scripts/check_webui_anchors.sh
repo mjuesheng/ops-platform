@@ -64,8 +64,9 @@ need "页面容器 环境运维" 'id="page-ops"'
 need "页面容器 监控中心" 'id="page-monitor"'
 need "页面容器 系统设置" 'id="page-settings"'
 need "页面容器 DFX计划" 'id="page-test-plan"'
-# 环境升级页由 pages/platform-upgrade.js 动态渲染，没有静态容器，用脚本引用兜底
-need_asset "升级脚本" 'pages/platform-upgrade.js'
+# 环境升级页已迁为 Vue 路由页面，旧平台桥脚本不得回流
+need_absent "已下线 升级桥脚本" 'pages/platform-upgrade.js'
+need_absent "已下线 监控桥脚本" 'pages/platform-monitor.js'
 
 need "版本号 pages.css" 'css/pages.css?v='
 need "版本号 utils.js" 'common/utils.js?v='

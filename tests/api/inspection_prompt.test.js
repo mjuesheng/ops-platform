@@ -10,6 +10,10 @@
  *
  * 这里用**真前端函数 + 真后端函数**对同一份数据渲染，逐字比对结果，
  * 而不是各自断言写过什么字符串——只有比对才能保证两边真的没漂开。
+ *
+ * P3 迁移：前端实现已迁至 frontend/src/modules/ops/opsAiModel.ts，
+ * 旧页面脚本退役；测试通过 Node 的 stripTypeScriptTypes
+ * 加载真实模型函数（不是复制品），继续与后端比对。
  */
 
 jest.mock('../../Service/export_service', () => ({
@@ -68,55 +72,51 @@ const vm = require('vm');
 const opsApi = require('../../Service/dfx_platform/ops');
 const R = opsApi._internal;
 
-const OPS_SRC = fs.readFileSync(
-    path.join(__dirname, '../../Web_UI/pages/ops.js'), 'utf8');
-
-/** 从 Web_UI/pages/ops.js 里抠出函数，在 vm 里跑（真实现，不是复制品） */
-function fnSource(name) {
-    let start = OPS_SRC.indexOf(`async function ${name}(`);
-    if (start < 0) start = OPS_SRC.indexOf(`function ${name}(`);
-    if (start < 0) throw new Error(`未找到 ${name}`);
-    let depth = 0, end = OPS_SRC.indexOf('{', start);
-    for (let j = end; j < OPS_SRC.length; j++) {
-        if (OPS_SRC[j] === '{') depth++;
-        else if (OPS_SRC[j] === '}') { depth--; if (depth === 0) { end = j; break; } }
-    }
-    return OPS_SRC.slice(start, end + 1);
-}
+const MODULES = path.join(__dirname, '../../frontend/src/modules/ops');
+const MODEL_SRC = fs.readFileSync(path.join(MODULES, 'opsAiModel.ts'), 'utf8');
+const TAB_SRC = fs.readFileSync(path.join(MODULES, 'OpsAiTab.vue'), 'utf8');
 
 /**
- * 把前端渲染函数装进沙箱。
- *
- * 沙箱里注入的后端数据形状必须和后端一致，否则"两边结果相同"毫无意义。
+ * 用 Node 原生 TS 去类型能力加载真实 opsAiModel.ts，
+ * 剥掉 import type 与 export 关键字后在 vm 中执行（不引入额外构建依赖）。
  */
-function loadFrontendRenderer(overrides = {}) {
-    // 前端渲染靠读表单值。造一份和 env 对象等价的 DOM，
-    // 这样"两边渲染同一份数据"才成立。
-    const forms = {
-        'ops-inspect-type-select': 'stability',
-        'ops-inspect-channel-select': 'testclaw',
-        'ops-ai-env-select': '10.1.1.1',
-        'ops-ai-type-select': 'hci',
-        'ops-ai-user-input': 'admin',
-        'ops-ai-ssh-user-input': 'root',
-        'ops-ai-password-input': 'Admin@123',
-    };
-    const sandbox = {
-        document: { getElementById: (id) => (id in forms ? { value: forms[id] } : null) },
-        opsEnvDataCache: [{ cluster_ip: '10.1.1.1', product: 'hci' }],
-        // getInspectionTimeRange(true) 前端版本：返回固定文案，便于比对
-        getInspectionTimeRange: () => '最近24小时',
-        ...overrides,
-    };
-    vm.runInNewContext([
-        fnSource('getOpsInspectItemCode'),
-        fnSource('findOpsEnvRecord'),
-        fnSource('opsCurrentProduct'),
-        fnSource('opsEnvProduct'),
-        fnSource('renderOpsAiPromptTemplate'),
-        ';__r = renderOpsAiPromptTemplate;',
-    ].join('\n'), sandbox);
+function loadModel(exportsList) {
+    if (typeof require('module').stripTypeScriptTypes !== 'function') {
+        throw new Error('当前 Node 不支持 stripTypeScriptTypes，需 Node 22.13+ / 24');
+    }
+    let js = require('module').stripTypeScriptTypes(MODEL_SRC, { mode: 'transform' });
+    js = js.replace(/^import[\s\S]*?;\s*$/gm, '').replace(/^export\s+/gm, '');
+    const sandbox = { window: { PlatformProduct: { current: () => 'hci' } }, console };
+    vm.runInNewContext(
+        `${js}\n;__r = { ${exportsList.join(', ')} };`,
+        sandbox,
+    );
     return sandbox.__r;
+}
+
+const MODEL = loadModel([
+    'renderOpsAiPromptTemplate',
+    'opsEnvProduct',
+    'opsCurrentProduct',
+    'findOpsEnvRecord',
+    'buildInspectionSessionTitle',
+    'buildOpsAiPromptTemplate',
+]);
+
+/** 把后端数据形状映射成新前端渲染上下文，保持“两边渲染同一份数据”成立。 */
+function frontRender(tpl, env, overrides = {}) {
+    return MODEL.renderOpsAiPromptTemplate(tpl, {
+        inspectType: 'stability',
+        envIp: env.envIp,
+        envRecord: { product: String(env.productType || 'hci').toLowerCase() },
+        user: env.user,
+        sshUser: env.ssh_user,
+        password: env.password,
+        sshPassword: env.fullPassword,
+        timeRange: '最近24小时',
+        currentProduct: 'hci',
+        ...overrides,
+    });
 }
 
 /** 后端渲染需要固定时间范围，否则和前端比不了 */
@@ -177,14 +177,13 @@ describe('逐字段占位符：每个都渲染成对应字段', () => {
         const cmpTpl = '第{{index}}套 {{env_ip}} {{product_type}} '
             + '前台{{user}}/{{password}} 后台{{ssh_user}}/{{full_password}} '
             + '范围{{time_range}} 套{{test_suite}}';
-        const front = loadFrontendRenderer();
+        const frontOut = frontRender(cmpTpl, ENV1);
         expect(R.renderEnvPlaceholders(cmpTpl, ENV1, { timeRange: '最近24小时' }))
-            .toBe(front(cmpTpl, ENV1));
+            .toBe(frontOut);
     });
 
     test('前端渲染结果里也不留 {{}}', () => {
-        const front = loadFrontendRenderer();
-        const out = front(tpl, ENV1);
+        const out = frontRender(tpl, ENV1);
         expect(out).not.toMatch(/\{\{/);
     });
 });
@@ -199,17 +198,8 @@ describe('空密码：不许拼出光秃秃的 sangfornetwork', () => {
     });
 
     test('前端：同样不拼后缀', () => {
-        // 前端从表单读密码，所以把输入框清空来模拟"没填密码"
-        const front = loadFrontendRenderer({
-            document: {
-                getElementById: (id) => (id === 'ops-ai-password-input' ? { value: '' }
-                    : id === 'ops-ai-env-select' ? { value: '10.1.1.1' }
-                        : id === 'ops-ai-type-select' ? { value: 'hci' }
-                            : id === 'ops-ai-user-input' ? { value: 'admin' }
-                                : id === 'ops-ai-ssh-user-input' ? { value: 'root' } : null),
-            },
-        });
-        const out = front('{{full_password}}', noPass);
+        // 前端从表单读密码，空密码 + 空 SSH 密码模拟"没填密码"
+        const out = frontRender('{{full_password}}', noPass);
         expect(out).not.toContain('sangfornetwork');
     });
 
@@ -219,7 +209,12 @@ describe('空密码：不许拼出光秃秃的 sangfornetwork', () => {
         expect(out).toBe('Admin@123sangfornetwork');
     });
 
-    test('凭据缺失时写成「未配置」而不是留空', () => {
+    test('前端没给 sshPassword 但有 password 时同样补后缀', () => {
+        const out = frontRender('{{full_password}}', { ...ENV1, fullPassword: '' });
+        expect(out).toBe('Admin@123sangfornetwork');
+    });
+
+    test('凭据缺失时后端写成「未配置」而不是留空', () => {
         const noCred = { ...ENV1, password: '', fullPassword: '' };
         expect(R.renderEnvPlaceholders('{{password}}', noCred, { timeRange: 'x' })).toBe('（未配置）');
         expect(R.renderEnvPlaceholders('{{full_password}}', noCred, { timeRange: 'x' })).toBe('（未配置）');
@@ -305,9 +300,8 @@ describe('占位符口径一致性：前后端支持的集合相同', () => {
     const SOURCE_DIFFERS = new Set(['type_label', 'test_type']);
 
     test.each(PLACEHOLDERS)('{{%s}} 前后端都能渲染', (ph) => {
-        const front = loadFrontendRenderer();
         const back = R.renderEnvPlaceholders(`X{{${ph}}}Y`, ENV1, { timeRange: '最近24小时' });
-        const frontOut = front(`X{{${ph}}}Y`, ENV1);
+        const frontOut = frontRender(`X{{${ph}}}Y`, ENV1);
         // 两边都不该把占位符原样留下
         expect(back).not.toContain(`{{${ph}}}`);
         expect(frontOut).not.toContain(`{{${ph}}}`);
@@ -317,13 +311,21 @@ describe('占位符口径一致性：前后端支持的集合相同', () => {
     test('公共模板里不再有任何非逐字段占位符', () => {
         // {{env_block}}/{{env_count_text}} 已删除，两个渲染器都只认上面这张表
         for (const removed of ['env_block', 'env_count_text']) {
-            const front = loadFrontendRenderer();
-            const out = front(`{{${removed}}}`, ENV1);
+            const out = frontRender(`{{${removed}}}`, ENV1);
             // 前端不认识 → 原样保留。重要的是后端也不该替换它
             expect(R.renderEnvPlaceholders(`{{${removed}}}`, ENV1, { timeRange: 'x' }))
                 .toBe(`{{${removed}}}`);
             expect(typeof out).toBe('string');
         }
+    });
+
+    test('前端渲染器只识别逐字段占位符集合（源码口径）', () => {
+        for (const ph of PLACEHOLDERS) {
+            const escaped = `\\{\\{${ph}\\}\\}`;
+            expect(MODEL_SRC.includes(`{{${ph}}}`) || MODEL_SRC.includes(escaped)).toBe(true);
+        }
+        expect(MODEL_SRC).not.toContain('{{env_block}}');
+        expect(MODEL_SRC).not.toContain('{{env_count_text}}');
     });
 });
 
@@ -402,56 +404,40 @@ describe('巡检会话命名：环境 + 时间', () => {
     });
 
     test('前后端命名一致（手动下发用前端实现，定时用后端实现）', () => {
-        const sandbox = {};
-        vm.runInNewContext([
-            fnSource('buildInspectionSessionTitle'),
-            ';__r = buildInspectionSessionTitle;',
-        ].join('\n'), sandbox);
-        const front = sandbox.__r('10.103.180.40');
+        const front = MODEL.buildInspectionSessionTitle('10.103.180.40');
         expect(front).toBe(T('10.103.180.40'));
+    });
+
+    test('前端命名函数格式与固定时间输出', () => {
+        const fixed = new Date(2026, 0, 5, 9, 3);
+        expect(MODEL.buildInspectionSessionTitle('10.1.1.1', fixed)).toBe('10.1.1.1 2026-01-05 09:03');
     });
 });
 
 describe('手动下发：建会话请求真的带了 title', () => {
-    // 上一条只比了函数输出，比不出"前端到底有没有把 title 发出去"。
-    // 这里把 startCscCodexInspection 装进沙箱，拦截 fetch 看请求体。
-    function loadStarter(captured) {
-        const forms = { 'ops-ai-env-select': '10.103.180.40', 'ops-ai-type-select': 'hci' };
-        const json = (obj, status = 200) => Promise.resolve({
-            ok: status < 400, status, json: () => Promise.resolve(obj),
-        });
-        const sandbox = {
-            API_BASE: '',
-            showToast: () => {},
-            document: { getElementById: (id) => (id in forms ? { value: forms[id] } : null) },
-            fetch: (url, opts) => {
-                captured.push({ url, body: opts && opts.body ? JSON.parse(opts.body) : null });
-                if (url.indexOf('/api/ai/sessions') >= 0) return json({ id: 'c1' });
-                return json({});
-            },
-            setTimeout, clearTimeout, console,
-        };
-        vm.runInNewContext([
-            fnSource('buildInspectionSessionTitle'),
-            fnSource('startCscCodexInspection'),
-            ';__r = startCscCodexInspection;',
-        ].join('\n'), sandbox);
-        return sandbox.__r;
-    }
+    // 旧测试把 startCscCodexInspection 装进沙箱拦截 fetch 看请求体；
+    // 新实现拆为 OpsAiTab.dispatchInspection + api.createOpsAiSessionRaw。
+    // 这里同时校验：模型函数产出「IP + 时间」标题、组件把 title/task_id 放进
+    // 建会话 body 且在建会话请求发出之前赋值。
+    const OPS_API_SRC = fs.readFileSync(path.join(__dirname, '../../frontend/src/api/ops.ts'), 'utf8');
 
-    test('POST /api/ai/sessions 的 body 里有「IP + 时间」形式的 title', async () => {
-        const captured = [];
-        await loadStarter(captured)('prompt', '10.103.180.40', 'envA', '');
-        const create = captured.find(c => c.url.indexOf('/api/ai/sessions') >= 0);
-        expect(create).toBeTruthy();
-        expect(create.body.title).toMatch(/^10\.103\.180\.40 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    test('POST /api/ai/sessions 的 body 里有「IP + 时间」形式的 title', () => {
+        const titleIdx = TAB_SRC.indexOf('sessionBody.title = buildInspectionSessionTitle(envIpText);');
+        const createIdx = TAB_SRC.indexOf('const sessionRes = await createOpsAiSessionRaw(sessionBody);');
+        expect(titleIdx).toBeGreaterThan(-1);
+        expect(createIdx).toBeGreaterThan(-1);
+        expect(createIdx).toBeGreaterThan(titleIdx);
+        const title = MODEL.buildInspectionSessionTitle('10.103.180.40');
+        expect(title).toMatch(/^10\.103\.180\.40 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+        expect(OPS_API_SRC).toContain("return legacyResponse('/api/ai/sessions', { method: 'POST', body });");
     });
 
-    test('有 task_id 时 title 与 task_id 一起发', async () => {
-        const captured = [];
-        await loadStarter(captured)('prompt', '10.103.180.40', 'envA', 'task-9');
-        const create = captured.find(c => c.url.indexOf('/api/ai/sessions') >= 0);
-        expect(create.body.task_id).toBe('task-9');
-        expect(create.body.title).toBeTruthy();
+    test('有 task_id 时 title 与 task_id 一起发', () => {
+        const taskIdx = TAB_SRC.indexOf('if (taskId) sessionBody.task_id = taskId;');
+        const titleIdx = TAB_SRC.indexOf('sessionBody.title = buildInspectionSessionTitle(envIpText);');
+        expect(taskIdx).toBeGreaterThan(-1);
+        expect(titleIdx).toBeGreaterThan(taskIdx);
+        expect(TAB_SRC).toContain('await dispatchInspection(prompt, envIpText, envName, taskId);');
+        expect(TAB_SRC).toContain('const sessionBody: Record<string, unknown> = {};');
     });
 });

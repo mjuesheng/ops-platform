@@ -41,6 +41,7 @@ import OnboardingDialog from '../../modules/monitoring/OnboardingDialog.vue';
 import LegacyWidgets from '../../components/LegacyWidgets.vue';
 import IssueDraftHost from '../../modules/issues/IssueDraftHost.vue';
 import BatchOpsHost from '../../modules/ops/BatchOpsHost.vue';
+import OpsModalsHost from '../../modules/ops/OpsModalsHost.vue';
 import { getSystemInfo } from '../../api/system';
 
 const ops = useConsole(),
@@ -291,6 +292,7 @@ onBeforeUnmount(() => {
           <LegacyWidgets />
           <IssueDraftHost />
           <BatchOpsHost />
+          <OpsModalsHost />
           <div :class="['app-shell', { compact, 'mobile-open': mobile }]">
             <button
               v-if="mobile"

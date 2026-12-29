@@ -335,12 +335,10 @@ function destroyMonitorProcesses() {
 }
 
 function initOps() {
-    if (typeof initOpsPage === 'function') initOpsPage();
-    else if (typeof initOps === 'function') initOps();
+    if (document.querySelector('dfx-ops-page')) window.dispatchEvent(new Event('ops-activate'));
 }
 function destroyOps() {
-    if (typeof destroyOpsPage === 'function') destroyOpsPage();
-    else if (typeof destroyOps === 'function') destroyOps();
+    if (document.querySelector('dfx-ops-page')) window.dispatchEvent(new Event('ops-deactivate'));
 }
 
 function initLogDetail() {

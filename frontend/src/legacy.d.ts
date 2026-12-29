@@ -60,6 +60,7 @@ declare global {
     getPageParams?: (pageName?: string) => Record<string, string> | undefined;
     openImportModal?: () => void;
     openCollectModal?: () => void;
+    openCollectLogsListModal?: () => void;
     loadEnvData?: () => Promise<void>;
     refreshEnvironmentsPage?: () => void;
     initEnvironmentsPage?: () => void;

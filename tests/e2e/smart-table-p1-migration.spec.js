@@ -46,14 +46,15 @@ test.describe('SmartTable P1 迁移验证', () => {
     await page.goto(BASE);
   });
 
-  test('ops.js 巡检历史表格渲染正常', async ({ page }) => {
+  test('运维页 AI运维 巡检历史表格渲染正常', async ({ page }) => {
     const errors = collectConsoleErrors(page);
     await page.click('.nav-item:has-text("运维")');
     await page.waitForTimeout(300);
     await expect(page.locator('#page-ops')).toBeVisible();
 
-    // 巡检历史是默认 tab，容器由 JS 动态创建
-    const container = page.locator('#ops-history-table-container');
+    // 默认 tab 是运维总览，切到 AI运维 后显示巡检历史表
+    await page.click('.ops-tabs .tab-btn:has-text("AI运维")');
+    const container = page.locator('#th-table-container');
     await expect(container).toBeVisible({ timeout: 10000 });
 
     const table = container.locator('table');
@@ -67,22 +68,22 @@ test.describe('SmartTable P1 迁移验证', () => {
     // 列头正确
     const headers = table.locator('thead th');
     const headerTexts = await headers.allTextContents();
-    expect(headerTexts.some(h => h.includes('环境IP'))).toBe(true);
+    expect(headerTexts.some(h => h.includes('集群IP'))).toBe(true);
     expect(headerTexts.some(h => h.includes('状态'))).toBe(true);
 
     const jsErrors = errors.filter(isSmartTableError);
     expect(jsErrors.length).toBe(0);
   });
 
-  test('ops.js 环境列表表格渲染正常', async ({ page }) => {
+  test('运维页 运维配置 环境列表表格渲染正常', async ({ page }) => {
     const errors = collectConsoleErrors(page);
     await page.click('.nav-item:has-text("运维")');
     await page.waitForTimeout(300);
     await expect(page.locator('#page-ops')).toBeVisible();
 
-    // 切换到运维环境 tab，容器由 switchOpsTab 动态创建
-    await page.click('.tab-btn:has-text("运维环境")');
-    const container = page.locator('#ops-env-table-container');
+    // 切到运维配置 tab
+    await page.click('.ops-tabs .tab-btn:has-text("运维配置")');
+    const container = page.locator('#ops-overview-data-view-container');
     await expect(container).toBeVisible({ timeout: 10000 });
 
     const table = container.locator('table');

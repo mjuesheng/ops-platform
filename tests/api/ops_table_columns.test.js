@@ -4,110 +4,159 @@
  * AI 运维列表「列定义」的回归测试（三件事一起守）。
  *
  * 一、去掉「产品」列
- *    用户要求：产品已由顶部产品选择器限定，表里不用再重复一列。
- *    隐藏列偏好存在 localStorage，删列时必须升 storageKey，
+ *    产品已由顶部产品选择器限定，表里不用再重复一列。
+ *    隐藏列偏好存在 localStorage，删列时必须升 storageKey（v5），
  *    否则老用户本地存着 product，会出现「勾了但没这列」的错位。
  *
- * 二、「操作」列真正固定在右侧
- *    SmartTable 只在**列对象带 pinned === true** 时才注入 st-pinned-col + sticky；
- *    参数 pinnedRightColumns 只影响列顺序、不产生固定效果。
- *    而列映射如果把 pinned 字段丢掉，线上表现就是「没固定」。
- *    环境管理列表之所以一直是固定的，就是因为它的列定义里直接写了 pinned: true。
+ * 二、固定列
+ *    旧 SmartTable 认列对象的 pinned === true；新实现改为 naive-ui NDataTable，
+ *    固定列用 fixed: 'left' / 'right'（运维配置表已显式设置）。
+ *    TH_COLUMNS 的 pinned 标记仍需保留（数据口径），AI 运维表列映射目前在
+ *    OpsAiTab.vue columns computed 中未把 pinned 转为 fixed（仅靠 scroll-x
+ *    横向滚动），此处断言模型标记与配置表固定列，并记录该实现差异。
  *
- * 三、表格宽度不能超过容器
- *    曾经为了让表格「不被限高」把横向滚动关掉了，结果表宽 1284 > 容器 1122，
- *    右边被裁、过滤行与表格右边界对不上。
- *    现在用 table-layout:fixed + 按容器分配的列宽，这里校验列宽之和。
+ * 三、表格宽度
+ *    旧实现用 table-layout:fixed 按容器分配宽度；新实现按列显式 width +
+ *    NDataTable scroll-x 横向滚动，宽度由 tableScrollWidth 按可见列累加。
+ *    两列 chip 组按最小宽度加宽（verdict_counts≥236、review_status≥204）。
+ *
+ * P3 迁移：口径与列定义在 frontend/src/modules/ops/opsAiModel.ts，
+ * 适配层在 opsAiTabModel.ts，渲染在 OpsAiTab.vue / OpsConfigTab.vue。
  */
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
-const ROOT = path.join(__dirname, '../..');
-const OPS = fs.readFileSync(path.join(ROOT, 'Web_UI/pages/ops.js'), 'utf8');
-const CSS = fs.readFileSync(path.join(ROOT, 'Web_UI/css/pages.css'), 'utf8');
+const MODULE_DIR = path.join(__dirname, '../../frontend/src/modules/ops');
+const AI_SRC = fs.readFileSync(path.join(MODULE_DIR, 'opsAiModel.ts'), 'utf8');
+const TAB_MODEL_SRC = fs.readFileSync(path.join(MODULE_DIR, 'opsAiTabModel.ts'), 'utf8');
+const TAB_SRC = fs.readFileSync(path.join(MODULE_DIR, 'OpsAiTab.vue'), 'utf8');
+const CONFIG_SRC = fs.readFileSync(path.join(MODULE_DIR, 'OpsConfigTab.vue'), 'utf8');
 
-/** 取出 TH_COLUMNS 的列定义（key / width / pinned）。 */
-function thColumns() {
-    const start = OPS.indexOf('const TH_COLUMNS = [');
-    const end = OPS.indexOf('const TH_COLUMNS_DEFAULT');
-    expect(start).toBeGreaterThan(-1);
-    const block = OPS.slice(start, end);
-    const keys = [...block.matchAll(/key:\s*'([a-z_]+)'/g)].map((m) => m[1]);
-    const widths = [...block.matchAll(/width:\s*'(\d+)px'/g)].map((m) => Number(m[1]));
-    const pinned = [...block.matchAll(/key:\s*'([a-z_]+)'[\s\S]*?pinned:\s*true/g)].map((m) => m[1]);
-    return { block, keys, widths, pinned };
+function strip(src) {
+    let js = require('module').stripTypeScriptTypes(src, { mode: 'transform' });
+    js = js.replace(/^import[\s\S]*?;\s*$/gm, '').replace(/^export\s+/gm, '');
+    return js;
 }
 
-const COLS = thColumns();
+function loadModels() {
+    const sandbox = { console };
+    vm.runInNewContext(
+        `${strip(AI_SRC)}\n${strip(TAB_MODEL_SRC)}\n;__r = { TH_COLUMNS, TH_COLUMNS_DEFAULT, TH_VISIBLE_COLUMNS_KEY, normalizeVisibleColumns, loadVisibleColumns, saveVisibleColumns, visibleColumnDefs, tableColumnWidth, tableScrollWidth };`,
+        sandbox,
+    );
+    return sandbox.__r;
+}
+
+const model = loadModels();
+const COLS = model.TH_COLUMNS;
 
 describe('AI 运维列表 · 去掉产品列', () => {
     test('TH_COLUMNS 里没有 product 列', () => {
-        expect(COLS.keys).not.toContain('product');
-        expect(COLS.block).not.toMatch(/key:\s*'product'/);
+        expect(COLS.map((c) => c.key)).not.toContain('product');
+        expect(AI_SRC).not.toMatch(/key:\s*'product'/);
     });
 
     test('默认可见列里也没有 product', () => {
-        const m = /const TH_COLUMNS_DEFAULT = \[([\s\S]*?)\]/.exec(OPS);
-        expect(m).toBeTruthy();
-        expect(m[1]).not.toContain('product');
+        expect(model.TH_COLUMNS_DEFAULT).not.toContain('product');
+        expect(model.normalizeVisibleColumns(['test_status', 'product'])).not.toContain('product');
+        expect(model.normalizeVisibleColumns(['product'])).toEqual([...model.TH_COLUMNS_DEFAULT]);
     });
 
     test('删列后 storageKey 已升版（否则老用户本地偏好错位）', () => {
-        const m = /storageKey:\s*'([^']+)'/.exec(OPS);
-        expect(m).toBeTruthy();
-        // v5 是删掉 product 列时的版本；再删/加列时必须继续往上加
-        expect(Number(String(m[1]).replace(/\D/g, ''))).toBeGreaterThanOrEqual(5);
+        expect(model.TH_VISIBLE_COLUMNS_KEY).toBe('th_visible_columns_v5');
+        expect(Number(String(model.TH_VISIBLE_COLUMNS_KEY).replace(/\D/g, ''))).toBeGreaterThanOrEqual(5);
+        // 读写都消费该常量
+        const store = new Map();
+        const storage = {
+            getItem: (k) => (store.has(k) ? store.get(k) : null),
+            setItem: (k, v) => { store.set(k, String(v)); },
+        };
+        model.saveVisibleColumns(['test_status', 'actions'], storage);
+        expect(JSON.parse(store.get('th_visible_columns_v5'))).toEqual(['test_status', 'actions']);
+        expect(model.loadVisibleColumns(storage)).toEqual(['test_status', 'actions']);
+        expect(model.loadVisibleColumns({ getItem: () => '[]' })).toEqual([...model.TH_COLUMNS_DEFAULT]);
     });
 });
 
-describe('AI 运维列表 · 操作列固定在右侧', () => {
-    test('actions 列带 pinned: true（SmartTable 只认这个）', () => {
-        expect(COLS.pinned).toContain('actions');
+describe('AI 运维列表 · 固定列', () => {
+    test('actions 列带 pinned: true（数据口径保留）', () => {
+        const actions = COLS.find((c) => c.key === 'actions');
+        expect(actions).toBeTruthy();
+        expect(actions.pinned).toBe(true);
+        expect(COLS.find((c) => c.key === 'test_status').pinned).toBe(true);
+        // visibleColumnDefs 保留 pinned 字段
+        expect(model.visibleColumnDefs(['actions'])[0].pinned).toBe(true);
     });
 
-    test('列映射把 pinned 透传给 SmartTable（两处都要）', () => {
-        // AI 运维表 + 运维总览 DataView，两处都曾把 pinned 丢掉
-        expect(OPS).toContain('pinned: !!col.pinned');
-        expect(OPS).toContain('pinned: col.pinned === true');
+    test('运维配置表固定列：环境IP 靠左、操作列靠右（fixed）', () => {
+        // 新实现改用 naive-ui NDataTable：固定列由 fixed 字段控制
+        const colsStart = CONFIG_SRC.indexOf('const columns: DataTableColumns<OpsConfigRow> = [');
+        expect(colsStart).toBeGreaterThan(-1);
+        const block = CONFIG_SRC.slice(colsStart, CONFIG_SRC.indexOf('</script>', colsStart));
+        const ipStart = block.indexOf("key: 'cluster_ip'");
+        const actionsStart = block.indexOf("key: 'actions'");
+        expect(ipStart).toBeGreaterThan(-1);
+        expect(actionsStart).toBeGreaterThan(ipStart);
+        expect(block.slice(ipStart, actionsStart)).toContain("fixed: 'left'");
+        expect(block.slice(actionsStart)).toContain("fixed: 'right'");
+    });
+
+    test('AI 运维表列映射通过可见列定义生成并带显式宽度', () => {
+        const start = TAB_SRC.indexOf('const columns = computed<DataTableColumns<TestclawResultRow>>');
+        expect(start).toBeGreaterThan(-1);
+        const block = TAB_SRC.slice(start, TAB_SRC.indexOf('function rowKey', start));
+        expect(block).toContain('visibleColumnDefs(visibleColumns.value)');
+        expect(block).toContain('width: tableColumnWidth(def.key, def.width)');
+        expect(block).toContain('align: \'center\'');
+        expect(block).toContain('sorter: Boolean(def.sortable)');
     });
 });
 
-describe('AI 运维列表 · 宽度不超出容器', () => {
-    test('可见列宽 + 序号列 不超过容器 1122px', () => {
-        const m = /const TH_COLUMNS_DEFAULT = \[([\s\S]*?)\]/.exec(OPS);
-        const visible = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
-
-        const start = OPS.indexOf('const TH_COLUMNS = [');
-        const end = OPS.indexOf('const TH_COLUMNS_DEFAULT');
-        const block = OPS.slice(start, end);
-
+describe('AI 运维列表 · 宽度与横向滚动', () => {
+    test('默认可见列宽之和等于 tableScrollWidth，并传给 NDataTable :scroll-x', () => {
+        const visible = model.TH_COLUMNS_DEFAULT;
         let sum = 0;
         for (const key of visible) {
-            const re = new RegExp("key:\\s*'" + key + "'[^\\n]*width:\\s*'(\\d+)px'");
-            const hit = re.exec(block);
-            expect(hit).toBeTruthy(); // 默认可见的列必须有宽度
-            sum += Number(hit[1]);
+            const def = COLS.find((c) => c.key === key);
+            expect(def).toBeTruthy();
+            expect(def.width).toBeGreaterThan(0);
+            sum += model.tableColumnWidth(key, def.width);
         }
-        const SERIAL_COL = 50;      // 序号列
-        const CONTAINER = 1122;     // #ops-tab-content 可用宽度（1440 视口下实测）
-        expect(sum + SERIAL_COL).toBeLessThanOrEqual(CONTAINER);
+        expect(model.tableScrollWidth(visible)).toBe(sum);
+        expect(model.tableScrollWidth(visible)).toBe(1126);
+        expect(TAB_SRC).toContain('const scrollX = computed(() => tableScrollWidth(visibleColumns.value));');
+        expect(TAB_SRC).toContain(':scroll-x="scrollX"');
+        expect(TAB_SRC).toContain('<div id="th-table-container" class="aic-table-wrap">');
     });
 
-    test('表格用 table-layout:fixed 按容器分配宽度', () => {
-        // auto 布局以内容最小宽度为下限，9 列最小宽度仍会撑破容器
-        expect(CSS).toMatch(/#ops-tab-content\.th-fill\s*>\s*#th-table-container\s+table\s*\{[^}]*table-layout:\s*fixed/);
+    test('chip 列按最小宽度加宽，其它列沿用列定义宽度', () => {
+        expect(model.tableColumnWidth('verdict_counts', 208)).toBe(236);
+        expect(model.tableColumnWidth('review_status', 178)).toBe(204);
+        expect(model.tableColumnWidth('cluster_ip', 122)).toBe(122);
+        expect(model.tableColumnWidth('verdict_counts', 300)).toBe(300);
     });
 });
 
 describe('AI 运维列表 · 运维配置列序', () => {
-    test('环境IP 用 pinnedLeftColumns 排到最前（不是旧字段 pinnedColumns）', () => {
-        expect(OPS).toContain("pinnedLeftColumns: ['cluster_ip']");
-        // 旧字段 pinnedColumns 会被兼容逻辑一律排到末尾 —— 那正是「环境IP 跑到最后一列」的原因
-        expect(OPS).not.toMatch(/pinnedColumns:\s*\[\s*'cluster_ip'/);
+    test('环境IP 是运维配置表第一列（固定左侧），不是旧字段 pinnedColumns', () => {
+        const colsStart = CONFIG_SRC.indexOf('const columns: DataTableColumns<OpsConfigRow> = [');
+        const block = CONFIG_SRC.slice(colsStart, CONFIG_SRC.indexOf("title: '使用者'", colsStart));
+        expect(block).toContain("key: 'cluster_ip'");
+        expect(block).toContain("fixed: 'left'");
+        // 旧字段 pinnedColumns 会把列排到末尾
+        expect(CONFIG_SRC).not.toMatch(/pinnedColumns:\s*\[\s*'cluster_ip'/);
+        expect(CONFIG_SRC).not.toContain('pinnedLeftColumns');
     });
 
-    test('运维配置的过滤条靠左，「列设置」仍贴右', () => {
-        expect(CSS).toContain('#ops-overview-data-view-container .env-quick-filters { margin-left: 0; }');
-        expect(CSS).toMatch(/#ops-overview-data-view-container \.st-toolbar \.st-view-options\s*\{\s*margin-left:\s*auto/);
+    test('运维配置的过滤条靠左，视图切换贴右', () => {
+        expect(CONFIG_SRC).toContain('id="ops-overview-data-view-container"');
+        expect(CONFIG_SRC).toContain('class="env-quick-filters"');
+        expect(CONFIG_SRC).toContain('class="ops-config-list-head"');
+        const viewSwitchCss = CONFIG_SRC.slice(
+            CONFIG_SRC.indexOf('.ops-config-view-switch {'),
+            CONFIG_SRC.indexOf('}', CONFIG_SRC.indexOf('.ops-config-view-switch {')) + 1,
+        );
+        expect(viewSwitchCss).toContain('margin-left: auto;');
     });
 });

@@ -5,96 +5,98 @@
  *
  * TestClaw / CSC(SSH) 两个通道已下线（后端调度器与 /api/testclaw/env-crons
  * 的对应列为都不再读写）。前端若还把这两项摆出来，用户打开开关永远等不到
- * 巡检，只是白等——所以这里把这个约束钉死在源码上。
+ * 巡检，只是白等——所以这里把这个约束钉死在新实现源码上。
+ *
+ * P3 迁移：实现已从旧 ops.js 迁至 frontend/src/modules/ops/opsConfigModel.ts
+ * 与 OpsConfigTab.vue；本测试通过 Node stripTypeScriptTypes 加载真实模型函数，
+ * 并对菜单模板做静态断言。
  */
 
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const OPS_SRC = fs.readFileSync(
-    path.join(__dirname, '../../Web_UI/pages/ops.js'), 'utf8');
+const MODULES = path.join(__dirname, '../../frontend/src/modules/ops');
+const CONFIG_TAB_SRC = fs.readFileSync(path.join(MODULES, 'OpsConfigTab.vue'), 'utf8');
+const CONFIG_MODEL_SRC = fs.readFileSync(path.join(MODULES, 'opsConfigModel.ts'), 'utf8');
+const CRON_MODEL_SRC = fs.readFileSync(path.join(MODULES, 'opsCronModel.ts'), 'utf8');
 
-function fnSource(name) {
-    let start = OPS_SRC.indexOf(`async function ${name}(`);
-    if (start < 0) start = OPS_SRC.indexOf(`function ${name}(`);
-    if (start < 0) throw new Error(`未找到 ${name}`);
-    let depth = 0, end = OPS_SRC.indexOf('{', start);
-    for (let j = end; j < OPS_SRC.length; j++) {
-        if (OPS_SRC[j] === '{') depth++;
-        else if (OPS_SRC[j] === '}') { depth--; if (depth === 0) { end = j; break; } }
+function stripTs(src) {
+    if (typeof require('module').stripTypeScriptTypes !== 'function') {
+        throw new Error('当前 Node 不支持 stripTypeScriptTypes，需 Node 22.13+ / 24');
     }
-    return OPS_SRC.slice(start, end + 1);
+    let js = require('module').stripTypeScriptTypes(src, { mode: 'transform' });
+    js = js.replace(/^import[\s\S]*?;\s*$/gm, '').replace(/^export\s+/gm, '');
+    return js;
 }
 
-/** 把 renderAIChannelStep 装进沙箱，返回它渲染出的 innerHTML（一级菜单） */
-function renderChannelStep() {
-    const el = { innerHTML: '', style: {} };
-    const sandbox = {
-        _aiPickerEl: el,
-        _placeAIPicker: () => {},
-        describeAIChannelState: () => ({ count: 0, labels: [] }),
-        escHtml: (s) => String(s == null ? '' : s),
-        renderAITypeStep: () => {},
-    };
-    vm.runInNewContext([
-        fnSource('renderAIChannelStep'),
-        ';__r = renderAIChannelStep;',
-    ].join('\n'), sandbox);
-    sandbox.__r('cluster-198.51.100.13', 0);
-    return el.innerHTML;
+function loadConfigModel(exportsList) {
+    const sandbox = { console };
+    vm.runInNewContext(
+        `${stripTs(CRON_MODEL_SRC)}\n${stripTs(CONFIG_MODEL_SRC)}\n;__r = { ${exportsList.join(', ')} };`,
+        sandbox,
+    );
+    return sandbox.__r;
 }
 
-/** 渲染运维总览的 actions 按钮组 */
-function renderActions(row) {
-    const sandbox = {
-        escHtml: (v) => String(v == null ? '' : v),
-        tcEnvCronMap: {},
-        tcDefaultCron: '0 2 * * *',
-        cronToDesc: (c) => String(c),
-    };
-    vm.runInNewContext([
-        fnSource('renderOpsOverviewActionsButtons'),
-        ';__r = renderOpsOverviewActionsButtons;',
-    ].join('\n'), sandbox);
-    return sandbox.__r(row);
-}
+const model = loadConfigModel([
+    'describeAiButton',
+    'aiChannelField',
+    'aiChannelTitle',
+    'LEGACY_AI_HINT',
+]);
 
 describe('AI巡检通道菜单只剩 CSC-Codex', () => {
     test('一级菜单不出现 TestClaw / CSC（SSH）选项', () => {
-        const html = renderChannelStep();
-        expect(html).toContain('CSC-Codex');
-        expect(html).not.toContain('TestClaw');
-        expect(html).not.toMatch(/CSC（SSH）/);
+        const start = CONFIG_TAB_SRC.indexOf('const AI_MENU_CHANNELS');
+        expect(start).toBeGreaterThan(-1);
+        const end = CONFIG_TAB_SRC.indexOf('];', start);
+        const block = CONFIG_TAB_SRC.slice(start, end);
+        expect(block).toContain("key: 'csc_codex'");
+        expect(block).toContain('CSC-Codex');
+        expect(block).not.toContain('TestClaw');
+        expect(block).not.toMatch(/CSC（SSH）/);
+        // 菜单渲染循环消费该清单（不再是旧手写 HTML）
+        expect(CONFIG_TAB_SRC).toContain('v-for="channel in AI_MENU_CHANNELS"');
     });
 
-    test('源码里 channels 数组只有一个 key: csc_codex', () => {
-        const src = fnSource('renderAIChannelStep');
-        const keys = [...src.matchAll(/key:\s*'([a-z_]+)'/g)].map(m => m[1]);
+    test('通道清单只有一个 key: csc_codex', () => {
+        const start = CONFIG_TAB_SRC.indexOf('const AI_MENU_CHANNELS');
+        const end = CONFIG_TAB_SRC.indexOf('];', start);
+        const block = CONFIG_TAB_SRC.slice(start, end);
+        const keys = [...block.matchAll(/key:\s*'([a-z_]+)'/g)].map((m) => m[1]);
         expect(keys).toEqual(['csc_codex']);
     });
 
     test('环境行按钮：只有 CSC-Codex 开关计入“已启用”，旧通道标黄提示迁移', () => {
-        const html = renderActions({
+        const state = model.describeAiButton({
             env_key: 'e1', cluster_ip: '198.51.100.13', product: 'hci',
             csc_codex_stability_enabled: 1, csc_codex_reliability_enabled: 0,
             testclaw_stability_enabled: 1,
         });
-        expect(html).toContain('AI巡检');
-        expect(html).toContain('CSC-Codex稳定性');
+        expect(state.text).toContain('AI巡检');
+        expect(state.text).toContain('CSC-Codex稳定性');
         // 旧通道不能混进类型摘要
-        expect(html).not.toContain('TestClaw稳定性');
+        expect(state.text).not.toContain('TestClaw稳定性');
         // 但要提示迁移（title 里说明旧通道已下线）
-        expect(html).toContain('已下线');
+        expect(state.title).toContain('已下线');
+        expect(state.tone).toBe('enabled');
+        expect(model.LEGACY_AI_HINT).toContain('已下线');
+
+        // 仅旧通道开启时标黄并提示旧通道已停用
+        const legacy = model.describeAiButton({
+            env_key: 'e2', cluster_ip: '198.51.100.14', product: 'hci',
+            csc_codex_stability_enabled: 0, csc_stability_enabled: 1,
+        });
+        expect(legacy.tone).toBe('legacy');
+        expect(legacy.suffix).toBe('(旧通道已停用:CSC稳定性)');
+        expect(legacy.title).toContain('已下线');
+        expect(model.aiChannelTitle('testclaw')).toContain('已下线');
+        expect(model.aiChannelTitle('csc')).toContain('已下线');
     });
 
     test('通道 × 类型仍映射到 csc_codex_* 两列', () => {
-        const sandbox = {};
-        vm.runInNewContext([
-            fnSource('aiChannelField'),
-            ';__r = aiChannelField;',
-        ].join('\n'), sandbox);
-        expect(sandbox.__r('csc_codex', 'stability')).toBe('csc_codex_stability_enabled');
-        expect(sandbox.__r('csc_codex', 'reliability')).toBe('csc_codex_reliability_enabled');
+        expect(model.aiChannelField('csc_codex', 'stability')).toBe('csc_codex_stability_enabled');
+        expect(model.aiChannelField('csc_codex', 'reliability')).toBe('csc_codex_reliability_enabled');
     });
 });

@@ -1,80 +1,102 @@
 /**
  * AI 运维历史「状态」列：completed → 巡检完成；confirm_status=confirmed → 已审核。
- * 这一列是前端 renderCell 拼 HTML，直接把 case 块抽出来跑，比字符串断言更靠谱。
+ *
+ * P3 迁移：状态口径纯逻辑在 frontend/src/modules/ops/opsAiModel.ts
+ * （TESTCLAW_STATUS_LABELS / statusMeta / filterOptionLabel），
+ * 表格适配在 opsAiTabModel.ts（tableStatusMeta：已审核一律绿色），
+ * 渲染在 OpsAiTab.vue renderStatusCell。本测试加载真实模型函数校验行为。
  */
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
-const SRC = fs.readFileSync(path.join(__dirname, '../../Web_UI/pages/ops.js'), 'utf8');
+const MODULE_DIR = path.join(__dirname, '../../frontend/src/modules/ops');
+const AI_SRC = fs.readFileSync(path.join(MODULE_DIR, 'opsAiModel.ts'), 'utf8');
+const TAB_MODEL_SRC = fs.readFileSync(path.join(MODULE_DIR, 'opsAiTabModel.ts'), 'utf8');
+const TAB_SRC = fs.readFileSync(path.join(MODULE_DIR, 'OpsAiTab.vue'), 'utf8');
 
-function caseBlock(src, key) {
-    const start = src.indexOf(`case '${key}': {`);
-    expect(start).toBeGreaterThan(-1);
-    let depth = 0;
-    for (let i = src.indexOf('{', start); i < src.length; i++) {
-        if (src[i] === '{') depth++;
-        else if (src[i] === '}') {
-            depth--;
-            if (depth === 0) return src.slice(start, i + 1);
-        }
-    }
-    throw new Error('case block 没有闭合');
+function strip(src) {
+    let js = require('module').stripTypeScriptTypes(src, { mode: 'transform' });
+    js = js.replace(/^import[\s\S]*?;\s*$/gm, '').replace(/^export\s+/gm, '');
+    return js;
 }
 
-const LABELS = {
-    stability: '稳定性', reliability: '可靠性',
-    completed: '巡检完成', running: '巡检中', failed: '失败',
-    pending: '查询中', timeout: '超时',
-};
-const escHtml = (s) => String(s == null ? '' : s)
-    .replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-function renderStatus(row) {
-    const body = caseBlock(SRC, 'test_status')
-        .replace("case 'test_status': {", '')
-        .replace(/\}\s*$/, '');
-    // eslint-disable-next-line no-new-func
-    const fn = new Function('row', 'labels', 'escHtml', 'opsProgressTooltip', body);
-    return fn(row, LABELS, escHtml, () => '');
+function loadModels() {
+    const sandbox = { console };
+    vm.runInNewContext(
+        `${strip(AI_SRC)}\n${strip(TAB_MODEL_SRC)}\n;__r = { TESTCLAW_STATUS_LABELS, statusMeta, filterOptionLabel, tableStatusMeta, tableReviewChips, visibleColumnDefs };`,
+        sandbox,
+    );
+    return sandbox.__r;
 }
+
+const model = loadModels();
 
 describe('AI 运维历史状态列', () => {
     test('标签映射：completed=巡检完成、running=巡检中；筛选下拉也用同一套', () => {
-        // 只校验 AI 运维表的 statusLabels；ops.js 里还有巡检任务历史表（row.status），
-        // 它的 completed 仍叫「已完成」，是另一列，不能混在一起断言。
-        const labelsBlock = SRC.slice(
-            SRC.indexOf('const statusLabels = {'),
-            SRC.indexOf('};', SRC.indexOf('const statusLabels = {')) + 2
+        expect(model.TESTCLAW_STATUS_LABELS).toMatchObject({
+            stability: '稳定性',
+            reliability: '可靠性',
+            completed: '巡检完成',
+            running: '巡检中',
+            failed: '失败',
+            pending: '查询中',
+            timeout: '超时',
+        });
+        // 只校验 AI 运维表的 statusLabels：不能出现旧的「已完成」
+        const labelsBlock = AI_SRC.slice(
+            AI_SRC.indexOf('export const TESTCLAW_STATUS_LABELS'),
+            AI_SRC.indexOf('};', AI_SRC.indexOf('export const TESTCLAW_STATUS_LABELS')) + 2,
         );
-        expect(labelsBlock).toContain("'completed': '巡检完成', 'running': '巡检中'");
+        expect(labelsBlock).toContain("completed: '巡检完成'");
+        expect(labelsBlock).toContain("running: '巡检中'");
         expect(labelsBlock).not.toContain('已完成');
-        expect(caseBlock(SRC, 'test_status')).not.toContain('已完成');
-        expect(SRC).toContain("(col.key === 'test_type' || col.key === 'test_status') ? statusLabels");
+        // 状态列渲染不含「已完成」
+        expect(TAB_SRC).not.toContain('已完成');
+        // 筛选下拉沿用同一套标签：test_type / test_status 两列
+        expect(model.filterOptionLabel('test_type', 'completed')).toBe('巡检完成');
+        expect(model.filterOptionLabel('test_status', 'completed')).toBe('巡检完成');
+        expect(model.filterOptionLabel('test_type', 'stability')).toBe('稳定性');
+        expect(AI_SRC).toContain("if (columnKey === 'test_status' || columnKey === 'test_type')");
     });
 
     test('completed 未确认：巡检完成，蓝色', () => {
-        const html = renderStatus({ test_status: 'completed', confirm_status: 'unconfirmed' });
-        expect(html).toContain('巡检完成');
-        expect(html).toContain('color:var(--b)');
-        expect(html).not.toContain('已审核');
+        const meta = model.tableStatusMeta({ test_status: 'completed', confirm_status: 'unconfirmed' });
+        expect(meta.label).toBe('巡检完成');
+        expect(meta.color).toBe('var(--b)');
+        expect(meta.label).not.toContain('已审核');
     });
 
     test('running 未确认：巡检中', () => {
-        const html = renderStatus({ test_status: 'running' });
-        expect(html).toContain('巡检中');
+        const meta = model.tableStatusMeta({ test_status: 'running' });
+        expect(meta.label).toBe('巡检中');
+        expect(meta.color).toBe('var(--y)');
     });
 
     test('已确认就显示已审核（绿色），不看巡检状态', () => {
         for (const st of ['completed', 'failed', 'running']) {
-            const html = renderStatus({ test_status: st, confirm_status: 'confirmed' });
-            expect(html).toContain('已审核');
-            expect(html).toContain('color:var(--g)');
-            expect(html).toContain('该巡检记录已确认审核');
+            const meta = model.tableStatusMeta({ test_status: st, confirm_status: 'confirmed' });
+            expect(meta.label).toBe('已审核');
+            expect(meta.color).toBe('var(--g)');
+            expect(meta.tip).toContain('该巡检记录已确认审核');
         }
     });
 
     test('确认状态为其他值时不显示已审核', () => {
-        const html = renderStatus({ test_status: 'completed', confirm_status: null });
-        expect(html).not.toContain('已审核');
+        const meta = model.tableStatusMeta({ test_status: 'completed', confirm_status: null });
+        expect(meta.label).not.toContain('已审核');
+        expect(meta.label).toBe('巡检完成');
+        const raw = model.statusMeta({ test_status: 'completed', confirm_status: null });
+        expect(raw.label).toBe('巡检完成');
+    });
+
+    test('OpsAiTab 状态列走 tableStatusMeta 渲染 label/color/tip', () => {
+        const start = TAB_SRC.indexOf('function renderStatusCell(row: TestclawResultRow): VNode');
+        expect(start).toBeGreaterThan(-1);
+        const block = TAB_SRC.slice(start, start + 900);
+        expect(block).toContain('const meta = tableStatusMeta(row);');
+        expect(block).toContain('meta.color');
+        expect(block).toContain('meta.label');
+        expect(TAB_SRC).toContain('return renderStatusCell(row);');
     });
 });

@@ -6,30 +6,48 @@
  * 2026-12-09 第二次调整：时间控件改为复用 Vue 组件
  *   —— 控件是 dfx-ops-time-range（naive-ui NDatePicker datetimerange），
  *      与「监控中心」用同一个组件、同一套预设，外观统一。
- *   legacy 侧只做桥接：监听 ops-ai-time-change，把值写进两个隐藏 input。
+ *   P3 迁移后表单整体由 OpsAiTab.vue 渲染，直接消费 OpsTimeRange.vue，
+ *   不再经过 old ops.js / LegacyWidgets 自定义元素桥接；值仍落在两个隐藏 input。
  *
  * 维护人：上方下拉已删除，筛选统一走表格列（这里只校验"确实删掉了"）。
  */
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const ROOT = path.join(__dirname, '../..');
+const MODULES = path.join(ROOT, 'frontend/src/modules/ops');
 const HTML = fs.readFileSync(path.join(ROOT, 'Web_UI/app.html'), 'utf8');
-const OPS = fs.readFileSync(path.join(ROOT, 'Web_UI/pages/ops.js'), 'utf8');
-const COMP = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/ops/OpsTimeRange.vue'), 'utf8');
+const AI_TAB_SRC = fs.readFileSync(path.join(MODULES, 'OpsAiTab.vue'), 'utf8');
+const COMP = fs.readFileSync(path.join(MODULES, 'OpsTimeRange.vue'), 'utf8');
 // 时间计算纯逻辑已抽到独立模块（可单测），预设定义在那里
-const TIME_RANGE = fs.readFileSync(path.join(ROOT, 'frontend/src/modules/ops/timeRange.ts'), 'utf8');
-const WIDGETS = fs.readFileSync(path.join(ROOT, 'frontend/src/components/LegacyWidgets.vue'), 'utf8');
+const TIME_RANGE = fs.readFileSync(path.join(MODULES, 'timeRange.ts'), 'utf8');
+const AI_MODEL_SRC = fs.readFileSync(path.join(MODULES, 'opsAiModel.ts'), 'utf8');
 const TESTCLAW = fs.readFileSync(path.join(ROOT, 'Service/dfx_platform/testclaw.js'), 'utf8');
 
+function loadAiModel(exportsList) {
+    if (typeof require('module').stripTypeScriptTypes !== 'function') {
+        throw new Error('当前 Node 不支持 stripTypeScriptTypes，需 Node 22.13+ / 24');
+    }
+    let js = require('module').stripTypeScriptTypes(AI_MODEL_SRC, { mode: 'transform' });
+    js = js.replace(/^import[\s\S]*?;\s*$/gm, '').replace(/^export\s+/gm, '');
+    const sandbox = { console };
+    vm.runInNewContext(`${js}\n;__r = { ${exportsList.join(', ')} };`, sandbox);
+    return sandbox.__r;
+}
+
+const model = loadAiModel(['defaultOpsAiTimeRange', 'TH_COLUMNS']);
+
 describe('AI 巡检 · 时间范围控件', () => {
-    test('表单里用 dfx-ops-time-range 自定义元素承载', () => {
-        expect(HTML).toContain('<dfx-ops-time-range');
-        expect(HTML).toContain('id="ops-ai-time-range"');
-        // 上一版手写面板的 DOM 必须已清除
-        expect(HTML).not.toContain('ops-ai-time-combo');
-        expect(HTML).not.toContain('tf-time-panel');
-        expect(HTML).not.toContain('ops-ai-time-preset');
+    test('表单里用 OpsTimeRange 组件承载', () => {
+        expect(AI_TAB_SRC).toContain("import OpsTimeRange from './OpsTimeRange.vue'");
+        expect(AI_TAB_SRC).toContain('<OpsTimeRange');
+        expect(AI_TAB_SRC).toContain('id="ops-ai-time-range"');
+        // 上一版手写面板的 DOM 必须已清除（旧页面与 app.html）
+        for (const dead of ['ops-ai-time-combo', 'tf-time-panel', 'ops-ai-time-preset']) {
+            expect(HTML).not.toContain(dead);
+            expect(AI_TAB_SRC).not.toContain(dead);
+        }
     });
 
     test('组件用 naive-ui 的 datetimerange（与监控中心同款）', () => {
@@ -59,36 +77,47 @@ describe('AI 巡检 · 时间范围控件', () => {
         // 不再有上一版的手写自定义窗 DOM
         expect(HTML).not.toContain('tf-time-custom');
         expect(HTML).not.toContain('tf-time-apply');
+        expect(AI_TAB_SRC).not.toContain('tf-time-custom');
+        expect(AI_TAB_SRC).not.toContain('tf-time-apply');
     });
 
-    test('自定义元素已注册并接入 LegacyWidgets', () => {
-        expect(WIDGETS).toContain("customElements.get('dfx-ops-time-range')");
-        expect(WIDGETS).toContain('OpsTimeRange');
-        expect(WIDGETS).toContain('ops-ai-time-change');
+    test('组件以 props/emit 直接接入 OpsAiTab（不再走自定义元素桥接）', () => {
+        expect(AI_TAB_SRC).toContain(':start="rangeStart"');
+        expect(AI_TAB_SRC).toContain(':end="rangeEnd"');
+        expect(AI_TAB_SRC).toContain(':preset="rangePreset"');
+        expect(AI_TAB_SRC).toContain('@change="onTimeRangeChange"');
+        expect(COMP).toContain("(e: 'change', v: { start: string; end: string; preset: string }): void");
+        // 旧自定义元素桥接已下线
+        expect(HTML).not.toContain('<dfx-ops-time-range');
+        expect(HTML).not.toContain('ops-ai-time-range');
     });
 });
 
 describe('AI 巡检 · 时间值的桥接', () => {
     test('两个隐藏 input 作为唯一值载体（供既有逻辑读取）', () => {
-        expect(HTML).toContain('id="ops-ai-start-date"');
-        expect(HTML).toContain('id="ops-ai-end-date"');
-        expect(HTML).toMatch(/<input type="hidden" id="ops-ai-start-date">/);
+        expect(AI_TAB_SRC).toMatch(/<input id="ops-ai-start-date" type="hidden" :value="rangeStart" \/>/);
+        expect(AI_TAB_SRC).toMatch(/<input id="ops-ai-end-date" type="hidden" :value="rangeEnd" \/>/);
+        // 旧页面已不再承担表单渲染
+        expect(HTML).not.toContain('id="ops-ai-start-date"');
+        expect(HTML).not.toContain('id="ops-ai-end-date"');
     });
 
-    test('ops.js 提供桥接函数并监听组件事件', () => {
-        expect(OPS).toContain('function initOpsAiTimeRange()');
-        expect(OPS).toContain('function onOpsAiTimeChange(ev)');
-        expect(OPS).toContain('function setOpsAiTimeValue(start, end)');
-        expect(OPS).toContain('function defaultOpsAiTimeRange()');
-        expect(OPS).toContain("addEventListener('ops-ai-time-change'");
-        expect(OPS).toContain('initOpsAiTimeRange();');
+    test('表单提供时间变更处理并写回范围', () => {
+        expect(AI_TAB_SRC).toContain('function onTimeRangeChange(value: { start: string; end: string; preset: string }): void');
+        expect(AI_TAB_SRC).toContain('rangeStart.value = value.start;');
+        expect(AI_TAB_SRC).toContain('rangeEnd.value = value.end;');
+        expect(AI_TAB_SRC).toContain('rangePreset.value = value.preset;');
     });
 
     test('默认值仍是昨天 0 点 ~ 今天 0 点', () => {
-        expect(OPS).toMatch(/const yesterday = new Date\(today\.getTime\(\) - 24 \* 60 \* 60 \* 1000\)/);
+        expect(AI_MODEL_SRC).toMatch(/const yesterday = new Date\(today\.getTime\(\) - 24 \* 60 \* 60 \* 1000\)/);
+        const range = model.defaultOpsAiTimeRange(new Date(2026, 0, 15, 13, 45));
+        expect(range).toEqual({ start: '2026-01-14T00:00', end: '2026-01-15T00:00' });
+        expect(AI_TAB_SRC).toContain('const defaultRange = defaultOpsAiTimeRange();');
     });
 
     test('上一版手写面板的 JS 已彻底移除', () => {
+        const sources = [AI_TAB_SRC, COMP, TIME_RANGE].join('\n');
         for (const dead of [
             'function toggleOpsAiTimePanel',
             'function pickOpsAiTimePreset',
@@ -102,7 +131,7 @@ describe('AI 巡检 · 时间值的桥接', () => {
             'function applyOpsAiTimePreset',
             'function markOpsAiTimeCustom',
         ]) {
-            expect(OPS).not.toContain(dead);
+            expect(sources).not.toContain(dead);
         }
     });
 });
@@ -111,14 +140,19 @@ describe('AI 巡检 · 维护人筛选（只在表格里）', () => {
     test('上方表单不再有维护人下拉（避免两个重复入口）', () => {
         expect(HTML).not.toContain('ops-ai-maintainer-filter');
         expect(HTML).not.toContain('onOpsAiMaintainerChange()');
-        expect(OPS).not.toContain('function populateAiMaintainerFilter(');
-        expect(OPS).not.toContain('function onOpsAiMaintainerChange(');
+        expect(AI_TAB_SRC).not.toContain('ops-ai-maintainer-filter');
+        expect(AI_TAB_SRC).not.toContain('onOpsAiMaintainerChange');
+        expect(AI_MODEL_SRC).not.toContain('ops-ai-maintainer-filter');
+        expect(AI_MODEL_SRC).not.toContain('function populateAiMaintainerFilter(');
+        expect(AI_MODEL_SRC).not.toContain('function onOpsAiMaintainerChange(');
     });
 
     test('维护人筛选由表格列提供，且可筛选', () => {
-        expect(OPS).toMatch(/\{ key: 'maintainer',\s+label: '维护人'/);
-        expect(OPS).toMatch(/filterType: 'select'/);
-        expect(OPS).toContain("'maintainer'");
+        const col = model.TH_COLUMNS.find((item) => item.key === 'maintainer');
+        expect(col).toBeTruthy();
+        expect(col.label).toBe('维护人');
+        expect(col.filterable).toBe(true);
+        expect(col.filterType).toBe('select');
     });
 
     test('服务端支持按维护人过滤（映射到集群 IP），且 ACG 从 env_info 回落', () => {

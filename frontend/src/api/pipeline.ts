@@ -591,6 +591,46 @@ export function getPipelineLatestBuild(
   return pipelineGet(`/api/pipelines/${encodeURIComponent(String(id))}/latest-build`, query);
 }
 
+/** 规格执行明细 GET /api/pipelines/:id/spec-results（容量规格流水线：一次构建的全部规格结果） */
+export interface SpecResultRow {
+  spec_code: string;
+  spec_name: string;
+  category: string;
+  result: string;
+  /** 环境列表拼接串（来自用例名的 (ACG:...) 后缀，env_info 列全库为空） */
+  env_info: string;
+  /** 命中该规格的环境数 */
+  env_count: number;
+  failure_reason: string;
+  start_time: string | null;
+  end_time: string | null;
+  duration: number | null;
+  build_url: string;
+}
+
+export interface SpecResultPayload {
+  build: {
+    build_id: string;
+    status: string;
+    build_number: string;
+    start_time: string | null;
+    end_time: string | null;
+    build_url: string;
+  } | null;
+  summary: { total: number; passed: number; failed: number; skipped: number };
+  specs: SpecResultRow[];
+}
+
+export function getPipelineSpecResults(
+  id: number | string,
+  buildId?: string,
+  signal?: AbortSignal,
+): Promise<LegacyResponse & { data?: SpecResultPayload }> {
+  const query: ApiQuery = {};
+  if (buildId) query.build_id = buildId;
+  return pipelineGet(`/api/pipelines/${encodeURIComponent(String(id))}/spec-results`, query, signal);
+}
+
 /** 需要分析的测试套（白名单项，对应 analysis_suite 表 + pipeline_info 描述） */
 export interface AnalysisSuiteRow {
   pipeline_id: string;

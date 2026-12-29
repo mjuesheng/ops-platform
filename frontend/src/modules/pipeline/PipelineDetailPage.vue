@@ -18,7 +18,9 @@ import {
   getPipelineEnvStats,
   getPipelineFailureIssueTemplate,
   getPipelineLatestBuild,
+  getPipelineSpecResults,
   getPipelineTpPlans,
+  type SpecResultRow,
   legacyErrorText,
   syncPipelineBuildsById,
 } from '../../api/pipeline';
@@ -146,6 +148,7 @@ const envStats = ref<EnvStat[]>([]);
 const latestLoading = ref(true);
 const latestError = ref(false);
 const latestBuild = shallowRef<LatestBuildSummary | null>(null);
+const specRows = shallowRef<SpecResultRow[]>([]);
 const casesLoading = ref(true);
 const casesError = ref(false);
 const allCases = shallowRef<PipelineCase[]>([]);
@@ -224,6 +227,60 @@ const casePagination = computed(() => {
 });
 
 const stats = computed<PipelineStats>(() => computeCaseStats(allCases.value));
+
+/** 规格按状态 + 模块分组：失败组永远排在最前，组内失败的排前面。 */
+interface SpecViewRow {
+  specName: string;
+  result: string;
+  failureReason: string;
+  envInfo: string;
+  duration: number | null;
+  category: string;
+}
+
+interface SpecViewGroup {
+  key: string;
+  title: string;
+  rows: SpecViewRow[];
+}
+
+const specSummary = computed(() => {
+  if (!specRows.value.length) return null;
+  const passed = specRows.value.filter((r) => r.result === 'passed').length;
+  const failed = specRows.value.filter((r) => r.result === 'failed').length;
+  return { passed, failed, total: specRows.value.length };
+});
+
+const specGroups = computed<SpecViewGroup[]>(() => {
+  const groups = new Map<string, SpecViewGroup>();
+  for (const row of specRows.value) {
+    const key = `${row.result === 'failed' ? 'failed' : 'passed'}::${row.category || '其它'}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        title: `${row.result === 'failed' ? '失败' : '通过'} · ${row.category || '其它'}`,
+        rows: [],
+      };
+      groups.set(key, group);
+    }
+    group.rows.push({
+      specName: row.spec_name || row.spec_code,
+      result: row.result,
+      failureReason: row.failure_reason || '',
+      envInfo: row.env_info || '',
+      duration: row.duration,
+      category: row.category || '其它',
+    });
+  }
+  return Array.from(groups.values()).sort((a, b) => {
+    const af = a.key.startsWith('failed') ? 0 : 1;
+    const bf = b.key.startsWith('failed') ? 0 : 1;
+    if (af !== bf) return af - bf;
+    return b.rows.length - a.rows.length;
+  });
+});
+
 
 const hasAnyFilter = computed(
   () =>
@@ -487,17 +544,25 @@ async function loadLatestBuild(): Promise<void> {
   if (!active || !pipelineId.value) return;
   const seq = ++latestSeq;
   try {
-    const result = await getPipelineLatestBuild(pipelineId.value, buildId.value || undefined);
+    const [result, specResult] = await Promise.all([
+      getPipelineLatestBuild(pipelineId.value, buildId.value || undefined),
+      // 规格明细单独取：这个接口返回该次构建每条用例的规格名与结果，
+      // 用例表那边是聚合口径（按用例名合并多次执行），拿不出「哪些规格过了」。
+      getPipelineSpecResults(pipelineId.value, buildId.value || undefined).catch(() => null),
+    ]);
     if (seq !== latestSeq || !active) return;
     const resultError = legacyErrorText(result);
     if (resultError) throw new Error(resultError);
     latestBuild.value = toLatestBuild(result.data);
+    const specPayload = specResult && specResult.data ? specResult.data : null;
+    specRows.value = specPayload && Array.isArray(specPayload.specs) ? specPayload.specs : [];
     latestError.value = false;
     latestLoading.value = false;
   } catch (error) {
     if (seq !== latestSeq || !active) return;
     void error;
     latestBuild.value = null;
+    specRows.value = [];
     latestError.value = true;
     latestLoading.value = false;
   }
@@ -1135,6 +1200,9 @@ defineExpose({ activate, deactivate, refresh });
     <div class="pd-section-title pd-latest-title">
       最新一次执行
       <span v-if="latestBuild" class="pd-latest-sub">{{ latestBuild.buildId }}</span>
+      <span v-if="specSummary" class="pd-latest-sub">
+        {{ specSummary.passed }} 项通过 / {{ specSummary.failed }} 项失败
+      </span>
     </div>
     <div id="pipeline-detail-latest-build" class="pd-latest-card">
       <div v-if="latestLoading" class="empty pd-block-empty">加载中...</div>
@@ -1145,19 +1213,15 @@ defineExpose({ activate, deactivate, refresh });
           <div class="pd-latest-metrics">
             <div class="pd-latest-metric">
               <span class="pd-latest-value pd-stat-total">{{ latestBuild.total }}</span>
-              <span class="pd-latest-label">用例数</span>
+              <span class="pd-latest-label">规格总数</span>
             </div>
             <div class="pd-latest-metric">
               <span class="pd-latest-value pd-stat-passed">{{ latestBuild.passed }}</span>
-              <span class="pd-latest-label">成功</span>
+              <span class="pd-latest-label">通过</span>
             </div>
             <div class="pd-latest-metric">
               <span class="pd-latest-value pd-stat-failed">{{ latestBuild.failed }}</span>
               <span class="pd-latest-label">失败</span>
-            </div>
-            <div class="pd-latest-metric">
-              <span class="pd-latest-value pd-stat-failed">{{ latestBuild.failedCaseCount }}</span>
-              <span class="pd-latest-label">失败用例</span>
             </div>
             <div class="pd-latest-metric">
               <span class="pd-latest-value">{{ latestBuild.passRate }}%</span>
@@ -1177,10 +1241,36 @@ defineExpose({ activate, deactivate, refresh });
             >
           </div>
         </div>
-        <div class="pd-latest-failures">
-          <div v-if="latestBuild.failures.length === 0" class="pd-latest-empty">
-            本次执行无失败用例
-          </div>
+
+        <div v-if="specGroups.length" class="pd-spec-groups">
+          <section v-for="group in specGroups" :key="group.key" class="pd-spec-group">
+            <div class="pd-spec-group-head">
+              <span class="pd-spec-group-title">{{ group.title }}</span>
+              <span class="pd-spec-group-count">{{ group.rows.length }}</span>
+            </div>
+            <div class="pd-spec-list">
+              <div
+                v-for="row in group.rows"
+                :key="row.specName"
+                class="pd-spec-item"
+                :class="row.result === 'failed' ? 'pd-spec-item-failed' : 'pd-spec-item-passed'"
+              >
+                <span class="pd-spec-dot" :class="row.result === 'failed' ? 'pd-dot-failed' : 'pd-dot-passed'"></span>
+                <div class="pd-spec-body">
+                  <div class="pd-spec-name">{{ row.specName }}</div>
+                  <div v-if="row.failureReason" class="pd-spec-reason">{{ row.failureReason }}</div>
+                  <div class="pd-spec-meta">
+                    <span v-if="row.envInfo">{{ row.envInfo }}</span>
+                    <span v-if="row.duration != null">耗时 {{ row.duration }}s</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div v-if="latestBuild.failures.length" class="pd-latest-failures">
+          <div class="pd-latest-failures-title">失败用例（{{ latestBuild.failedCaseCount }}）</div>
           <div
             v-for="(item, index) in latestBuild.failures"
             :key="`${item.caseName}-${index}`"
@@ -1623,6 +1713,116 @@ defineExpose({ activate, deactivate, refresh });
   font-size: var(--pd-fs-12, 12px);
   opacity: 0.8;
   word-break: break-word;
+}
+
+
+/* 规格结果分组：失败组在前，组内按模块归类 */
+.pd-spec-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.pd-spec-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pd-spec-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--pd-color-c-border, rgba(0, 0, 0, 0.06));
+}
+
+.pd-spec-group-title {
+  font-size: var(--pd-fs-13, 13px);
+  font-weight: var(--pd-fw-600, 600);
+}
+
+.pd-spec-group-count {
+  font-size: var(--pd-fs-11, 11px);
+  opacity: 0.6;
+}
+
+.pd-spec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pd-spec-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--pd-radius-6, 6px);
+  background: var(--pd-color-g-soft, rgba(0, 160, 0, 0.04));
+}
+
+.pd-spec-item-failed {
+  background: var(--pd-color-r-soft, rgba(255, 0, 0, 0.05));
+}
+
+.pd-spec-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: var(--pd-radius-4);
+}
+
+.pd-dot-passed {
+  background: var(--pd-color-g, #18a058);
+}
+
+.pd-dot-failed {
+  background: var(--pd-color-r, #d03050);
+}
+
+.pd-spec-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pd-spec-name {
+  font-size: var(--pd-fs-13, 13px);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.pd-spec-reason {
+  font-size: var(--pd-fs-12, 12px);
+  line-height: 1.4;
+  opacity: 0.8;
+  word-break: break-word;
+}
+
+.pd-spec-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: var(--pd-fs-11, 11px);
+  opacity: 0.6;
+}
+
+.pd-spec-duration {
+  font-size: var(--pd-fs-11, 11px);
+  opacity: 0.6;
+}
+
+.pd-latest-failures-title {
+  font-size: var(--pd-fs-12, 12px);
+  font-weight: var(--pd-fw-600, 600);
+  opacity: 0.8;
+  margin-bottom: 2px;
 }
 
 .pd-tp-plans {

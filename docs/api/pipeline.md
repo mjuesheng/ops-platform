@@ -161,6 +161,70 @@ POST /api/pipelines/:pipeline_id/sync-builds
 
 ---
 
+### 3.3.1 手动批量同步选中的测试套
+```
+POST /api/pipelines/sync-builds-batch
+```
+
+失败分析页「立即同步」按钮：只同步用户勾选的测试套（流水线），后台串行执行并立即返回，
+进度走 3.3.2 轮询（单条同步 40~60 秒，直接等响应会被网关 60s 超时切断）。
+实际同步调用 `syncBuilds(id, product, { incremental: true, skipUnfinished: true })`：
+只拉本地完全没有的构建，历史未完成构建的补全交给定时任务。
+
+**请求体**：`{ pipeline_ids: [...] }`
+**响应**：成功 `{ success: true, started: true, total }`；
+已有手动同步在执行或未勾选时返回 409 `{ success:false, started:false, reason, total, done, error }`
+（`reason` 为 `manual_sync_busy` / `empty_selection`）。
+
+---
+
+### 3.3.2 手动批量同步进度
+```
+GET /api/pipelines/sync-builds-progress
+```
+
+**响应**：`{ success: true, data: { running, total, done, current, currentIndex, startedAt, finishedAt, errors, synced } }`
+（`errors` 最多 20 条，`synced` 为 `{ pipelines, builds, cases, failures }` 汇总）
+
+---
+
+### 3.3.3 规格执行明细
+```
+GET /api/pipelines/:pipeline_id/spec-results?build_id=<可选>
+```
+
+详情页「最新一次执行」卡片的规格级明细：把该次构建的用例结果按规格名合并，
+页面据此按「通过/失败 × 模块」分组展示。
+
+**口径**：
+
+- 不传 `build_id` 时取 `case_result` 里最近一次有结果的构建（`ORDER BY start_time DESC, id DESC`）；
+- 规格名取 `case_name`（优先）或 `real_case_name`，从 `(ACG:...)` 环境标记处截断；
+  `env_info` 列全库为空，环境只能用例名尾巴里的 `(ACG: <环境>)` 提取；
+- 同一规格在多个环境各跑一次时按规格名合并：**任一环境失败即判失败**，环境列表全部保留；
+- `category` 按用例名里的业务关键词归类（算力池/敏感词与内容安全/限流与SLO/配额/访问控制与标签/
+  用户与权限/提供商与模型/业务组/APIKey/路由容量/告警与通知/品牌定制），取不到落「其它」。
+
+**响应**：
+```json
+{
+  "data": {
+    "build": { "build_id": "…", "status": "fail", "build_number": "…", "start_time": null, "end_time": null, "build_url": "" },
+    "summary": { "total": 12, "passed": 10, "failed": 2, "skipped": 0 },
+    "specs": [
+      { "spec_code": "…", "spec_name": "…", "category": "限流与SLO", "result": "failed",
+        "envs": ["…"], "env_info": "…", "env_count": 1, "failure_reason": "…",
+        "start_time": null, "end_time": null, "duration": 12, "build_url": "" }
+    ]
+  }
+}
+```
+
+无构建时返回 `{ data: { build: null, summary: {total:0,passed:0,failed:0,skipped:0}, specs: [] } }`；
+异常返回 500 `{ error }`。
+
+---
+
 ### 3.4 读取同步配置
 ```
 GET /api/pipeline-sync/config

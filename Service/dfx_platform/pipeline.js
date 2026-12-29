@@ -619,8 +619,14 @@ router.get('/api/pipelines/recent-builds', async (req, res) => {
     // 时间条件用固定片段直接拼进 SQL，不占位符。
     const params = [];
     let scopeSql = '';
+    let pickScopeSql = '';
     if (suiteIds.length) {
       scopeSql = ` AND p.pipeline_id IN (${suiteIds.map(() => '?').join(',')})`;
+      // 把测试套过滤下推进内层候选子查询。
+      // pick 子查询不带 pipeline 过滤时会退化成整表扫描：实测 case_result 12 万行要 34 秒，
+      // 下推后只扫命中的约 2 万行，0.07 秒。这段 ? 在 SQL 中出现得更靠前，参数要先 push。
+      pickScopeSql = ` AND pipeline_id IN (${suiteIds.map(() => '?').join(',')})`;
+      params.push(...suiteIds);
       params.push(...suiteIds);
     }
     let keywordSql = '';
@@ -661,7 +667,7 @@ router.get('/api/pipelines/recent-builds', async (req, res) => {
          JOIN (
            SELECT DISTINCT pipeline_id, build_id
            FROM ${resultTable('pick_src')}
-           WHERE build_id IS NOT NULL AND build_id != ''
+           WHERE build_id IS NOT NULL AND build_id != ''${pickScopeSql}
              -- 与时间范围有交集即算命中：开始时间早于区间上界，且结束（或开始）时间不早于下界
              AND start_time < ${rangeSql.lt}
              AND COALESCE(end_time, start_time) >= ${rangeSql.ge}
@@ -1109,8 +1115,149 @@ async function listLocalPipelinesByRules(rules) {
  * @param {{incremental?: boolean}} [options] - incremental=true 为定时任务的增量模式
  * @returns {Object} 同步结果
  */
+
+// 构建同步互斥锁。
+//
+// 定时任务改成高频（每天多次）后，上一轮没跑完（全量增量实测近 30 分钟）时
+// 下一轮又到点了：两轮并发会重复拉同一批 build、互相覆盖 case_result，
+// 还会把 CRH 打到限流。这里用进程内单例锁——拿不到锁直接跳过本轮并留痕，
+// 不排队：高频 cron 下排队会堆成雪崩。
+//
+// 用函数提升实现：syncBuildsInner 声明在下面，包装函数写在前面也能调到。
+let buildSyncRunning = false;
+let buildSyncStartedAt = 0;
+
+// 页面「立即同步」的进度。
+//
+// 单条流水线同步实测 40~60 秒，同步 3 个已选测试套就要两三分钟，直接同步等响应
+// 必被网关 60s 超时切断（用户看到 Failed to fetch，实际后端还在跑）。
+// 所以改成后台跑 + 前端轮询进度：POST 立即返回，进度从 GET 读。
+let manualSyncState = {
+  running: false, total: 0, done: 0, current: '', currentIndex: 0,
+  startedAt: 0, finishedAt: 0, errors: [],
+  synced: { pipelines: 0, builds: 0, cases: 0, failures: 0 },
+};
+
+/** 读取手动同步进度（只读快照，供接口返回） */
+function getManualSyncState() {
+  return {
+    running: manualSyncState.running,
+    total: manualSyncState.total,
+    done: manualSyncState.done,
+    current: manualSyncState.current,
+    currentIndex: manualSyncState.currentIndex,
+    startedAt: manualSyncState.startedAt,
+    finishedAt: manualSyncState.finishedAt,
+    errors: manualSyncState.errors.slice(0, 20),
+    synced: { ...manualSyncState.synced },
+  };
+}
+
+/**
+ * 手动批量同步指定流水线的构建（失败分析页「立即同步」按钮）。
+ *
+ * 串行跑：单条同步要打 CRH history + group overview + 用例列表，已经很重，
+ * 多条再并发只会互相抢 CRH 限流。串行还能给出准确的「第几个/共几个」。
+ *
+ * @param {string[]} pipelineIds - 要同步的流水线 ID 列表
+ * @param {string|null} product - 产品范围
+ * @returns {{started:boolean, total?:number, reason?:string}}
+ */
+function startManualBuildSync(pipelineIds, product = null) {
+  if (manualSyncState.running) {
+    return { started: false, reason: 'manual_sync_busy', total: manualSyncState.total, done: manualSyncState.done };
+  }
+  const ids = Array.from(new Set((pipelineIds || []).map((x) => String(x || '').trim()).filter(Boolean)));
+  if (ids.length === 0) {
+    return { started: false, reason: 'empty_selection', total: 0 };
+  }
+
+  manualSyncState.running = true;
+  manualSyncState.total = ids.length;
+  manualSyncState.done = 0;
+  manualSyncState.current = '';
+  manualSyncState.currentIndex = 0;
+  manualSyncState.startedAt = Date.now();
+  manualSyncState.finishedAt = 0;
+  manualSyncState.errors = [];
+  manualSyncState.synced = { pipelines: 0, builds: 0, cases: 0, failures: 0 };
+
+  log.info(`[构建同步] 手动同步开始，共 ${ids.length} 条流水线`);
+
+  // 不 await：立刻把控制权还给 HTTP 处理器，进度走轮询
+  (async () => {
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      manualSyncState.current = id;
+      manualSyncState.currentIndex = i + 1;
+      try {
+        // 只拉「本地完全没有」的构建。
+        // 每个用例都要单独请求一次 test_result，一个 2000+ 用例的构建重拉就是几千次
+        // 串行请求（实测十几分钟跑不完）。用户点按钮要的是「刚跑完的进来」，
+        // 历史 ongoing 构建的补全交给定时任务，不能卡住页面。
+        const r = await syncBuilds(id, product, { incremental: true, skipUnfinished: true });
+        if (r && r.skipped) {
+          manualSyncState.errors.push({ pipeline_id: id, error: '定时任务正在同步，本轮跳过' });
+        } else if (r && r.success === false) {
+          manualSyncState.errors.push({ pipeline_id: id, error: (r.errors && r.errors[0] && r.errors[0].error) || '同步失败' });
+        } else if (r) {
+          manualSyncState.synced.pipelines += 1;
+          manualSyncState.synced.builds += r.builds || 0;
+          manualSyncState.synced.cases += r.cases || 0;
+          manualSyncState.synced.failures += r.failures || 0;
+        }
+      } catch (e) {
+        manualSyncState.errors.push({ pipeline_id: id, error: e.message });
+        log.error(`[构建同步] 手动同步流水线 ${id} 失败: ${e.message}`);
+      }
+      manualSyncState.done = i + 1;
+    }
+    manualSyncState.running = false;
+    manualSyncState.current = '';
+    manualSyncState.finishedAt = Date.now();
+    const mins = Math.round((manualSyncState.finishedAt - manualSyncState.startedAt) / 60000);
+    log.info(`[构建同步] 手动同步结束，用时 ${mins} 分钟，失败 ${manualSyncState.errors.length} 条`);
+  })().catch((e) => {
+    manualSyncState.running = false;
+    manualSyncState.finishedAt = Date.now();
+    log.error(`[构建同步] 手动同步异常: ${e.message}`);
+  });
+
+  return { started: true, total: ids.length };
+}
+
+/** 当前是否有构建同步在跑（供健康检查/接口观察用） */
+function isBuildSyncRunning() { return buildSyncRunning; }
+
 async function syncBuilds(pipeline_id = null, product = null, options = {}) {
+  if (buildSyncRunning) {
+    const heldMin = Math.round((Date.now() - buildSyncStartedAt) / 60000);
+    log.warn(`[构建同步] 上一轮仍在进行（已 ${heldMin} 分钟），跳过本轮`);
+    return {
+      success: false,
+      skipped: true,
+      reason: 'build_sync_busy',
+      running_minutes: heldMin,
+      scope: '',
+      mode: options.incremental === true ? 'incremental' : 'resync',
+      pipelines: 0, builds: 0, cases: 0, failures: 0, errors: [],
+    };
+  }
+  buildSyncRunning = true;
+  buildSyncStartedAt = Date.now();
+  try {
+    return await syncBuildsInner(pipeline_id, product, options);
+  } finally {
+    buildSyncRunning = false;
+    buildSyncStartedAt = 0;
+  }
+}
+
+async function syncBuildsInner(pipeline_id = null, product = null, options = {}) {
   const incremental = options.incremental === true;
+  // skipUnfinished：连「本地已有但还没跑完」的构建也跳过，只拉真正新的。
+  // 手动同步用它，保证点一下按钮是分钟级而不是十几分钟；定时任务不传，慢慢补全。
+  const skipUnfinished = options.skipUnfinished === true;
   const modeLabel = incremental ? '增量（定时任务）' : '重拉覆盖';
   log.info(`[构建同步] 开始同步构建任务和失败用例... ${pipeline_id ? '流水线: ' + pipeline_id : '批量'}，模式: ${modeLabel}`);
   const results = { success: true, scope: '', mode: incremental ? 'incremental' : 'resync', pipelines: 0, builds: 0, cases: 0, failures: 0, errors: [] };
@@ -1164,12 +1311,24 @@ async function syncBuilds(pipeline_id = null, product = null, options = {}) {
         const cutoffTime = new Date(Date.now() - buildHistoryDays * 24 * 3600 * 1000);
         log.info(`[构建同步] 流水线 ${pipeline.name} 同步窗口: 最近 ${buildHistoryDays} 天（截止 ${cutoffTime.toISOString()}）`);
 
+        // 增量去重要区分「已终态」和「还没跑完」：
+        // 上次同步时构建还是 ongoing，本地只留了半截用例，之后增量一直跳过它，
+        // 结果就是这条构建永远停在 ongoing、用例永远补不齐（线上 84341 就是这个症状）。
+        // 所以只有 status 已经是终态的才跳过，ongoing/breakoff 每轮都重拉一次。
         const [existingBuilds] = await pool.query(
-          'SELECT build_id FROM pipeline_build WHERE pipeline_id = ?',
+          `SELECT build_id, status FROM ${source(product, 'pipeline_build')} WHERE pipeline_id = ?`,
           [pipeline.pipeline_id]
         );
         // 增量模式才用于去重；重拉模式只用来判断「新增构建数」不虚高
-        const existingBuildIds = new Set(existingBuilds.map(b => b.build_id));
+        const FINAL_BUILD_STATUS = new Set(['success', 'fail', 'canceled', 'cancelled', 'aborted']);
+        const existingBuildIds = new Set(
+          existingBuilds.filter((b) => skipUnfinished
+            ? true
+            : FINAL_BUILD_STATUS.has(String(b.status || '').toLowerCase()))
+            .map((b) => b.build_id)
+        );
+        // 「本地见过这条构建」的完整集合，仅用于统计新增数（不能拿它做跳过判断）
+        const seenBuildIds = new Set(existingBuilds.map((b) => b.build_id));
         log.info(`[构建同步] 流水线 ${pipeline.name} 本地已有 ${existingBuilds.length} 个 build（${incremental ? '增量，跳过已同步' : '按窗口重拉覆盖'}）`);
 
         // 循环分页拉取 CRH history，每页 20 条
@@ -1283,7 +1442,7 @@ async function syncBuilds(pipeline_id = null, product = null, options = {}) {
             }
             // 重拉模式不做跳过：窗口内每次都重新拉取，靠下面的 upsert 覆盖本地。
             // 本地已有该 build 时只有「新增构建数」不再计数，避免统计虚高。
-            const isNewBuildRecord = !existingBuildIds.has(buildId);
+            const isNewBuildRecord = !seenBuildIds.has(buildId);
 
             // 保存构建记录
             // 解析中文时长字符串为秒数，如 "3小时30分钟10秒" → 12610
@@ -1540,6 +1699,30 @@ router.post('/api/pipelines/sync-builds', async (req, res) => {
   const { pipeline_id } = req.body;
   const results = await syncBuilds(pipeline_id, req.productCode);
   res.json(results);
+});
+
+// 手动批量同步：失败分析页「立即同步」按钮。
+// 只同步用户勾选的测试套（流水线），不跑全量——页面要的就是「我选的这几条」立刻有数。
+// 后台异步执行，立即返回；进度用 GET /api/pipelines/sync-builds-progress 轮询。
+router.post('/api/pipelines/sync-builds-batch', async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.pipeline_ids) ? req.body.pipeline_ids : [];
+    const r = startManualBuildSync(ids, req.productCode);
+    if (!r.started) {
+      return res.status(409).json({
+        success: false, started: false, reason: r.reason, total: r.total || 0, done: r.done || 0,
+        error: r.reason === 'empty_selection' ? '请先勾选至少一个测试套' : '已有手动同步在进行中，请等待完成',
+      });
+    }
+    res.json({ success: true, started: true, total: r.total });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// 手动同步进度（页面轮询用）
+router.get('/api/pipelines/sync-builds-progress', async (req, res) => {
+  res.json({ success: true, data: getManualSyncState() });
 });
 
 // 从CI系统拉取指定路径的流水线
@@ -3016,6 +3199,153 @@ router.get('/api/pipelines/:pipeline_id/cases/aggregated', async (req, res) => {
 // 取 build 的优先级：
 //   1) pipeline_build：有状态/耗时/构建链接等元信息，按 start_time 倒序取最新
 //   2) case_result 兜底：定时同步可能只落了执行明细没有构建记录，此时按 execute_time 推
+router.get('/api/pipelines/:pipeline_id/spec-results', async (req, res) => {
+  try {
+    const { pipeline_id } = req.params;
+    const buildId = String(req.query.build_id ?? '').trim();
+    const resultTable = source(req.productCode, 'case_result');
+
+    // 不传 build_id 时取「最近一次有执行结果的构建」：
+    // 先按 case_result 里真实出现过的 build_id 找，再看 pipeline_build 元信息。
+    let targetBuild = buildId;
+    if (!targetBuild) {
+      const [latest] = await pool.query(
+        `SELECT build_id FROM ${resultTable}
+         WHERE pipeline_id = ? AND build_id IS NOT NULL AND build_id != ''
+         ORDER BY start_time DESC, id DESC LIMIT 1`,
+        [pipeline_id]
+      );
+      if (!latest.length) {
+        return res.json({ data: { build: null, summary: { total: 0, passed: 0, failed: 0, skipped: 0 }, specs: [] } });
+      }
+      targetBuild = latest[0].build_id;
+    }
+
+    const [rows] = await pool.query(
+      `SELECT case_id, case_name, real_case_name, env_info, status,
+              failure_reason, start_time, end_time, build_url
+       FROM ${resultTable}
+       WHERE pipeline_id = ? AND build_id = ?
+       ORDER BY status DESC, case_name`,
+      [pipeline_id, targetBuild]
+    );
+
+    // real_case_name 形如「规格名 (ACG:IP gw0)」，规格名本身可能带括号，
+    // 所以只从「(ACG:」这种环境标记处截断，保留规格名里的括号。
+    const ENV_MARK = /\s*\(ACG:([^)]*)\)\s*$/;
+    const specName = (row) => {
+      const raw = String(row.case_name || row.real_case_name || '').trim();
+      const cut = raw.search(/\s*\(ACG:/);
+      return cut > 0 ? raw.slice(0, cut).trim() : raw;
+    };
+    // env_info 列全库为空（实测 128624 行全 EMPTY），环境只能从用例名尾巴里取。
+    const specEnv = (row) => {
+      const raw = String(row.case_name || row.real_case_name || '').trim();
+      const m = raw.match(ENV_MARK);
+      return m ? m[1].trim() : '';
+    };
+    // 分类：case_name 是唯一稳定的规格标识（case_id 每次构建都换 UUID，failure_reason 只有部分带 tag）。
+    // 用名称里的业务关键词归模块，取不到就落「其它」。
+    const SPEC_CATEGORY_RULES = [
+      ['算力池', /算力池/],
+      ['敏感词与内容安全', /敏感词/],
+      ['限流与SLO', /限流|SLO|子规则/],
+      ['配额', /配额/],
+      ['访问控制与标签', /访问控制|Header|白名单|统计标签|采集标签|标签/],
+      ['用户与权限', /用户|组管理员|权限/],
+      ['提供商与模型', /提供商|供应商|模型/],
+      ['业务组', /业务组/],
+      ['APIKey', /APIKey/],
+      ['路由容量', /路由/],
+      ['告警与通知', /告警|通知|webhook/],
+      ['品牌定制', /品牌/]
+    ];
+    const specCategory = (row) => {
+      const name = String(row.case_name || row.real_case_name || '');
+      for (const [label, re] of SPEC_CATEGORY_RULES) {
+        if (re.test(name)) return label;
+      }
+      return '其它';
+    };
+
+    // 同一规格会在多个环境各跑一次，case_name 只是环境后缀不同（形如「规格名 (ACG:IP gw0)」）。
+    // 按规格名合并：任一环境失败即判失败，环境列表全部保留，避免页面上同名规格重复出现。
+    const merged = new Map();
+    for (const row of rows) {
+      const name = specName(row);
+      const key = name || row.case_id || String(Math.random());
+      let item = merged.get(key);
+      if (!item) {
+        item = {
+          spec_code: name,
+          spec_name: name,
+          category: specCategory(row),
+          result: row.status,
+          envs: [],
+          failure_reason: '',
+          start_time: row.start_time,
+          end_time: row.end_time,
+          duration: null,
+          build_url: row.build_url || ''
+        };
+        merged.set(key, item);
+      }
+      // 失败优先：只要有环境失败，这条规格就是失败
+      if (row.status === 'failed') {
+        item.result = 'failed';
+        if (!item.failure_reason && row.failure_reason) item.failure_reason = row.failure_reason;
+      } else if (item.result !== 'failed' && row.status) {
+        item.result = row.status;
+      }
+      const env = String(row.env_info || '').trim() || specEnv(row);
+      if (env && !item.envs.includes(env)) item.envs.push(env);
+      // 起止时间取覆盖区间，耗时按整段算
+      if (row.start_time && (!item.start_time || row.start_time < item.start_time)) item.start_time = row.start_time;
+      if (row.end_time && (!item.end_time || row.end_time > item.end_time)) item.end_time = row.end_time;
+      if (row.start_time && row.end_time) {
+        const diff = (new Date(row.end_time) - new Date(row.start_time)) / 1000;
+        if (diff > 0) item.duration = Math.max(item.duration || 0, Math.round(diff));
+      }
+    }
+
+    const specs = Array.from(merged.values()).map((item) => ({
+      ...item,
+      env_info: item.envs.join(' / '),
+      env_count: item.envs.length
+    }));
+
+    const passed = specs.filter((s) => s.result === 'passed').length;
+    const failed = specs.filter((s) => s.result === 'failed').length;
+
+    const buildMeta = await pool.query(
+      `SELECT build_id, status, start_time, end_time, duration, build_number, build_url
+       FROM ${source(req.productCode, 'pipeline_build')}
+       WHERE pipeline_id = ? AND build_id = ? LIMIT 1`,
+      [pipeline_id, targetBuild]
+    );
+    const meta = buildMeta[0][0] || {};
+
+    res.json({
+      data: {
+        build: {
+          build_id: targetBuild,
+          status: meta.status || '',
+          build_number: meta.build_number || '',
+          start_time: meta.start_time || null,
+          // 同 latest-build：pipeline_build.end_time 是记录写入时间，偏早，优先取用例实际结束
+          end_time: specs.reduce((acc, s) => (s.end_time && (!acc || s.end_time > acc) ? s.end_time : acc), null) || meta.end_time || null,
+          build_url: meta.build_url || ''
+        },
+        summary: { total: specs.length, passed, failed, skipped: specs.length - passed - failed },
+        specs
+      }
+    });
+  } catch (error) {
+    log.error('[spec-results] 错误:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.get('/api/pipelines/:pipeline_id/latest-build', async (req, res) => {
   let conn = null;
   try {
@@ -5235,6 +5565,9 @@ module.exports = {
   router,
   syncPipelines,
   syncBuilds,
+  isBuildSyncRunning,
+  startManualBuildSync,
+  getManualSyncState,
   // 导出函数供外部调用（避免HTTP调用）
   runPipelineSync,
   normalizeFailureReason,

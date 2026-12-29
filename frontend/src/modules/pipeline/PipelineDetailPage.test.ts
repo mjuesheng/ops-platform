@@ -26,6 +26,7 @@ const apiMocks = vi.hoisted(() => ({
   getPipelineEnvStats: vi.fn(),
   getPipelineCasesAggregated: vi.fn(),
   getPipelineLatestBuild: vi.fn(),
+  getPipelineSpecResults: vi.fn(),
   syncPipelineBuildsById: vi.fn(),
   createFailureRecord: vi.fn(),
   getGitlabConfig: vi.fn(),
@@ -198,6 +199,7 @@ vi.mock('../../api/pipeline', () => ({
   getPipelineEnvStats: apiMocks.getPipelineEnvStats,
   getPipelineCasesAggregated: apiMocks.getPipelineCasesAggregated,
   getPipelineLatestBuild: apiMocks.getPipelineLatestBuild,
+  getPipelineSpecResults: apiMocks.getPipelineSpecResults,
   syncPipelineBuildsById: apiMocks.syncPipelineBuildsById,
   createFailureRecord: apiMocks.createFailureRecord,
   getGitlabConfig: apiMocks.getGitlabConfig,
@@ -393,6 +395,9 @@ beforeEach(() => {
     failure_reason_options: REASON_OPTIONS,
   });
   apiMocks.getPipelineLatestBuild.mockResolvedValue({ code: 0, data: { has_build: false } });
+  apiMocks.getPipelineSpecResults.mockResolvedValue({
+    data: { build: null, summary: { total: 0, passed: 0, failed: 0, skipped: 0 }, specs: [] },
+  });
   apiMocks.syncPipelineBuildsById.mockResolvedValue({
     success: true,
     builds: 2,
@@ -644,6 +649,70 @@ describe('PipelineDetailPage · 测试套详情', () => {
 
     expect(w.find('#pipeline-detail-latest-build').text()).toContain('加载最近一次构建失败');
     expect(w.find('#pipeline-detail-latest-build').text()).not.toContain('暂无执行记录');
+    w.unmount();
+  });
+
+  it('规格执行明细：按通过/失败×模块分组，失败组排在最前并展示失败原因与环境', async () => {
+    apiMocks.getPipelineLatestBuild.mockResolvedValue({
+      code: 0,
+      data: {
+        has_build: true,
+        build: { build_id: 'B1', status: 'fail', duration: 30 },
+        summary: { total: 3, passed: 1, failed: 2, pass_rate: 33.3, failed_case_count: 2 },
+        failures: [],
+      },
+    });
+    apiMocks.getPipelineSpecResults.mockResolvedValue({
+      data: {
+        build: null,
+        summary: { total: 3, passed: 2, failed: 1, skipped: 0 },
+        specs: [
+          { spec_code: '限流规格', spec_name: '限流规格', category: '限流与SLO', result: 'passed', env_info: '', env_count: 0, failure_reason: '', duration: 12, build_url: '' },
+          { spec_code: '配额规格', spec_name: '配额规格', category: '配额', result: 'passed', env_info: '10.0.0.1', env_count: 1, failure_reason: '', duration: 8, build_url: '' },
+          { spec_code: '访问控制规格', spec_name: '访问控制规格', category: '访问控制与标签', result: 'failed', env_info: '10.0.0.2 / 10.0.0.3', env_count: 2, failure_reason: '网关返回 401', duration: 21, build_url: '' },
+        ],
+      },
+    });
+    const w = await mountActivated();
+
+    const groups = w.findAll('.pd-spec-group');
+    expect(groups.map((g) => g.find('.pd-spec-group-title').text())).toEqual([
+      '失败 · 访问控制与标签',
+      '通过 · 限流与SLO',
+      '通过 · 配额',
+    ]);
+    const failedItem = groups[0].find('.pd-spec-item');
+    expect(failedItem.classes()).toContain('pd-spec-item-failed');
+    expect(failedItem.find('.pd-spec-name').text()).toBe('访问控制规格');
+    expect(failedItem.find('.pd-spec-reason').text()).toBe('网关返回 401');
+    expect(failedItem.find('.pd-spec-meta').text()).toContain('10.0.0.2 / 10.0.0.3');
+    expect(failedItem.find('.pd-spec-meta').text()).toContain('耗时 21s');
+    expect(groups[1].find('.pd-spec-group-count').text()).toBe('1');
+    const latestText = w.find('#pipeline-detail-latest-build').text();
+    expect(latestText).toContain('规格总数');
+    expect(latestText).toContain('通过');
+    w.unmount();
+  });
+
+  it('规格执行明细接口报错时不影响最新一次执行卡片，且不渲染规格分组', async () => {
+    apiMocks.getPipelineLatestBuild.mockResolvedValue({
+      code: 0,
+      data: {
+        has_build: true,
+        build: { build_id: 'B2', status: 'success', duration: 10 },
+        summary: { total: 1, passed: 1, failed: 0, pass_rate: 100, failed_case_count: 0 },
+        failures: [],
+      },
+    });
+    apiMocks.getPipelineSpecResults.mockRejectedValue(new Error('spec boom'));
+    const w = await mountActivated();
+
+    const card = w.find('#pipeline-detail-latest-build');
+    expect(card.text()).not.toContain('加载最近一次构建失败');
+    expect(card.text()).toContain('100%');
+    expect(w.findAll('.pd-spec-group')).toHaveLength(0);
+    expect(card.text()).not.toContain('本次执行无失败用例');
+    expect(w.find('.pd-latest-sub').text()).toBe('B2');
     w.unmount();
   });
 

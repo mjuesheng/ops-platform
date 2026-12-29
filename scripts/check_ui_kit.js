@@ -31,7 +31,7 @@
  *   node scripts/check_ui_kit.js     # 校验工作区相对 HEAD 的新增/改动（在仓库内任意子目录执行均可）
  * 退出码：0 通过；1 发现违规；2 执行失败（非 git 仓库、git 命令异常等）
  *
- * 例外：确需自研控件/样式时在 docs/standards/开发规范.md 评审登记白名单后再实现，不绕过本脚本。
+ * 例外：确需自研控件/样式时在 AGENTS.md §8.6 评审登记白名单后再实现，不绕过本脚本。
  */
 
 const { execFileSync } = require('node:child_process');

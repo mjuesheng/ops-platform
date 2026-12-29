@@ -309,7 +309,7 @@ test('isScannedPath：只扫描 frontend/src 与 Web_UI，排除构建产物', (
   assert.equal(uiKit.isScannedPath('Web_UI/console-assets/console.js'), false);
   assert.equal(uiKit.isScannedPath('tests/api/a.test.js'), false);
   assert.equal(uiKit.isScannedPath('scripts/check_ui_kit.js'), false);
-  assert.equal(uiKit.isScannedPath('docs/standards/开发规范.md'), false);
+  assert.equal(uiKit.isScannedPath('docs/api/README.md'), false);
   assert.equal(uiKit.isScannedPath('node_modules/x/index.js'), false);
 });
 

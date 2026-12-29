@@ -37,7 +37,7 @@ echo ""
 
 # ---- Step 2: 提取文档中的接口清单 ----
 echo "【Step 2】检查文档同步..."
-DOC_FILES=$(find docs/api -name "*.md" ! -name "README.md" ! -name "MANIFEST.md" ! -name "check_apis.sh" ! -name "common.md" 2>/dev/null)
+DOC_FILES=$(find docs/api -name "*.md" ! -name "README.md" ! -name "MANIFEST.md" ! -name "check_apis.sh" 2>/dev/null)
 DOC_COUNT=0
 for f in $DOC_FILES; do
   count=$(grep -cE "GET|POST|PUT|DELETE|PATCH" "$f" 2>/dev/null || true)

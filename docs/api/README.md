@@ -34,7 +34,6 @@
 | 升级 | [upgrade.md](./upgrade.md) | HCI 升级包列表、挂起 VM 预检测 |
 | 邮件 | [mail.md](./mail.md) | 邮件配置查询、邮件发送 |
 | 认证与凭据 | [auth.md](./auth.md) | IDTrust 登录/登出/用户信息、GitLab Token 校验、平台凭据服务端存储（`/api/credentials`，按 provider 归档，一人多份） |
-| 通用说明 | [common.md](./common.md) | 字符集、认证、环境区分、SSH 配置 |
 
 ---
 

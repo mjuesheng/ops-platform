@@ -20,32 +20,18 @@
  */
 
 const hardwareDb = require('./hardware_db');
+const hardwareDomain = require('./hardware-domain');
 
 // envKey 前缀，与迁移脚本回填规则一致
 const CLUSTER_PREFIX = 'cluster-';
 const SINGLE_PREFIX = 'single-';
-
-const ARCH_MAP = { X86: 'x86_64', ARM: 'arm', C86: 'c86' };
-const GROUP_MAP = {
-  DFX_STABILITY: '稳定性', DFX_PERFORMANCE: '性能', DFX_RELIABILITY: '可靠性',
-  DFX_LARGE_CLUSTER: '大集群', AUTOMATION: '自动化', PLATFORM: '计算&平台', DFX_SCC: '兼容性'
-};
 
 function idKey(value) {
   return value === null || value === undefined ? null : String(value);
 }
 
 function mapArch(arch) {
-  if (!arch) return null;
-  return ARCH_MAP[arch] || String(arch).toLowerCase();
-}
-
-function mapStatus(status) {
-  return typeof hardwareDb.mapStatusNewToOld === 'function' ? hardwareDb.mapStatusNewToOld(status) : status;
-}
-
-function buildUserInfoOf(r) {
-  return r.username || r.user_name ? `${r.user_name || ''}${r.username || ''}` : '';
+  return hardwareDomain.mapArch(arch);
 }
 
 function compareEnvRows(a, b) {
@@ -110,40 +96,13 @@ async function listNodeRecords() {
 
 function toEnvListItem(r, extra = {}) {
   return {
-    envKey: buildEnvKey(r),
-    envType: r.env_scale === 'SINGLE' ? 'SINGLE' : 'CLUSTER',
-    clusterIp: r.cluster_ip || null,
-    envId: r.id,
-    manageIp: r.manage_ip || null,
-    displayName: r.cluster_ip || r.manage_ip || r.env_name || `单节点 #${r.id}`,
-    envName: r.env_name || null,
-    sourceProduct: r.env_type ? String(r.env_type).trim().toLowerCase() : null,
-    product: r.env_type ? String(r.env_type).toLowerCase() : 'hci',
-    version: r.version,
-    arch: mapArch(r.arch),
-    node_count: r.node_count,
-    status: mapStatus(r.status),
-    rawStatus: r.status,
-    purpose: r.purpose,
-    group_info: r.resource_group,
-    user_info: buildUserInfoOf(r),
-    ...extra
+    ...hardwareDomain.toEnvironmentRecord(r, { envKey: buildEnvKey(r) }),
+    ...extra,
   };
 }
 
 function toBatchItem(r, sourceProduct) {
-  return {
-    envKey: buildEnvKey(r),
-    envType: r.env_scale === 'SINGLE' ? 'SINGLE' : 'CLUSTER',
-    clusterIp: r.cluster_ip,
-    envId: r.id,
-    manageIp: r.manage_ip || null,
-    displayName: r.cluster_ip || r.manage_ip || r.env_name || `单节点 #${r.id}`,
-    sourceProduct,
-    product: r.env_type ? String(r.env_type).toLowerCase() : 'hci',
-    node_count: r.node_count,
-    version: r.version
-  };
+  return hardwareDomain.toBatchRecord(r, { envKey: buildEnvKey(r), sourceProduct });
 }
 
 /**
@@ -172,19 +131,20 @@ async function getEnvByKey(envKey) {
     r = rows.find(x => idKey(x.id) === target) || null;
   }
   if (!r) return null;
+  const item = hardwareDomain.toEnvironmentRecord(r, { envKey: buildEnvKey(r) });
   return {
-    envKey: buildEnvKey(r),
-    envType: r.env_scale === 'SINGLE' ? 'SINGLE' : 'CLUSTER',
-    clusterIp: r.cluster_ip || null,
-    envId: r.id,
-    manageIp: r.manage_ip || null,
-    displayName: r.cluster_ip || r.manage_ip || r.env_name || `单节点 #${r.id}`,
-    sourceProduct: r.env_type ? String(r.env_type).trim().toLowerCase() : null,
-    product: r.env_type ? String(r.env_type).toLowerCase() : 'hci',
-    version: r.version,
-    node_count: r.node_count,
+    envKey: item.envKey,
+    envType: item.envType,
+    clusterIp: item.clusterIp,
+    envId: item.envId,
+    manageIp: item.manageIp,
+    displayName: item.displayName,
+    sourceProduct: item.sourceProduct,
+    product: item.product,
+    version: item.version,
+    node_count: item.node_count,
     status: r.status,
-    purpose: r.purpose
+    purpose: item.purpose,
   };
 }
 
@@ -316,7 +276,7 @@ async function getBatchArchByKeys(envKeys) {
     for (const n of nodesByEnv.get(idKey(r.id)) || []) {
       if (n.is_virtual) continue;
       if (n.arch && !result.has(k)) {
-        result.set(k, ARCH_MAP[n.arch] || String(n.arch).toLowerCase());
+        result.set(k, mapArch(n.arch));
       }
     }
   };
@@ -339,7 +299,7 @@ async function getBatchGroupInfoByKeys(envKeys) {
 
   const apply = (r) => {
     const k = buildEnvKey(r);
-    result.set(k, GROUP_MAP[r.resource_group] || r.resource_group || '');
+    result.set(k, hardwareDomain.mapGroupInfo(r.resource_group));
   };
   byCluster.forEach(apply);
   byId.forEach(apply);
@@ -385,5 +345,7 @@ module.exports = {
   getBatchVersionByKeys,
   getBatchArchByKeys,
   getBatchGroupInfoByKeys,
-  getBatchNodeCountByKeys
+  getBatchNodeCountByKeys,
+  toEnvironmentRecord: hardwareDomain.toEnvironmentRecord,
+  toBatchRecord: hardwareDomain.toBatchRecord,
 };

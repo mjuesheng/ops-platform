@@ -5,7 +5,7 @@
 - 仓库：`https://github.com/mjuesheng/ops-platform.git`
 - 本地目录：`/Users/shengjue/Documents/projects/ops-platform`
 - 分析分支：`main`
-- 复评基线：`origin/main@354228793f1c5b121e82144282df00825fe0c68`
+- 复评基线：`origin/main@61d5770c9a9e2c272e4e041983e68e1b02f60933`
 - 本轮实现：在上述基线之上修复第一章节流水线功能问题，提交前会重新记录最终提交号。
 - 证据格式：`相对路径:起始行-结束行`
 - 本报告随本轮代码修复同步更新，业务代码、迁移、测试和文档均有变更。
@@ -211,7 +211,7 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 
 ### 11.1 版本与迁移状态
 
-- 当前本地分支已与 `origin/main` 同步到 `5af3021`，最近的迁移提交包括运维页 Vue 迁移、AI 运维详情页 Vue 迁移和旧平台桥脚本清理。
+- 当前本地分支已与 `origin/main` 同步到 `61d5770`，并在此基础上执行了非安全专项优化计划。
 - `Web_UI/pages/batch-ops.js`、`detail-actions.js`、`inspection-detail.js`、`log-detail.js`、`ops.js`、`testclaw-detail.js` 等旧页面脚本已从仓库删除。页面入口保留在 `Web_UI/app.html:69-181`，由 `frontend/src/components/LegacyWidgets.vue:145-191` 分发到 Vue 组件。
 - 路由由 `frontend/src/app/router.ts:29-60` 创建，旧页面名从 `window.legacyConsole.names` 动态注册。`Web_UI/common/nav.js:205-228` 仍承担页面宿主移动和进入/离开事件派发，因此目前属于 Vue 页面与兼容桥并存的过渡架构。
 
@@ -260,3 +260,29 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 - `Web_UI/pages` 当前为空，业务页面位于 `frontend/src/modules`，`LegacyWidgets.vue` 和 `Web_UI/common/nav.js` 仍是兼容桥，属于已识别的过渡代码，不判定为死代码。
 - `Service/dfx_platform/ai_session.js`、`docs/specs` 和历史 `changelog` 中仍有旧路径文字。这些内容记录历史变更背景，不能作为当前运行路径，已在本报告中明确区分。活动 README、部署指南和 API 清单已更新为当前路径。
 - 未发现可以安全删除且没有运行时或历史引用的业务文件。本轮没有删除兼容桥和历史文档，避免影响页面宿主和回滚追溯。
+
+### 11.7 非安全优化计划执行结果
+
+本轮按用户授权执行除第六部分安全专项之外的计划。完成项和证据如下。
+
+| 计划 | 结果 | 代码或文档证据 |
+|---|---|---|
+| API 初始化与路由注册拆分 | 完成首批边界拆分，服务入口保留基础设施和生命周期编排 | `Service/api_server/module-registry.js:1-89`、`Service/api_server/route-registry.js:1-103`、`Service/api_server/server.js:187-254` |
+| 定时任务生命周期和重入保护 | 完成运行器抽取，增加 `start/stop` 和通用任务检查重入保护 | `Service/api_server/scheduler-runtime.js:1-139` |
+| 硬件适配字段统一 | 完成环境记录和批量记录的共享领域模型 | `Service/export_service/hardware-domain.js:1-98`、`Service/export_service/hardware_adapter.js:96-124` |
+| 前端兼容桥优化 | 业务页面改为 `defineAsyncComponent`，宿主协议暂时保留 | `frontend/src/components/LegacyWidgets.vue:65-104` |
+| 请求体限制配置化 | 普通 JSON、报告 JSON 和 URL 编码请求体分级限制 | `config/request_limits.yaml:1-10`、`Service/api_server/server.js:72-82` |
+| 前端产物校验稳定化 | Vite 写入 `.build-meta.json`，校验器使用源码树指纹，不再依赖 mtime | `frontend/vite.config.mjs:1-57`、`scripts/check_console_assets.js:103-190` |
+| 核心 API 机器可读契约 | 增加健康检查和流水线核心接口 OpenAPI JSON 及路由校验 | `docs/api/openapi.json`、`scripts/check_openapi_contract.js:1-55` |
+| 失效脚本清理 | 删除指向不存在文件的 `scheduler` 和 `inspect-scheduler` npm 脚本，增加脚本引用检查 | `package.json:5-25`、`scripts/check_package_scripts.js:1-28` |
+| 部署文档和 systemd 模板 | 完成文档校正和模板补充 | `deploy/ops-platform.service.example:1-15`、`DEPLOY.md:380-405` |
+
+以下任务因当前环境阻塞后跳过，未宣称完成。
+
+- 数据库迁移未执行。当前环境缺少 `mysql2/promise`，且未连接测试数据库。
+- 前端产物未重建。当前环境缺少 `vite`、`vue-tsc` 和完整前端依赖。
+- 真实 CRH、内部认证、执行机和浏览器验收未执行。
+- 独立 Worker、任务队列和 SSH 完全移出 API 进程需要部署方案、任务迁移和真实环境回归，因此保留当前运行器抽取和重入保护，未直接改变生产执行模型。
+- Vue 兼容桥仍保留，懒加载已完成，桥接协议的删除需要后续浏览器回归。
+
+第六部分安全专项全部未执行，包含密码返回、敏感配置、CORS、Cookie、CSRF、权限审计和内联事件注入。

@@ -1,0 +1,207 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ops Platform Core API",
+    "version": "2026-12-29",
+    "description": "核心接口的机器可读契约。完整接口目录仍以 MANIFEST.md 和模块文档为准。"
+  },
+  "servers": [
+    { "url": "/" }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "服务健康检查",
+        "responses": {
+          "200": {
+            "description": "服务可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status", "timestamp"],
+                  "properties": {
+                    "status": { "type": "string", "const": "ok" },
+                    "timestamp": { "type": "string", "format": "date-time" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pipelines/sync-builds-batch": {
+      "post": {
+        "summary": "启动选中测试套的后台构建同步",
+        "parameters": [
+          {
+            "name": "x-platform-product",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["pipeline_ids"],
+                "properties": {
+                  "pipeline_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": { "type": ["string", "integer"] }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/BatchSyncStarted" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/pipelines/sync-builds-progress": {
+      "get": {
+        "summary": "查询后台构建同步进度",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "x-platform-product",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/BatchSyncProgress" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/pipelines/{pipeline_id}/spec-results": {
+      "get": {
+        "summary": "查询流水线规格执行明细",
+        "parameters": [
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "build_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "x-platform-product",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/SpecResults" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "BatchSyncStarted": {
+        "description": "任务已创建",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["success", "started", "job_id"],
+              "properties": {
+                "success": { "type": "boolean" },
+                "started": { "type": "boolean" },
+                "total": { "type": "integer" },
+                "job_id": { "type": "string", "format": "uuid" }
+              }
+            }
+          }
+        }
+      },
+      "BatchSyncProgress": {
+        "description": "任务当前进度",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["success", "data"],
+              "properties": {
+                "success": { "type": "boolean" },
+                "data": { "$ref": "#/components/schemas/BatchSyncProgress" }
+              }
+            }
+          }
+        }
+      },
+      "SpecResults": {
+        "description": "规格级执行结果",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["data"],
+              "properties": {
+                "data": { "$ref": "#/components/schemas/SpecResultsData" }
+              }
+            }
+          }
+        }
+      },
+      "Unauthorized": { "description": "未登录或身份无效" },
+      "Conflict": { "description": "任务冲突或请求超过上限" },
+      "NotFound": { "description": "任务或资源不存在" }
+    },
+    "schemas": {
+      "BatchSyncProgress": {
+        "type": "object",
+        "required": ["job_id", "status", "total", "done"],
+        "properties": {
+          "job_id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["queued", "running", "completed", "failed"] },
+          "running": { "type": "boolean" },
+          "total": { "type": "integer" },
+          "done": { "type": "integer" },
+          "current": { "type": ["string", "null"] },
+          "currentIndex": { "type": ["integer", "null"] },
+          "startedAt": { "type": ["string", "null"], "format": "date-time" },
+          "finishedAt": { "type": ["string", "null"], "format": "date-time" },
+          "errors": { "type": "array", "items": { "type": "object" } },
+          "synced": { "type": "object" }
+        }
+      },
+      "SpecResultsData": {
+        "type": "object",
+        "required": ["build", "summary", "specs"],
+        "properties": {
+          "build": { "type": ["object", "null"] },
+          "summary": { "type": "object" },
+          "specs": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    }
+  }
+}

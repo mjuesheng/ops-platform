@@ -60,6 +60,9 @@ ops-platform/
 ├── Service/                   # 后端服务
 │   ├── api_server/            # API 服务
 │   │   ├── server.js          # 服务入口
+│   │   ├── module-registry.js # 领域模块初始化
+│   │   ├── route-registry.js  # 路由注册边界
+│   │   ├── scheduler-runtime.js # 进程内任务生命周期
 │   │   └── modules/           # 认证、监控、平台监控与升级模块
 │   ├── dfx_platform/          # DFX 平台模块
 │   │   ├── ops.js             # 运维 API
@@ -71,8 +74,9 @@ ops-platform/
 │   │   ├── collect.js         # 采集服务
 │   │   ├── hardware_api.js    # 硬件信息平台 API 客户端
 │   │   ├── hardware_db.js     # 硬件数据服务（API 数据源，映射旧库字段契约）
+│   │   ├── hardware-domain.js  # 硬件环境领域字段模型
 │   │   ├── inspection_service.js # 巡检服务
-│   ├── scheduler/             # 定时任务调度
+│   ├── scheduler/             # 独立调度脚本
 │   │   ├── collect_scheduler.js # 采集调度器
 │   └ utils/                   # 工具模块
 │       └ logger.js           # 日志模块
@@ -85,6 +89,7 @@ ops-platform/
 │   ├── inspect.yaml           # 巡检调度配置
 │   ├── pipeline.yaml          # 流水线同步配置
 │   ├── issue_sync.yaml        # 问题同步配置
+│   ├── request_limits.yaml    # API 请求体限制
 │   ├── log.yaml               # 日志配置
 │   ├── alert.yaml             # 告警通知配置
 │   ├── crh.yaml               # CRH平台认证配置
@@ -98,6 +103,8 @@ ops-platform/
 │   └── migrations/            # 增量迁移
 │
 ├── scripts/                   # 辅助脚本
+├── deploy/                    # 部署模板
+│   └── ops-platform.service.example # systemd 示例
 │
 ├── logs/                      # 日志目录
 │
@@ -200,12 +207,13 @@ mkdir -p /var/log/dfx-ops-console/inspections
 - `config/pipeline.yaml`：流水线同步
 - `config/issue_sync.yaml`：问题同步
 - `config/monitor.yaml`：资源泄露检测和监控健康检查
+- `config/request_limits.yaml`：按接口设置 JSON 和 URL 编码请求体上限
 
 | 任务 | 默认时间 | 说明 |
 |------|---------|------|
 | 日志采集 | 每天 02:00 | 采集环境日志到排障平台 |
 | 环境巡检 | 每天 03:00 | 获取操作日志和告警 |
-| 流水线同步 | 每 6 小时 | 同步流水线和构建信息 |
+| 流水线同步 | 每 2 小时 | 同步流水线和构建信息 |
 
 ## AI 运维助手
 

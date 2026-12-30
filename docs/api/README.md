@@ -7,6 +7,7 @@
 | 模块 | 文件 | 说明 |
 |------|------|------|
 | 清单 | [MANIFEST.md](./MANIFEST.md) | **接口清单（自动生成，修改代码后必须自检对比）** |
+| OpenAPI 核心契约 | [openapi.json](./openapi.json) | 健康检查和流水线核心接口的机器可读契约 |
 | 运维 | [ops.md](./ops.md) | 巡检、环境、统计、任务调度 |
 | 测试场景 | [test-scenes.md](./test-scenes.md) | 场景管理、流水线关联 |
 | DFX计划 | [test-plan.md](./test-plan.md) | 整体表格（grid）读写与规范化校验 |

@@ -257,9 +257,17 @@ core_ignore_patterns:
 - `config/issue_sync.yaml`：问题同步
 - `config/monitor.yaml`：资源泄露检测和监控健康检查
 
-各文件中的 `enabled` 和 `cron` 字段控制对应任务。平台服务启动后由 API 进程内的调度检查逻辑执行这些任务。
+各文件中的 `enabled` 和 `cron` 字段控制对应任务。平台服务通过
+`Service/api_server/scheduler-runtime.js` 负责运行时生命周期和重入保护，具体任务仍由
+领域模块执行。独立的 `collect-scheduler` 仅用于兼容历史采集脚本。
 
-### 4.6 日志配置 (config/log.yaml)
+### 4.6 请求体限制配置
+
+`config/request_limits.yaml` 控制 API 请求体大小。普通 JSON 请求默认限制为 2 MB，
+`POST /api/reports/json` 允许最大 50 MB。调整限制后需要同步接口文档并重新执行
+API 自检和部署验证。
+
+### 4.7 日志配置 (config/log.yaml)
 
 ```yaml
 # 正常模式日志存储目录
@@ -288,7 +296,7 @@ max_files: 5
 - `max_size_mb`: 单个日志文件最大大小
 - `max_files`: 保留的日志文件数量
 
-### 4.7 AI 运维助手配置 (config/ai.yaml)
+### 4.8 AI 运维助手配置 (config/ai.yaml)
 
 ```yaml
 # OpenClaw 服务配置
@@ -357,6 +365,9 @@ node database/migrate.js --env=prod --status
 node database/migrate.js --env=prod
 ```
 
+生产发布建议先单独执行迁移，再设置 `OPS_AUTO_MIGRATE=0` 启动 API 服务。未设置该
+变量时服务保留启动时自动迁移的兼容行为。
+
 ### 5.3 数据库表说明
 
 主要数据表:
@@ -377,7 +388,8 @@ node database/migrate.js --env=prod
 
 ### 6.1 启动 API 服务
 
-当前仓库不包含 `deploy/dfx-ops-console.service`。可以先直接启动服务，或由部署方根据实际 Node.js 路径自行创建 systemd unit：
+仓库提供 `deploy/ops-platform.service.example` 作为 systemd 模板。部署方需要根据实际
+安装目录、运行用户和 Node.js 路径复制并调整该文件。也可以直接启动服务：
 
 ```bash
 node Service/api_server/server.js
@@ -385,7 +397,8 @@ node Service/api_server/server.js
 
 ### 6.2 启动服务
 
-如果部署方创建了 systemd unit，再执行对应的 `daemon-reload`、`enable` 和 `start`。当前仓库不提供该 unit 文件。
+复制并调整 unit 后执行 `daemon-reload`、`enable` 和 `start`。模板不会覆盖环境文件，
+数据库和外部服务参数仍由 `config/` 或 `EnvironmentFile` 提供。
 
 ### 6.3 查看服务状态
 
@@ -443,6 +456,17 @@ bash scripts/check_webui_anchors.sh
 
 脚本断言的内容：弹窗/页面容器 id、`?v=` 版本号是否带、已下线入口是否复活、引用的脚本与样式文件是否存在。
 退出码非 0 就是被覆盖了，先恢复再重启服务。
+
+### 7.3.2 检查脚本和核心契约
+
+```bash
+npm run test:scripts
+npm run test:openapi
+bash docs/api/check_apis.sh
+```
+
+`test:scripts` 检查 `package.json` 中的 Node 脚本是否指向真实文件，
+`test:openapi` 检查核心契约路径是否仍由服务端注册。
 
 ### 7.4 检查日志
 

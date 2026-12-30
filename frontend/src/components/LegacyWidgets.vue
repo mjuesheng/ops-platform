@@ -62,27 +62,9 @@ if (!customElements.get('dfx-settings-page'))
   customElements.define('dfx-settings-page', class extends WidgetHost {});
 </script>
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue';
 import ListPagination from './ListPagination.vue';
 import SmartTable from './SmartTable.vue';
-import PersonnelPage from '../modules/personnel/PersonnelPage.vue';
-import DashboardPage from '../modules/dashboard/DashboardPage.vue';
-import SpecialCheckPage from '../modules/special-check/SpecialCheckPage.vue';
-import ModelLibraryPage from '../modules/model-library/ModelLibraryPage.vue';
-import KnowledgeLibraryPage from '../modules/knowledge-library/KnowledgeLibraryPage.vue';
-import TestPlanPage from '../modules/test-plan/TestPlanPage.vue';
-import EnvironmentsPage from '../modules/environments/EnvironmentsPage.vue';
-import MonitorPage from '../modules/monitoring/MonitorPage.vue';
-import MonitorDetailPage from '../modules/monitoring/MonitorDetailPage.vue';
-import MonitorProcessesPage from '../modules/monitoring/MonitorProcessesPage.vue';
-import TestSuitePage from '../modules/pipeline/TestSuitePage.vue';
-import PipelineDetailPage from '../modules/pipeline/PipelineDetailPage.vue';
-import PipelineInspectionPage from '../modules/pipeline/PipelineInspectionPage.vue';
-import LogDetailPage from '../modules/pipeline/LogDetailPage.vue';
-import InspectionDetailPage from '../modules/pipeline/InspectionDetailPage.vue';
-import AiAssistantPage from '../modules/ai-assistant/AiAssistantPage.vue';
-import OpsPage from '../modules/ops/OpsPage.vue';
-import TestclawDetailPage from '../modules/testclaw-detail/TestclawDetailPage.vue';
-import SettingsPage from '../modules/settings/SettingsPage.vue';
 import { NButton, NEmpty, NSpin } from 'naive-ui';
 import {
   Activity,
@@ -97,6 +79,28 @@ import {
   Search,
   Settings,
 } from 'lucide-vue-next';
+
+// 页面宿主仍用于兼容 Web_UI/app.html，但业务页面按实际挂载点懒加载。
+// 这样应用壳只加载通用桥接和控件，隐藏页面不会在首屏创建完整组件树。
+const PersonnelPage = defineAsyncComponent(() => import('../modules/personnel/PersonnelPage.vue'));
+const DashboardPage = defineAsyncComponent(() => import('../modules/dashboard/DashboardPage.vue'));
+const SpecialCheckPage = defineAsyncComponent(() => import('../modules/special-check/SpecialCheckPage.vue'));
+const ModelLibraryPage = defineAsyncComponent(() => import('../modules/model-library/ModelLibraryPage.vue'));
+const KnowledgeLibraryPage = defineAsyncComponent(() => import('../modules/knowledge-library/KnowledgeLibraryPage.vue'));
+const TestPlanPage = defineAsyncComponent(() => import('../modules/test-plan/TestPlanPage.vue'));
+const EnvironmentsPage = defineAsyncComponent(() => import('../modules/environments/EnvironmentsPage.vue'));
+const MonitorPage = defineAsyncComponent(() => import('../modules/monitoring/MonitorPage.vue'));
+const MonitorDetailPage = defineAsyncComponent(() => import('../modules/monitoring/MonitorDetailPage.vue'));
+const MonitorProcessesPage = defineAsyncComponent(() => import('../modules/monitoring/MonitorProcessesPage.vue'));
+const TestSuitePage = defineAsyncComponent(() => import('../modules/pipeline/TestSuitePage.vue'));
+const PipelineDetailPage = defineAsyncComponent(() => import('../modules/pipeline/PipelineDetailPage.vue'));
+const PipelineInspectionPage = defineAsyncComponent(() => import('../modules/pipeline/PipelineInspectionPage.vue'));
+const LogDetailPage = defineAsyncComponent(() => import('../modules/pipeline/LogDetailPage.vue'));
+const InspectionDetailPage = defineAsyncComponent(() => import('../modules/pipeline/InspectionDetailPage.vue'));
+const AiAssistantPage = defineAsyncComponent(() => import('../modules/ai-assistant/AiAssistantPage.vue'));
+const OpsPage = defineAsyncComponent(() => import('../modules/ops/OpsPage.vue'));
+const TestclawDetailPage = defineAsyncComponent(() => import('../modules/testclaw-detail/TestclawDetailPage.vue'));
+const SettingsPage = defineAsyncComponent(() => import('../modules/settings/SettingsPage.vue'));
 /** 人员页「查看测试套」：切到流水线页并打开测试套视图（原 detail-actions.js showSuitesForOwner） */
 function onPersonnelOpenSuites(ownerName: string) {
   const router = window.ConsoleRouter;

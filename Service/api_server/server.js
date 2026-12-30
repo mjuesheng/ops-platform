@@ -65,6 +65,9 @@ const runMigrations = (() => {
 const app = express();
 const platformProducts = require('./modules/platform-products');
 const platformSession = require('./modules/platform-session');
+const { createScheduler } = require('./scheduler-runtime');
+const { registerRoutes } = require('./route-registry');
+const { initializeModules } = require('./module-registry');
 const PORT = process.env.OPS_LISTEN_PORT || config.getApiPort();
 
 log.info(`启动模式: ${isDebug ? 'DEBUG' : 'PRODUCTION'}, 端口: ${PORT}, 本机IP: ${config.getLocalIp()}`);
@@ -72,8 +75,12 @@ log.info(`启动模式: ${isDebug ? 'DEBUG' : 'PRODUCTION'}, 端口: ${PORT}, �
 // 中间件
 app.use(cors());
 app.use(compression());  // gzip 压缩响应，巡检历史等大 JSON 响应体可压缩 15~20 倍，显著降低传输耗时
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+const requestLimits = config.loadRequestLimitsConfig();
+for (const rule of requestLimits.json?.large || []) {
+  if (rule?.path && rule?.limit) app.use(rule.path, express.json({ limit: rule.limit }));
+}
+app.use(express.json({ limit: requestLimits.json?.default || '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: requestLimits.urlencoded?.default || '256kb' }));
 app.use(['/api','/reports'], platformProducts.scope);
 
 // API 请求日志中间件（记录所有 /api/ 请求）
@@ -161,13 +168,18 @@ const monitorModule = require('./modules/monitor');
 externalService.opsDb.initDatabase()
   .then(async () => {
     log.info(`数据库初始化完成 (${isDebug ? 'DEBUG模式' : '生产模式'})`);
-    // 自动执行待定迁移
-    try {
-      await runMigrations();
-      log.info('[启动] 数据库迁移检查完成');
-    } catch (err) {
-      log.error('[启动] 数据库迁移失败:', err.message);
-      process.exit(1);
+    // 兼容现有默认行为。发布流程可先独立执行 `npm run migrate -- --env=debug`
+    // 再以 OPS_AUTO_MIGRATE=0 启动服务，避免 API 实例承担 schema 变更职责。
+    if (process.env.OPS_AUTO_MIGRATE !== '0') {
+      try {
+        await runMigrations();
+        log.info('[启动] 数据库迁移检查完成');
+      } catch (err) {
+        log.error('[启动] 数据库迁移失败:', err.message);
+        process.exit(1);
+      }
+    } else {
+      log.info('[启动] OPS_AUTO_MIGRATE=0，跳过数据库迁移');
     }
     // 启动环境健康检查（替代原 alertMonitor）
     const envHealth = require('../export_service/env_health');
@@ -184,87 +196,20 @@ externalService.opsDb.initDatabase()
 const opsDbPool = externalService.opsDb.pool;
 const hardwareDbPool = externalService.hardwareDb.pool;
 
-// 初始化各功能模块并注册路由
-const opsRouter = dfxPlatform.ops.init(opsDbPool, hardwareDbPool, externalService);
-const dashboardRouter = dfxPlatform.dashboard.init(opsDbPool, externalService);
-const envRouter = dfxPlatform.env.init(opsDbPool, hardwareDbPool, externalService);
-const resourcePoolRouter = dfxPlatform.resourcePool.init(opsDbPool, hardwareDbPool, externalService);
-const pipelineRouter = dfxPlatform.pipeline.init(opsDbPool, hardwareDbPool, externalService);
-const { router: aiRouter, registerWebSocket: registerAiWebSocket } = dfxPlatform.ai.init(opsDbPool);
-const aiSessionRouter = dfxPlatform.ai_session.init(opsDbPool);
-const pipelineConfigRouter = dfxPlatform.pipeline_config.init(opsDbPool);
-dfxPlatform.pipeline_config.setHardwarePool(hardwareDbPool);
-dfxPlatform.pipeline_config.setOpsPool(opsDbPool);
-const testSceneRouter = dfxPlatform.test_scene.init(opsDbPool);
-const testPlanGridRouter = dfxPlatform.test_plan_grid.init(opsDbPool, log);
-const batchOpsRouter = dfxPlatform.batch_ops.router;
-const vmCleanRouter = dfxPlatform.vm_clean.router;
-const mysqlMonitorRouter = dfxPlatform.mysql_monitor.init(opsDbPool);
-const systemSettingsModule = dfxPlatform.system_settings.init(opsDbPool);
-const systemSettingsRouter = systemSettingsModule.router;
-const analysisSuiteModule = dfxPlatform.analysis_suite.init(opsDbPool);
-const analysisSuiteRouter = analysisSuiteModule.router;
-const upgradeRouter = dfxPlatform.upgrade.init(opsDbPool, externalService);
-const testclawRouter = dfxPlatform.testclaw.init(opsDbPool, hardwareDbPool, config);
-const experienceDraftRouter = dfxPlatform.experience_draft.init(opsDbPool, log);
-const productKnowledgeRouter = dfxPlatform.product_knowledge.init(opsDbPool, log);
-const runLifecycleRouter = dfxPlatform.run_lifecycle.init(opsDbPool, log);
-const skillRegistryRouter = dfxPlatform.skill_registry.init(opsDbPool, log);
-const experienceLibraryRouter = dfxPlatform.experience_library.init(opsDbPool, log);
-const productLibraryRouter = dfxPlatform.product_library.init(opsDbPool, log);
-const specialCheckRouter = dfxPlatform.special_check_library.init(opsDbPool, log);
-const workspaceAgentRouter = dfxPlatform.workspace_agent_api.init(opsDbPool);
-const credentialRouter = dfxPlatform.credential_api.init(opsDbPool);
-const anomalyReviewRouter = dfxPlatform.anomaly_review_api.init(opsDbPool);
-const anomalyItemRouter = dfxPlatform.anomaly_item_api.init(opsDbPool);
-const mailRouter = dfxPlatform.mail.init();
-const monitorRouter = monitorModule.init(opsDbPool, hardwareDbPool);
-const { init: initAuth, handleOAuthCallback } = require('./modules/auth');
-const authRouter = initAuth(opsDbPool, { testRole: platformTestRole });
-
-app.use('/api/platform-products', platformProducts.router(opsDbPool));
-app.use('/api/platform-monitor', platformSession.authorize, require('./modules/platform-monitor').createRouter({pool: opsDbPool}));
-app.use('/api/platform-upgrade', platformSession.authorize, require('./modules/platform-upgrade').createRouter({pool: opsDbPool, external: externalService}));
-app.use(require('../dfx_platform/inspection_product_scope').middleware(opsDbPool));
-app.use(require('../dfx_platform/pipeline_product_guard').createPipelineProductGuard(opsDbPool));
-// These newer pipeline APIs expose user-triggered background jobs or the
-// latest build data. Keep the legacy pipeline read compatibility while making
-// the new endpoints require an actual platform identity.
-app.use((req, res, next) => {
-    const path = req.path.replace(/\/$/, '');
-    const protectedRoute = path === '/api/pipelines/sync-builds-batch'
-        || path === '/api/pipelines/sync-builds-progress'
-        || /^\/api\/pipelines\/[^/]+\/spec-results$/.test(path);
-    return protectedRoute ? platformSession.requireAuthenticated(req, res, next) : next();
+// 初始化各功能模块。路由注册交由 route-registry 负责，避免入口文件同时承担两种职责。
+const moduleRegistry = initializeModules({
+  dfxPlatform,
+  opsDbPool,
+  hardwareDbPool,
+  externalService,
+  config,
+  log,
+  monitorModule,
+  platformTestRole,
 });
-app.use(monitorRouter);
-app.use(batchOpsRouter);
-app.use(vmCleanRouter);
-app.use(mysqlMonitorRouter);
-app.use(systemSettingsRouter);
-app.use(analysisSuiteRouter);
-app.use('/api/auth', authRouter);
-// OAuth 回调路由（不在 /api/ 下）
-app.get('/oauth/callback', handleOAuthCallback);
-app.use(opsRouter);  // ops 路由（不含升级，升级已拆分至 upgrade 模块）
-app.use(upgradeRouter);  // 升级路由 /api/upgrade/*
-app.use(dashboardRouter);
-app.use(envRouter);
-app.use(resourcePoolRouter);
-app.use(pipelineRouter);
-app.use(aiRouter);
-app.use(aiSessionRouter);
-app.use(pipelineConfigRouter);
-app.use(testSceneRouter);
-app.use(testPlanGridRouter);
-app.use(testclawRouter);
-app.use(experienceDraftRouter);
-app.use(productKnowledgeRouter);
-app.use(runLifecycleRouter);
-app.use(skillRegistryRouter);
-app.use(experienceLibraryRouter);
-app.use(productLibraryRouter);
-app.use(specialCheckRouter);
+const { authRouter, handleOAuthCallback, registerAiWebSocket } = moduleRegistry;
+const { routers } = moduleRegistry;
+
 // 轮询最近活跃执行机的待审批权限并自动回复（shenma 起 codex 会覆盖免审批配置）
 dfxPlatform.permission_auto_approve.init(opsDbPool, log);
 // 定时清理超过保留天数的 csc-codex 运行时会话（config/session_cleanup.yaml）
@@ -273,11 +218,16 @@ dfxPlatform.permission_auto_approve.init(opsDbPool, log);
 dfxPlatform.session_cleanup.init(opsDbPool, log);
 // 定时把模板能力同步到已开启自动更新的执行机（config/workspace_auto_update.yaml）
 dfxPlatform.workspace_auto_update.init(opsDbPool, log);
-app.use(workspaceAgentRouter);
-app.use(credentialRouter);
-app.use(anomalyReviewRouter);
-app.use(anomalyItemRouter);
-app.use(mailRouter);
+
+registerRoutes(app, {
+  platformProducts,
+  platformSession,
+  opsDbPool,
+  externalService,
+  authRouter,
+  handleOAuthCallback,
+  routers,
+});
 
 const fs = require('fs');
 const UPGRADE_PKG_DIR = config.loadUpgradePkgConfig().upgrade_pkg?.mount_path || '/var/dfx-ops-console/upgrade_pkg';
@@ -345,7 +295,7 @@ app.use((err, req, res, next) => {
   // 客户端（如 ops-report 推送脚本）会以为是服务端故障并连续重试。
   if (err && err.type === 'entity.too.large') {
     const size = req.headers['content-length'] || 'unknown';
-    const msg = `请求体过大（Content-Length=${size}，上限 50MB）`;
+    const msg = `请求体过大（Content-Length=${size}，请按接口文档使用允许的请求体大小）`;
     log.error(`[Error] ${msg} ${req.method} ${req.originalUrl} from ${req.socket && req.socket.remoteAddress}`);
     return res.status(413).json({ error: msg });
   }
@@ -378,6 +328,16 @@ try {
   // 不阻塞启动
 }
 
+const scheduler = createScheduler({
+  ops: dfxPlatform.ops,
+  opsWatchdog: dfxPlatform.ops_watchdog,
+  reviewBatch: dfxPlatform.review_batch,
+  db: opsDbPool,
+  cfg: config,
+  logger,
+  log,
+});
+
 const server = app.listen(PORT, process.env.OPS_LISTEN_HOST || (localTestAuth ? '127.0.0.1' : '0.0.0.0'), () => {
   log.info('========================================');
   if (localTestAuth) log.info(`本机测试登录已启用（${platformTestRole}）`);
@@ -389,88 +349,10 @@ const server = app.listen(PORT, process.env.OPS_LISTEN_HOST || (localTestAuth ? 
   registerAiWebSocket(server);
 
   // 服务启动后再注册定时任务（确保端口监听已开启）
-  startScheduledTasks();
+  scheduler.start();
 });
 
 // 显式提高 keep-alive 超时，避免浏览器复用空闲连接时被服务端关闭导致 "Failed to fetch"
 // Node 默认 keepAliveTimeout=5s，headersTimeout=60s，前端连续请求间隔若超过 5s 会触发连接重置
 server.keepAliveTimeout = 120000;        // 120s
 server.headersTimeout = 125000;          // 必须 > keepAliveTimeout
-
-// ==================== 定时任务 ====================
-
-function startScheduledTasks() {
-  // Test-instance guard: never run scheduled jobs against real environments after importing production data.
-  if (process.env.OPS_DISABLE_SCHEDULER === '1') {
-    log.warn('[scheduler] disabled because OPS_DISABLE_SCHEDULER=1');
-    return;
-  }
-  const CHECK_INTERVAL = 60 * 1000; // 每分钟检查一次
-
-  // 启动通用定时任务检查（包括采集、巡检、流水线同步等所有配置的任务）
-  // 必须接住拒绝：async 函数直接作为 setInterval 回调时，reject 没人接管，
-  // 会变成未处理的 Promise 拒绝（Node 18+ 默认直接退进程），而这正是每分钟都要跑的循环
-  setInterval(() => {
-    Promise.resolve()
-      .then(() => dfxPlatform.ops.checkScheduledTasks())
-      .catch(err => log.error('[定时任务] 通用任务检查失败:', err?.message || String(err)));
-  }, CHECK_INTERVAL);
-  log.info('[定时任务] 通用定时任务检查已启动');
-
-  // 巡检看门狗：查 CSC-Codex 运行时会话进度，静默过久就发一句「继续」。
-  // env-ops 技能每推进一步写 [[OPS_PROGRESS]] 标记，这里解析并把假死救回来。
-  const opsWatchdog = dfxPlatform.ops_watchdog.createWatchdog({ db: opsDbPool, cfg: config, config });
-  const watchdogTimer = setInterval(() => {
-    opsWatchdog.runOnce().catch(err =>
-      log.error('[定时任务] 巡检看门狗失败:', err?.message || String(err))
-    );
-  }, opsWatchdog.params().scanIntervalMs);
-  if (watchdogTimer.unref) watchdogTimer.unref();
-  log.info('[定时任务] 巡检看门狗已启动（查进度 + 假死续跑）');
-
-  // 审核批次回执心跳：先看执行机会话还忙不忙——busy 就继续等；空闲 5 分钟
-  // 催回执，空闲 10 分钟才回收；探测不到状态才退回 30 分钟兜底。
-  // 只改状态 + 写原因、只催回执，不自动重发（重发会再造一份 issue/经验草稿）。
-  // 没有这一步，执行机一断，这条结果就永远停在 env_status='ai_processing'。
-  // 探测是网络调用，一轮可能超过一个 tick；用 in-flight 标记避免叠跑重复催办。
-  let batchReclaiming = false;
-  setInterval(() => {
-    if (batchReclaiming) return;
-    batchReclaiming = true;
-    dfxPlatform.review_batch.reclaimStale(opsDbPool)
-      .catch(err => log.error('[定时任务] 批次超时回收失败:', err?.message || String(err)))
-      .finally(() => { batchReclaiming = false; });
-  }, CHECK_INTERVAL);
-
-  // 日志文件清理：每天凌晨 4 点清理超过保留天数的日志文件
-  let lastLogCleanupDate = null;
-  const logCleanupCheck = () => {
-    const now = new Date();
-    const today = now.toISOString().slice(0, 10);
-    if (now.getHours() === 4 && now.getMinutes() >= 5 && now.getMinutes() < 10 && lastLogCleanupDate !== today) {
-      lastLogCleanupDate = today;
-      try {
-        logger.cleanupOldLogs();
-        log.info('[定时任务] 旧日志清理完成');
-      } catch (err) {
-        log.error('[定时任务] 日志清理失败:', err?.message || String(err));
-      }
-    }
-  };
-  setInterval(logCleanupCheck, CHECK_INTERVAL);
-  // 启动时也执行一次
-  setTimeout(() => {
-    try {
-      logger.cleanupOldLogs();
-      log.info('[定时任务] 启动时旧日志清理完成');
-    } catch (err) {
-      log.error('[定时任务] 日志清理失败:', err?.message || String(err));
-    }
-    lastLogCleanupDate = new Date().toISOString().slice(0, 10);
-  }, 35 * 1000);
-  log.info('[定时任务] 日志自动清理已启动');
-
-
-}
-
-// ==================== 定时任务 ====================

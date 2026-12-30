@@ -66,7 +66,7 @@
 - 远端 Node：`export PATH=/usr/local/nodejs/bin:$PATH`（v24）；前端构建需 Node 24。
 - 服务重启：测试 `systemctl restart ops-platform-v2-test.service`，查看 `journalctl -u ops-platform-v2-test`；生产 `systemctl restart dfx-ops-console.service`（只读，禁止执行）。
 - 数据库：`config/database.yaml`；`platform_db.production` 与 `debug` 当前同名 `dfx_ops_console`（调试库按需在配置中另配）；平台数据库 `support` 账号。硬件数据源为硬件信息平台 REST API（`config/hardware_api.yaml`，默认 `http://10.103.93.146:80`，默认账号 `admin`，凭据仅在配置文件中维护，不写入文档/日志）；`config/database.yaml` 的 `hardware_db` 段为历史遗留，不再直连。
-- 迁移：`database/migrate.js`，`--env=debug` / `--env=prod`，`--status` 查看；服务启动自动执行待执行迁移（规则见 §10）。
+- 迁移：`database/migrate.js`，`--env=debug` / `--env=prod`，`--status` 查看；服务默认自动执行待执行迁移，发布流程可设置 `OPS_AUTO_MIGRATE=0`，在独立迁移完成后启动服务（规则见 §10）。
 - 权限/登录：沿用 IDTrust 回调；`OPS_PLATFORM_ADMIN_IDS`（管理员，可维护环境归属）、`OPS_PLATFORM_OPERATOR_IDS`（操作员，可提交接入/升级）、其他已认证用户只读；测试服务当前设 `OPS_PLATFORM_ADMIN_IDS=*`；升级下载来源 `OPS_UPGRADE_DOWNLOAD_ORIGINS=*`（测试）。
 - 本机测试登录（仅本机调试实例有效）：PowerShell 启动 —
   ```powershell
@@ -177,6 +177,9 @@ npx playwright test              # E2E（需服务/本地环境，见 §7.4）
 npx playwright test tests/e2e/platform-product-shell.spec.js
 # 接口文档自检
 bash docs/api/check_apis.sh
+# 核心契约和脚本引用检查
+npm run test:openapi
+npm run test:scripts
 # 迁移状态/执行
 node database/migrate.js --env=debug --status
 node database/migrate.js --env=debug
@@ -399,7 +402,7 @@ npx playwright test tests/e2e/platform-product-shell.spec.js --reporter=line
 
 - 使用 `database/migrations/` 管理数据库变更，每次改动生成带序号前缀的迁移文件；命名 `YYYYMMDD_HHMMSS_<简述>.sql`（旧示例 `002_add_xxx.sql` 已被时间戳命名取代）。
 - 目录结构：`database/schema.sql`（完整 schema 快照，历史，无需再执行）、`database/migrate.js`（迁移执行脚本）、`database/migrations/*.sql`、`database/init_data.sql`（初始化基础数据，可选）。
-- **服务重启时自动执行**：迁移集成在服务启动流程，重启自动检测并执行未执行迁移；手动查看/执行：
+- **服务重启时自动执行**：迁移默认集成在服务启动流程，重启自动检测并执行未执行迁移。发布流程可以先手动执行迁移，再用 `OPS_AUTO_MIGRATE=0` 启动服务。手动查看/执行：
   ```bash
   node database/migrate.js --env=debug --status
   node database/migrate.js --env=debug

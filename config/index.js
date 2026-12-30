@@ -38,6 +38,7 @@ const VM_CLEAN_CONFIG_FILE = path.join(__dirname, 'vm_clean.yaml');
 const MYSQL_MONITOR_CONFIG_FILE = path.join(__dirname, 'mysql_monitor.yaml');
 const PROBE_CONFIG_FILE = path.join(__dirname, 'probe.yaml');
 const HARDWARE_API_CONFIG_FILE = path.join(__dirname, 'hardware_api.yaml');
+const REQUEST_LIMITS_CONFIG_FILE = path.join(__dirname, 'request_limits.yaml');
 
 // 缓存配置
 let configCache = null;
@@ -69,6 +70,7 @@ let vmCleanConfigCache = null;
 let mysqlMonitorConfigCache = null;
 let probeConfigCache = null;
 let hardwareApiConfigCache = null;
+let requestLimitsConfigCache = null;
 let localIpCache = null;
 
 // Debug 模式标志
@@ -138,6 +140,26 @@ function getDefaultConfig() {
             result_server: { test: '127.0.0.1', production: '127.0.0.1' }
         }
     };
+}
+
+function getDefaultRequestLimitsConfig() {
+    return {
+        json: {
+            default: '2mb',
+            large: [{ path: '/api/reports/json', limit: '50mb' }]
+        },
+        urlencoded: { default: '256kb' }
+    };
+}
+
+function loadRequestLimitsConfig() {
+    if (requestLimitsConfigCache) return requestLimitsConfigCache;
+    requestLimitsConfigCache = loadYamlConfig(REQUEST_LIMITS_CONFIG_FILE, getDefaultRequestLimitsConfig());
+    return requestLimitsConfigCache;
+}
+
+function clearRequestLimitsConfigCache() {
+    requestLimitsConfigCache = null;
 }
 
 
@@ -2325,6 +2347,9 @@ module.exports = {
     clearMysqlMonitorConfigCache,
     loadProbeConfig,
     clearProbeConfigCache,
+    // HTTP 请求体限制
+    loadRequestLimitsConfig,
+    clearRequestLimitsConfigCache,
     // 平台域名/IP 配置
     getProductionDomain,
     getProductionIp,

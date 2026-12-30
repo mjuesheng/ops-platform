@@ -59,6 +59,10 @@ PATCH /api/testclaw/tasks/:task_id/status
 POST /api/reports/json
 ```
 
+请求体限制由 `config/request_limits.yaml` 管理。普通 JSON 接口默认限制为
+2 MB，本接口允许最大 50 MB。超过限制返回 HTTP 413，客户端应先压缩报告或拆分
+报告内容后重试。
+
 **请求体**：
 | 参数 | 类型 | 说明 |
 |------|------|------|

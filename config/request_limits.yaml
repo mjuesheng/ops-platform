@@ -1,0 +1,9 @@
+# HTTP body parser limits. Large report ingestion is explicitly listed so
+# ordinary API requests do not inherit the report payload limit.
+json:
+  default: 2mb
+  large:
+    - path: /api/reports/json
+      limit: 50mb
+urlencoded:
+  default: 256kb

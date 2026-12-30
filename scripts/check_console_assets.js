@@ -14,9 +14,11 @@
  * 做法：产物旁边存一份清单，记录
  *   - 每个产物文件的 sha256
  *   - 生成它的源码树（frontend/src + package.json + vite.config.mjs）的 sha256
+ *   - Vite 构建时写入的构建元数据，证明产物实际使用了当前源码树
  * 以后每次提交前比对：
  *   - 产物哈希对不上        → 产物被改过但清单没更新
  *   - 源码树哈希对不上      → 源码改了却忘记重建产物
+ *   - 构建元数据哈希对不上  → 只盖章没有重新构建
  *
  * 用法：
  *   node scripts/check_console_assets.js --write   # 重建产物后，重新盖章
@@ -100,25 +102,14 @@ function sourceTreeFingerprint() {
   return { treeHash: hash.digest('hex'), fileCount: files.length };
 }
 
-/**
- * 产物的构建时间：取 console.js 的 mtime。
- * 用它判断"产物是不是在源码改完之后重建的" —— 只比哈希抓不到"没重建就盖章"。
- */
-function artifactBuiltAt() {
-  const main = path.join(ASSETS_DIR, 'console.js');
-  if (!fs.existsSync(main)) return null;
-  return fs.statSync(main).mtime.toISOString();
-}
-
-/** 源码树里最新的修改时间 */
-function newestSourceMtime() {
-  const files = [...walkSource(SOURCE_DIR), ...SOURCE_EXTRA.filter((f) => fs.existsSync(f))];
-  let newest = 0;
-  for (const f of files) {
-    const t = fs.statSync(f).mtimeMs;
-    if (t > newest) newest = t;
+function artifactBuildMetadata() {
+  const file = path.join(ASSETS_DIR, '.build-meta.json');
+  if (!fs.existsSync(file)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    return { error: error.message };
   }
-  return newest;
 }
 
 function artifactHashes() {
@@ -135,11 +126,17 @@ function build() {
     process.exit(1);
   }
   const { treeHash, fileCount } = sourceTreeFingerprint();
+  const metadata = artifactBuildMetadata();
+  if (!metadata || metadata.error || metadata.source_tree_sha256 !== treeHash) {
+    console.error('[fail] 不能只通过 --write 盖章，必须先执行 frontend 构建生成匹配的 .build-meta.json');
+    process.exit(1);
+  }
   const files = artifactHashes();
   const manifest = {
     $comment: '由 scripts/check_console_assets.js --write 生成。重建 Web_UI/console-assets 后必须重新盖章。',
     generated_at: new Date().toISOString(),
-    artifact_built_at: artifactBuiltAt(),
+    artifact_built_at: metadata.built_at || null,
+    build_metadata: '.build-meta.json',
     source: { path: 'frontend/src', file_count: fileCount, tree_sha256: treeHash },
     files,
   };
@@ -171,22 +168,15 @@ function check() {
     );
   }
 
-  // 2. 产物是不是在源码改完之后重建的
-  //    只比哈希抓不到这个漏洞：改了源码但没重建，直接 --write 也能把清单刷成新指纹，
-  //    两边看起来"一致"，产物其实还是旧的。用 mtime 卡住。
-  const builtAt = artifactBuiltAt();
-  const newestSrc = newestSourceMtime();
-  if (builtAt && newestSrc) {
-    const builtMs = new Date(builtAt).getTime();
-    if (builtMs < newestSrc) {
-      const fmt = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
-      problems.push(
-        `产物比源码旧：产物构建于 ${fmt(builtMs)}，源码最新改动 ${fmt(newestSrc)}。\n`
-        + '       必须真正重建（cd frontend && npm run build），只跑 --write 不算重建',
-      );
-    }
-  } else if (newestSrc && !builtAt) {
-    problems.push('找不到产物文件 console.js，无法判断是否重建过');
+  // 2. 构建元数据是否证明产物来自当前源码树。
+  //    采用内容指纹，不再使用 mtime，避免跨平台检出和归档解压产生误报。
+  const metadata = artifactBuildMetadata();
+  if (!metadata) {
+    problems.push('缺少 Web_UI/console-assets/.build-meta.json，请重新执行 frontend 构建');
+  } else if (metadata.error) {
+    problems.push(`构建元数据无法解析：${metadata.error}`);
+  } else if (metadata.source_tree_sha256 !== treeHash) {
+    problems.push('构建元数据与当前源码树不一致，产物尚未按当前源码重新构建');
   }
 
   // 3. 产物文件本身是否被替换

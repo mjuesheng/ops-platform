@@ -1,0 +1,15 @@
+[Unit]
+Description=Ops Platform API service
+After=network.target
+
+[Service]
+Type=simple
+User=ops-platform
+WorkingDirectory=/opt/ops-platform
+EnvironmentFile=-/etc/ops-platform/ops-platform.env
+ExecStart=/usr/bin/node Service/api_server/server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

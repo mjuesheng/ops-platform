@@ -168,8 +168,14 @@ function onQuickRemove(index: number): void {
 
 onMounted(() => {
   csc.applyFromConfig();
-  void agents.load();
+  window.addEventListener('settings-activate', onSettingsActivate);
+  const pageEl = document.getElementById('page-settings');
+  if (!pageEl || !pageEl.closest('#page-cache')) void agents.load();
 });
+
+function onSettingsActivate(): void {
+  void agents.load();
+}
 
 watch(
   () => props.ai.aiConfigData.value,
@@ -179,6 +185,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  window.removeEventListener('settings-activate', onSettingsActivate);
   csc.dispose();
   agents.dispose();
 });

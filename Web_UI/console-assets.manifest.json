@@ -1,16 +1,16 @@
 {
   "$comment": "由 scripts/check_console_assets.js --write 生成。重建 Web_UI/console-assets 后必须重新盖章。",
-  "generated_at": "2026-12-30T09:43:46.029Z",
-  "artifact_built_at": "2026-12-30T09:43:45.267Z",
+  "generated_at": "2026-12-30T10:39:42.433Z",
+  "artifact_built_at": "2026-12-30T10:39:11.669Z",
   "build_metadata": ".build-meta.json",
   "source": {
     "path": "frontend/src",
     "file_count": 245,
-    "tree_sha256": "dfb5ad4250b57b3b5e8c636787207d2961137647735fbf47511e18ffc89275ea"
+    "tree_sha256": "a5a7535ca98558d9bd34810e52e46e5e19bb56b3ec817aa41676be1253985f90"
   },
   "files": {
-    ".build-meta.json": "ef53d5cd872ac74af660a06e8f16f21ae49837b57be0148ddc21b712fd6dbcab",
-    "console.css": "cb1d96c5db15ccb614e3c685dcf12cbe6e98520e66405cc13144bbd1bb91fc7c",
-    "console.js": "0ed9bdeda308208362666071f074009070e414b0fed92360f7989056744659bf"
+    ".build-meta.json": "2fbc1666dee8499f96de5bdcbe3cdc2daf8fa54c45f360c6b3e3cac6b67aefaa",
+    "console.css": "ff3622752fb949fce858f994afb651e683f98984eaa06f92b97f30030917481c",
+    "console.js": "227a987461b2a9fb1537977a0622153f700641ef2569eb5fdb496b8be9c9711f"
   }
 }

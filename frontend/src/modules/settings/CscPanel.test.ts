@@ -12,8 +12,13 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../api/settings', () => api);
 
+const agentMock = vi.hoisted(() => ({
+  load: vi.fn(async () => undefined),
+  dispose: vi.fn(),
+}));
+
 vi.mock('./useWorkspaceAgents', () => ({
-  useWorkspaceAgents: () => ({ load: vi.fn(async () => undefined), dispose: vi.fn() }),
+  useWorkspaceAgents: () => agentMock,
 }));
 
 vi.mock('./WorkspaceAgentsSection.vue', async () => {
@@ -77,6 +82,25 @@ describe('CscPanel CSC 执行机子页', () => {
     await flushPromises();
     expect((w.get('#csc-cloud-ip').element as HTMLInputElement).value).toBe('10.0.0.1');
     expect((w.get('#csc-cloud-password').element as HTMLInputElement).value).toBe('secret');
+  });
+
+  it('页面缓存中挂载时不加载工作区 Agent，收到 settings-activate 后才加载', async () => {
+    const cache = document.createElement('div');
+    cache.id = 'page-cache';
+    const page = document.createElement('div');
+    page.id = 'page-settings';
+    cache.appendChild(page);
+    document.body.appendChild(cache);
+    const { ai } = makeAi(vi.fn(async () => undefined));
+    wrapper = mount(CscPanel, {
+      props: { ai, openGitlabTab: vi.fn() },
+      attachTo: page,
+    });
+    await flushPromises();
+    expect(agentMock.load).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('settings-activate'));
+    await flushPromises();
+    expect(agentMock.load).toHaveBeenCalledTimes(1);
   });
 
   it('用户编辑 CSC 表单后，配置刷新不覆盖未保存输入', async () => {

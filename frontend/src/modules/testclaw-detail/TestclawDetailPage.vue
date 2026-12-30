@@ -130,6 +130,8 @@ const BUCKET_COLORS: Record<string, string> = {
 };
 
 const tableHost = ref<HTMLElement | null>(null);
+/** 详情页被激活时才挂载 SmartTable，避免页面缓存里未激活的隐藏实例 8 秒后报「表格配置未就绪」 */
+const tableMounted = ref(false);
 const resultId = ref('');
 const detail = shallowRef<TcRec | null>(null);
 const anomalies = shallowRef<TcRec[]>([]);
@@ -1107,6 +1109,7 @@ function resetState(): void {
 
 function activate(): void {
   active = true;
+  tableMounted.value = true;
   resetState();
   const params = window.getPageParams?.('testclaw-detail') || {};
   const id = asStr(params.id);
@@ -1124,6 +1127,7 @@ function activate(): void {
 function deactivate(): void {
   active = false;
   resetState();
+  tableMounted.value = false;
   resultId.value = '';
 }
 
@@ -1163,6 +1167,7 @@ onBeforeUnmount(() => {
   unbindContainerListener();
   uninstallBridges();
   active = false;
+  tableMounted.value = false;
   resetState();
   resultId.value = '';
 });
@@ -1348,7 +1353,7 @@ defineExpose({ activate, deactivate, refresh });
         <NButton size="small" @click="refresh">重试</NButton>
       </div>
       <div id="tc-detail-groups"></div>
-      <dfx-smart-table ref="tableHost"></dfx-smart-table>
+      <dfx-smart-table v-if="tableMounted" ref="tableHost"></dfx-smart-table>
     </div>
 
     <TestclawAnomalyModal

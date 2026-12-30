@@ -166,8 +166,9 @@ app.use(express.static(WEB_UI_PATH, {
 // monitor 模块提前加载，供 env_health 初始化和路由注册共用
 const monitorModule = require('./modules/monitor');
 
-// 初始化数据库
-externalService.opsDb.initDatabase()
+// 初始化数据库。独立迁移模式只检查连接，不在 API 启动时写入 schema。
+const ensureSchemaOnStartup = process.env.OPS_AUTO_MIGRATE !== '0';
+externalService.opsDb.initDatabase({ ensureSchema: ensureSchemaOnStartup })
   .then(async () => {
     log.info(`数据库初始化完成 (${isDebug ? 'DEBUG模式' : '生产模式'})`);
     // 兼容现有默认行为。发布流程可先独立执行 `npm run migrate -- --env=debug`
@@ -183,11 +184,15 @@ externalService.opsDb.initDatabase()
     } else {
       log.info('[启动] OPS_AUTO_MIGRATE=0，跳过数据库迁移');
     }
-    // 启动环境健康检查（替代原 alertMonitor）
+    // 监控路由仍可访问健康检查模块，但后台定时任务只由 scheduler owner 启动。
     const envHealth = require('../export_service/env_health');
-    envHealth.start(externalService.opsDb, externalService.hardwareDb, monitorModule);
     monitorModule.setEnvHealthModule(envHealth);
-    log.info('[启动] 环境健康检查已启动');
+    if (schedulerOwner) {
+      envHealth.start(externalService.opsDb, externalService.hardwareDb, monitorModule);
+      log.info('[启动] 环境健康检查已启动');
+    } else {
+      log.info('[启动] 独立 worker 接管环境健康检查');
+    }
   })
   .catch(err => {
     log.error('数据库初始化失败:', err.message);

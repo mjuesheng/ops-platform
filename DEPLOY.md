@@ -398,7 +398,7 @@ node Service/api_server/server.js
 ### 6.2 启动独立任务 worker
 
 生产部署推荐使用 `deploy/ops-platform-worker.service.example` 启动后台任务 worker，并为 API 设置
-`OPS_SCHEDULER_MODE=external`。API 进程在 external 模式下不启动定时任务，worker 负责通用任务检查、巡检看门狗、批次回收、日志清理和领域定时任务。
+`OPS_SCHEDULER_MODE=external` 和 `OPS_AUTO_MIGRATE=0`。API 进程在 external 模式下不启动后台任务，也不写入 schema。worker 负责环境健康检查、升级任务恢复与清理、通用任务检查、巡检看门狗、批次回收、日志清理和其他领域定时任务。
 
 ```bash
 OPS_AUTO_MIGRATE=0 OPS_SCHEDULER_MODE=external node Service/api_server/server.js

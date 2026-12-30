@@ -26,3 +26,15 @@
 - 应用回滚使用后续提交恢复本次文件，不重写 Git 历史。
 - 将 API 的 `OPS_SCHEDULER_MODE` 移除或改回默认，并停止独立 worker，即可恢复 API 内嵌调度。
 - 若 worker 已启动，先发送 `SIGTERM`，确认任务停止日志后再回滚应用版本。
+
+## 审查修复
+
+- 将环境健康检查和升级任务恢复、清理纳入 scheduler owner，API external 模式不再启动这些后台任务。
+- 为环境健康检查和升级模块增加停止接口，worker 退出时释放定时器。
+- `OPS_AUTO_MIGRATE=0` 现在只检查数据库连接，不执行 `schema.sql`，避免独立迁移与 API 启动并发写表。
+
+## 追加验证
+
+- `node --check` 覆盖本次修改的 JavaScript 文件。
+- `node --test tests/worker-role.node.cjs tests/scheduler-runtime.node.cjs`。
+- 真实数据库和升级任务未在本地环境执行，保留为测试环境验收项。

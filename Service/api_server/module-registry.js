@@ -26,7 +26,7 @@ function initializeModules({ dfxPlatform, opsDbPool, hardwareDbPool, externalSer
   const systemSettingsRouter = systemSettingsModule.router;
   const analysisSuiteModule = dfxPlatform.analysis_suite.init(opsDbPool);
   const analysisSuiteRouter = analysisSuiteModule.router;
-  const upgradeRouter = dfxPlatform.upgrade.init(opsDbPool, externalService);
+  const upgradeRouter = dfxPlatform.upgrade.init(opsDbPool, externalService, { schedulerOwner });
   const testclawRouter = dfxPlatform.testclaw.init(opsDbPool, hardwareDbPool, config);
   const experienceDraftRouter = dfxPlatform.experience_draft.init(opsDbPool, log);
   const productKnowledgeRouter = dfxPlatform.product_knowledge.init(opsDbPool, log);

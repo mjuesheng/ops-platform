@@ -26,6 +26,7 @@ const upgradeUserAction = new Map(); // recordId -> { action, timestamp }
 const upgradeGitlabTokens = new Map(); // recordId -> gitlabToken
 let pool = null;
 let externalService = null;
+let pendingCleanupTimer = null;
 
 // ==================== 常量 ====================
 const UPGRADE_STATUS = {
@@ -56,7 +57,7 @@ function getUpgradeLogDir() {
 }
 
 // ==================== 初始化 ====================
-function init(dbPool, extService) {
+function init(dbPool, extService, { schedulerOwner = true } = {}) {
   pool = dbPool;
   externalService = extService;
 
@@ -66,16 +67,28 @@ function init(dbPool, extService) {
     log.warn(`[启动] 升级包目录不存在（挂载失败？），已创建: ${UPGRADE_BASE_DIR}`);
   }
 
-  // 服务启动时恢复挂起的升级任务
-  resumePendingUpgrades().catch(err => log.error('[启动] 恢复挂起升级任务失败:', err?.message || String(err)));
+  if (schedulerOwner) {
+    // 服务启动时恢复挂起的升级任务
+    resumePendingUpgrades().catch(err => log.error('[启动] 恢复挂起升级任务失败:', err?.message || String(err)));
 
-  // 定时清理挂起的升级任务（每 5 分钟检查一次）
-  setInterval(() => {
-    cleanupPendingUpgrades().catch(err => log.error('[清理] 清理挂起升级任务失败:', err?.message || String(err)));
-  }, 5 * 60 * 1000);
-  log.info('[定时任务] 挂起升级清理已启动');
+    // 定时清理挂起的升级任务（每 5 分钟检查一次）
+    if (pendingCleanupTimer) clearInterval(pendingCleanupTimer);
+    pendingCleanupTimer = setInterval(() => {
+      cleanupPendingUpgrades().catch(err => log.error('[清理] 清理挂起升级任务失败:', err?.message || String(err)));
+    }, 5 * 60 * 1000);
+    log.info('[定时任务] 挂起升级清理已启动');
+  } else {
+    if (pendingCleanupTimer) clearInterval(pendingCleanupTimer);
+    pendingCleanupTimer = null;
+    log.info('[启动] 外部 worker 负责恢复和清理挂起升级任务');
+  }
 
   return router;
+}
+
+function stop() {
+  if (pendingCleanupTimer) clearInterval(pendingCleanupTimer);
+  pendingCleanupTimer = null;
 }
 
 // ==================== 工具函数 ====================
@@ -1075,6 +1088,7 @@ function cancelManagedHci(id) {
 // ==================== 导出 ====================
 module.exports = {
   init,
+  stop,
   router,
   launchManagedHci,
   cancelManagedHci,

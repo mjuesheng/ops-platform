@@ -34,11 +34,25 @@ const pool = mysql.createPool({
  * 初始化数据库（创建数据库和表结构）
  * 根据 debug 模式选择初始化的数据库
  */
-async function initDatabase() {
+async function initDatabase({ ensureSchema = true } = {}) {
   const logPrefix = '[数据库初始化]';
   console.log(`${logPrefix} 开始初始化数据库: ${dbConfig.database}`);
 
   try {
+    if (!ensureSchema) {
+      const conn = await mysql.createConnection({
+        host: dbConfig.host,
+        port: dbConfig.port || 3306,
+        user: dbConfig.user,
+        password: dbConfig.password,
+        database: dbConfig.database
+      });
+      await conn.query('SELECT 1');
+      await conn.end();
+      console.log(`${logPrefix} 连接检查完成（跳过 schema 初始化）`);
+      return;
+    }
+
     // 先连接到MySQL服务器（不指定数据库）
     const conn = await mysql.createConnection({
       host: dbConfig.host,

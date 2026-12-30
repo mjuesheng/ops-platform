@@ -9,6 +9,7 @@ WorkingDirectory=/opt/ops-platform
 EnvironmentFile=-/etc/ops-platform/ops-platform.env
 # 生产部署由独立 worker 承担定时任务，避免 API 多实例重复执行。
 Environment=OPS_SCHEDULER_MODE=external
+Environment=OPS_AUTO_MIGRATE=0
 ExecStart=/usr/bin/node Service/api_server/server.js
 Restart=on-failure
 RestartSec=5

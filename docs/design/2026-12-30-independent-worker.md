@@ -11,7 +11,7 @@
 | 进程 | 配置 | 职责 |
 |---|---|---|
 | API | `OPS_SCHEDULER_MODE=external` | 提供 HTTP/WebSocket，不启动定时任务和挂起任务恢复 |
-| Worker | `OPS_PROCESS_ROLE=worker` | 启动 `scheduler-runtime`、通用任务检查、看门狗、批次回收、日志清理，以及三个独立领域定时器 |
+| Worker | `OPS_PROCESS_ROLE=worker` | 启动 `scheduler-runtime`、环境健康检查、升级任务恢复与清理、通用任务检查、看门狗、批次回收、日志清理，以及三个独立领域定时器 |
 | 测试实例 | `OPS_DISABLE_SCHEDULER=1` | API 和 worker 均不执行后台任务 |
 
 默认不设置 `OPS_SCHEDULER_MODE` 时，API 仍保持原有内嵌调度行为，便于兼容现有启动方式和回滚。
@@ -24,6 +24,7 @@ worker 复用以下现有任务入口：
 - `Service/dfx_platform/permission_auto_approve.js`。
 - `Service/dfx_platform/session_cleanup.js`。
 - `Service/dfx_platform/workspace_auto_update.js`。
+- `Service/export_service/env_health.js` 和 `Service/dfx_platform/upgrade.js` 的恢复、清理任务。
 - `Service/dfx_platform/ops.js` 中挂起采集和巡检恢复，以及 `checkScheduledTasks` 触发的采集、巡检、流水线、资源泄露、MySQL 监控、环境探活和问题同步任务。
 
 API 在 external 模式下不再初始化这些定时器。路由模块仍正常初始化，因此接口行为和路径保持兼容。
@@ -41,7 +42,7 @@ OPS_AUTO_MIGRATE=0 OPS_SCHEDULER_MODE=external npm start
 OPS_AUTO_MIGRATE=0 OPS_PROCESS_ROLE=worker npm run worker
 ```
 
-worker 收到 `SIGTERM` 或 `SIGINT` 时按顺序停止 scheduler、领域定时器和数据库连接池。启动失败会记录错误并以非零状态退出，交由 systemd 重启策略处理。
+worker 收到 `SIGTERM` 或 `SIGINT` 时按顺序停止 scheduler、环境健康检查、升级清理、领域定时器和数据库连接池。启动失败会记录错误并以非零状态退出，交由 systemd 重启策略处理。
 
 ## 5. 部署和回滚
 

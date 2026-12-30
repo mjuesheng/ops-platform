@@ -18,6 +18,7 @@ const logger = require('../utils/logger');
 const log = logger.createLogger('worker');
 const dfxPlatform = require('../dfx_platform');
 const externalService = require('../export_service');
+const monitorModule = require('../api_server/modules/monitor');
 const { createScheduler } = require('../api_server/scheduler-runtime');
 const { shouldRunScheduler } = require('./process-role');
 
@@ -33,6 +34,8 @@ async function shutdown(signal = 'shutdown') {
   shuttingDown = true;
   log.info(`[worker] 收到 ${signal}，开始停止任务和数据库连接`);
   scheduler?.stop();
+  externalService.envHealth.stop();
+  dfxPlatform.upgrade.stop();
   dfxPlatform.permission_auto_approve.stop();
   dfxPlatform.session_cleanup.stop();
   dfxPlatform.workspace_auto_update.stop();
@@ -59,6 +62,10 @@ async function startWorker() {
   void opsRouter;
 
   const logDb = externalService.opsDb.pool;
+  monitorModule.init(logDb, externalService.hardwareDb.pool);
+  monitorModule.setEnvHealthModule(externalService.envHealth);
+  externalService.envHealth.start(logDb, externalService.hardwareDb, monitorModule);
+  dfxPlatform.upgrade.init(logDb, externalService, { schedulerOwner: true });
   dfxPlatform.permission_auto_approve.init(logDb, log);
   dfxPlatform.session_cleanup.init(logDb, log);
   dfxPlatform.workspace_auto_update.init(logDb, log);

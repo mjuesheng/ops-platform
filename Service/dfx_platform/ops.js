@@ -17,7 +17,6 @@ const log = logger.createLogger('ops');
 const config = require('../../config');
 const { executeInspection, updateInspectionResult } = require('../export_service/run_inspection');
 const pipeline = require('./pipeline');
-const upgrade = require('./upgrade');
 const { parseVersion } = require('../utils/version');
 const { formatLocalDate } = require('../utils/date');
 const { formatMySqlError } = require('../utils/db');
@@ -269,9 +268,6 @@ function init(dbPool, hwDbPool, extService, { schedulerOwner = true } = {}) {
   } else {
     log.info('[启动] 外部 worker 负责恢复挂起的采集和巡检任务');
   }
-
-  // 初始化升级模块
-  upgrade.init(pool, externalService);
 
   // 服务启动时同步巡检项配置
   syncInspectionItemsFromConfig().catch(err => log.error('[启动] 巡检项同步失败:', err?.message || String(err)));

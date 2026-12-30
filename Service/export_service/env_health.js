@@ -37,6 +37,7 @@ const PING_TIMEOUT = 2000; // 2 秒
 
 // 定时器
 let healthCheckTimer = null;
+let healthCheckStartupTimer = null;
 let healthCheckIntervalMs = 5 * 60 * 1000;
 
 // ========== SSH 退避机制 ==========
@@ -608,6 +609,10 @@ function resetSshBackoff(nodeIp) {
 // ========== 启动 ==========
 
 function start(db, hwDb, monModule) {
+    if (healthCheckTimer || healthCheckStartupTimer) {
+        log.info('[环境健康] 已经启动，跳过重复初始化');
+        return;
+    }
     opsDb = db;
     hardwareDb = hwDb;
     monitorModule = monModule;
@@ -625,15 +630,25 @@ function start(db, hwDb, monModule) {
     healthCheckIntervalMs = intervalMinutes * 60 * 1000;
 
     // 重启后立即触发首轮检查，避免重启后要等一个周期才开始
-    setTimeout(doEnvHealthCheck, 3000);
+    healthCheckStartupTimer = setTimeout(() => {
+        healthCheckStartupTimer = null;
+        void doEnvHealthCheck();
+    }, 3000);
     healthCheckTimer = setInterval(doEnvHealthCheck, healthCheckIntervalMs);
     log.info(`[环境健康] 已启动（每 ${intervalMinutes} 分钟，重启后 3s 触发首轮）`);
+}
 
-
+function stop() {
+    if (healthCheckStartupTimer) clearTimeout(healthCheckStartupTimer);
+    if (healthCheckTimer) clearInterval(healthCheckTimer);
+    healthCheckStartupTimer = null;
+    healthCheckTimer = null;
+    log.info('[环境健康] 已停止');
 }
 
 module.exports = {
     start,
+    stop,
     doEnvHealthCheck,
     getSshBackoffStatus,
     resetSshBackoff,

@@ -1146,17 +1146,17 @@ defineExpose({ refresh });
 <style>
 /* 暗色主题下 naive-ui 输入控件默认边框透明，按 AGENTS.md §11.1 重置（仅限本页签） */
 #page-ops .aic-root :is(.n-input, .n-input-number, .n-base-selection) {
-  --n-border: 1px solid var(--input-border);
-  --n-border-hover: 1px solid var(--input-border-hover);
-  --n-border-focus: 1px solid var(--primary);
-  --n-border-active: 1px solid var(--primary);
-  --n-border-disabled: 1px solid var(--input-border);
+  --n-border: 1px solid var(--input-border) !important;
+  --n-border-hover: 1px solid var(--input-border-hover) !important;
+  --n-border-focus: 1px solid var(--primary) !important;
+  --n-border-active: 1px solid var(--primary) !important;
+  --n-border-disabled: 1px solid var(--input-border) !important;
 }
 
 :root:not([data-theme='light']) #page-ops .aic-root :is(.n-input, .n-input-number, .n-base-selection) {
-  --n-color: var(--surface-2);
-  --n-color-hover: var(--surface-2);
-  --n-color-focus: var(--surface-2);
+  --n-color: var(--surface-2) !important;
+  --n-color-hover: var(--surface-2) !important;
+  --n-color-focus: var(--surface-2) !important;
 }
 
 #page-ops .aic-root .n-input input:focus-visible {

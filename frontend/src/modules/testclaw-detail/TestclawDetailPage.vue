@@ -59,6 +59,7 @@ import {
   tcRenderCellHtml,
   tcRenderCheckboxCellHtml,
   tcRenderOpsCellHtml,
+  tcResetSmartTableHost,
   tcRerunMissingIdText,
   tcRerunSuccessToast,
   tcReviewBarVm,
@@ -1099,7 +1100,7 @@ function resetState(): void {
   tableState.value = 'idle';
   tableError.value = '';
   const host = tableHost.value as TcTableHost | null;
-  if (host) host.table = null;
+  tcResetSmartTableHost(host);
   const container = document.getElementById('tc-detail-groups');
   if (container) container.innerHTML = '';
 }

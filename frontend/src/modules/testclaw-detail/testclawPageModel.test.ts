@@ -61,6 +61,7 @@ import {
   tcRenderDispositionCell,
   tcRenderOpsCellHtml,
   tcRenderStatusCell,
+  tcResetSmartTableHost,
   tcRerunLabels,
   tcRerunMissingIdText,
   tcRerunMode,
@@ -974,5 +975,23 @@ describe('渲染分支整合回归', () => {
     );
     expect(html).toContain('✍️ 给指示');
     expect(html).toContain('✋');
+  });
+});
+
+describe('详情表格宿主重置', () => {
+  it('进入详情页前清空旧 options 并触发重建，避免残留过期报错', () => {
+    let called = 0;
+    const host = { table: {} as unknown, options: { columns: [{ key: 'x' }] }, dfxRefresh: () => { called += 1; } };
+    tcResetSmartTableHost(host);
+    expect(host.table).toBeNull();
+    expect(host.options).toBeUndefined();
+    expect(called).toBe(1);
+  });
+
+  it('宿主不存在或无刷新函数时不抛错', () => {
+    expect(() => tcResetSmartTableHost(null)).not.toThrow();
+    const host: { table?: unknown; options?: Record<string, unknown> } = { table: {} };
+    expect(() => tcResetSmartTableHost(host)).not.toThrow();
+    expect(host.table).toBeNull();
   });
 });

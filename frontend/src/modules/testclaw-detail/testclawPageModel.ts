@@ -1423,3 +1423,20 @@ export function tcApiFailText(data: unknown, fallback: string): string {
   const reason = tcApiReason(data);
   return reason && reason !== msg ? `${msg}：${reason}` : msg || fallback;
 }
+
+// ============== 详情表格宿主重置 ==============
+
+/** 隐藏期间 SmartTable 的等待计时器可能已写入过期「表格配置未就绪」报错；
+ *  进入详情页前清空宿主旧 options 并触发重建，让 SmartTable 重新等待本次渲染。 */
+export interface TcSmartTableHostLike {
+  table?: unknown;
+  options?: Record<string, unknown>;
+  dfxRefresh?: () => void;
+}
+
+export function tcResetSmartTableHost(host: TcSmartTableHostLike | null | undefined): void {
+  if (!host) return;
+  host.table = null;
+  host.options = undefined;
+  if (typeof host.dfxRefresh === 'function') host.dfxRefresh();
+}

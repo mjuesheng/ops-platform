@@ -1,7 +1,7 @@
 # 非安全优化未完成项清单
 
-> 清单基线：本地提交 `a657629`。
-> 远端状态：`origin/main` 仍为 `61d5770`，本地优化提交尚未推送。
+> 代码复核基线：已推送提交 `c3233a2`。
+> 当前清单记录非安全优化中仍未完成或未验证的项目。文档校正提交不改变本清单的代码基线。
 > 范围说明：第六部分安全专项按用户指令排除，不作为本清单的待执行任务。
 
 ## 执行规则
@@ -17,7 +17,7 @@
 
 - 状态：阻塞
 - 依据：`database/migrations/20261229_223500_pipeline_sync_job.sql`
-- 阻塞原因：当前环境缺少 `mysql2/promise`，未连接测试数据库。
+- 阻塞原因：当前工作区未安装完整依赖，无法加载 `mysql2/promise`，且未连接测试数据库。
 - 下一步：安装项目依赖，执行 `npm run migrate -- --env=debug --status`，再执行迁移。
 - 验收标准：
   - `pipeline_sync_job` 表和索引创建成功
@@ -32,7 +32,7 @@
 
 - 状态：阻塞
 - 依据：`frontend/vite.config.mjs`、`scripts/check_console_assets.js`
-- 阻塞原因：当前环境缺少 `vite`、`vue-tsc`、`pinia`、`vitest` 等完整依赖。
+- 阻塞原因：当前工作区缺少 `vite`、`vue-tsc`、`pinia`、`vitest` 等完整前端依赖，源码与入库产物也尚未完成一次构建闭环。
 - 下一步：恢复 root 和 frontend 依赖，执行以下命令。
 
 ```bash
@@ -56,7 +56,7 @@ npm run test:assets
 ### PENDING-03 完整测试套件
 
 - 状态：阻塞
-- 阻塞原因：root 缺少 Jest，frontend 缺少 Vitest 及相关依赖。
+- 阻塞原因：root 缺少 Jest，frontend 缺少 Vitest 及相关依赖。当前 `npm run test:node` 共 42 个测试，30 个通过，12 个因 `express`、`js-yaml` 等模块缺失而失败。
 - 下一步：完成 PENDING-02 后执行以下测试。
 
 ```bash
@@ -161,3 +161,9 @@ npm run test:e2e
 
 第六部分安全专项不在本清单执行范围，包括敏感配置迁移、CORS、Cookie、CSRF、
 密码返回移除、权限审计和内联事件注入修复。
+
+## 本次文档校正
+
+- 更新架构报告和本清单的代码复核基线，移除已推送状态的过期描述。
+- 修正 systemd 模板、OpenAPI 文件和前端构建校验的现状描述。
+- 记录当前依赖缺失、前端产物缺少 `.build-meta.json` 以及 Node 测试的实际结果。

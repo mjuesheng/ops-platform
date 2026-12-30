@@ -5,10 +5,10 @@
 - 仓库：`https://github.com/mjuesheng/ops-platform.git`
 - 本地目录：`/Users/shengjue/Documents/projects/ops-platform`
 - 分析分支：`main`
-- 复评基线：`origin/main@61d5770c9a9e2c272e4e041983e68e1b02f60933`
-- 本轮实现：在上述基线之上修复第一章节流水线功能问题，提交前会重新记录最终提交号。
+- 代码复评基线：`main@c3233a2009356b322b93c8269d8c5e13bd10ce61`
+- 本次文档校正基于已推送的非安全优化提交，业务代码不在本次修改范围内。
 - 证据格式：`相对路径:起始行-结束行`
-- 本报告随本轮代码修复同步更新，业务代码、迁移、测试和文档均有变更。
+- 本报告记录代码复评基线和已完成的非安全优化，当前提交只校正报告与未完成清单的版本、路径和验证状态。
 - 本轮安全问题按用户要求暂缓处理，密码、开放 CORS 等内容保留为第二章节待办，不作为本次修复范围。
 
 ## 2. 项目定位与核心功能
@@ -30,7 +30,7 @@ Ops Platform 是面向 HCI、SCP、ACG 等测试环境的综合运维平台。RE
 - MySQL 连接池和迁移，见 `Service/export_service/platform_db.js:16-31`、`database/migrate.js:149-180`。
 - SSH 远程执行使用 `ssh2`，见 `Service/export_service/inspection_service.js:19-65`。
 - HTTP、WebSocket、YAML、压缩、上传等依赖见 `package.json:23-44`。
-- 定时任务主要使用进程内 `setInterval`，见 `Service/api_server/server.js:390-464`。
+- 定时任务运行器位于 API 进程内，见 `Service/api_server/scheduler-runtime.js:26-124`、`Service/api_server/server.js:331-353`；部分领域模块仍自行创建定时器。
 
 ### 前端
 
@@ -157,9 +157,10 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 
 `frontend/package.json:6-12` 提供构建和测试命令，Vite 将输出写入 `Web_UI/console-assets`，见 `frontend/vite.config.mjs:5-20`。后端通过 Express 静态文件服务暴露 `Web_UI`，见 `Service/api_server/server.js:132-153`。
 
-### 未发现的部署文件
+### 部署文件现状
 
-当前快照未发现 `Dockerfile`、`docker-compose.yml`、Kubernetes manifests、PM2 配置或 `deploy` 目录下的 systemd 主服务文件。`DEPLOY.md:390-399` 和 `DEPLOY.md:579-580` 引用了 `deploy/dfx-ops-console.service`，但该路径在仓库中不存在，属于文档与代码快照不一致。
+当前快照未发现 `Dockerfile`、`docker-compose.yml`、Kubernetes manifests 或 PM2 配置。仓库已提供 systemd 示例模板
+`deploy/ops-platform.service.example:1-15`，部署指南在 `DEPLOY.md:391-417` 说明了复制、改名和启动方式。实际 unit 名称由部署方决定，文档中的 `dfx-ops-console` 是现有部署约定，不代表仓库内存在同名 unit 文件。
 
 ## 8. 设计亮点
 
@@ -183,7 +184,7 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 | **P1** | SSH 远程执行位于 API 业务进程，见 `Service/export_service/inspection_service.js:30-64`。升级、监控安装和巡检都依赖同步的网络任务模型。 | 提升 API 并发和故障隔离 | 巡检、升级、监控安装 | 引入 worker 后需要处理任务状态迁移 |
 | **P2** | 页面主体已迁入 Vue，但应用壳仍通过 `Web_UI/app.html` 的页面宿主和 `LegacyWidgets.vue` 的 Teleport 桥接旧 DOM 生命周期，见 `Web_UI/app.html:69-181`、`frontend/src/components/LegacyWidgets.vue:145-191`。 | 降低双重维护和迁移复杂度 | 全部 Web UI | 需要逐步收口页面宿主和桥接协议 |
 | **P2** | 硬件适配层保留大量旧字段和旧状态映射，见 `Service/export_service/hardware_db.js:14-19` 和 `Service/export_service/hardware_adapter.js:8-19`。 | 逐步统一领域模型 | 环境、监控和巡检 | 需要定义新旧契约切换周期 |
-| **P2** | 未发现 OpenAPI/Swagger 机器可读规范，发现的是 Markdown API 文档，例如 `docs/api/README.md` 和 `docs/api/monitor.md`。 | 支持契约校验和客户端生成 | API 消费者和测试 | 初始整理成本较高 |
+| **P2** | 已有 `docs/api/openapi.json`，但当前只覆盖健康检查和 3 个流水线核心路径，共 4 个路径，不能代表完整 API 契约。 | 扩大机器可读契约覆盖范围并接入生成或回归校验 | API 消费者和测试 | 需要维护现有 Markdown 文档与 OpenAPI 的一致性 |
 | **P2** | `package.json:23-39` 未发现 Redis、Kafka、RabbitMQ、BullMQ 等消息队列依赖，长任务主要依赖数据库状态和进程内定时器。 | 改善任务重试、限流和水平扩展 | AI、采集、升级、审核 | 增加队列组件会提高部署复杂度 |
 | **P2** | 部署文档引用缺失的 systemd 文件，见 `DEPLOY.md:390-399`，仓库中未发现 `deploy` 目录。 | 防止部署文档误导 | 发布和运维 | 需要补齐文件或修正文档 |
 
@@ -200,9 +201,9 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 ## 10. 明确未发现或未验证内容
 
 - 未发现 Docker、Compose、Kubernetes 部署定义。
-- 未发现仓库中实际存在的 systemd 主服务文件。
+- 已发现 `deploy/ops-platform.service.example`，它是 systemd 示例模板，不是已安装的主服务文件。
 - 未发现应用级 Redis、Kafka、RabbitMQ 或 BullMQ 依赖。
-- 未发现 OpenAPI/Swagger 机器可读接口规范。
+- 已发现 `docs/api/openapi.json`，当前只覆盖健康检查和 3 个流水线核心路径，共 4 个路径；完整接口仍以模块文档和清单为准。
 - 未连接真实 MySQL、GitLab、硬件平台、Prometheus、OpenClaw 或 CSC，因此未验证真实运行时性能、数据一致性和外部接口可用性。
 - 未安装依赖、未执行完整测试套件、未执行生产部署。
 - 性能瓶颈和扩展性判断基于静态代码、配置、模块规模和调用关系，不能替代压测结论。
@@ -211,7 +212,7 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 
 ### 11.1 版本与迁移状态
 
-- 当前本地分支已与 `origin/main` 同步到 `61d5770`，并在此基础上执行了非安全专项优化计划。
+- 当前 `main` 已包含并推送非安全专项优化提交 `c3233a2`。本次复核只更新文档状态，不改变业务代码。
 - `Web_UI/pages/batch-ops.js`、`detail-actions.js`、`inspection-detail.js`、`log-detail.js`、`ops.js`、`testclaw-detail.js` 等旧页面脚本已从仓库删除。页面入口保留在 `Web_UI/app.html:69-181`，由 `frontend/src/components/LegacyWidgets.vue:145-191` 分发到 Vue 组件。
 - 路由由 `frontend/src/app/router.ts:29-60` 创建，旧页面名从 `window.legacyConsole.names` 动态注册。`Web_UI/common/nav.js:205-228` 仍承担页面宿主移动和进入/离开事件派发，因此目前属于 Vue 页面与兼容桥并存的过渡架构。
 
@@ -223,7 +224,7 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 | **P1** | 全局 CORS 仍为开放配置，见 `Service/api_server/server.js:72-77`。用户信息 Cookie 使用 `httpOnly: false`，见 `Service/api_server/modules/auth.js:225-235`。 | 按部署域名设置允许来源，启用 `HttpOnly`、`Secure` 和合适的 `SameSite`，前端需要展示的信息改由受控接口返回。 | 降低跨站读取和跨站请求风险。 | 登录会话和全部 API | 需要核对测试环境子路径、OAuth 回调和跨域调用方。 |
 | **P2** | AI 运维详情操作列把 `action.id` 插入内联 `onclick`，只做 HTML 转义，见 `frontend/src/modules/testclaw-detail/testclawPageModel.ts:741-747`。HTML 转义不能阻止 JavaScript 语法注入，若服务端返回非数值字符串会形成 DOM XSS。 | 使用 Vue 事件绑定或事件委托传递 `dataset` 值。若必须生成字符串，应使用 JavaScript 字符串序列化并拒绝不符合 ID 格式的值。 | 消除数据上下文混用造成的脚本注入风险。 | AI 运维详情表格和异常详情弹窗 | 改动操作列渲染协议，需要补充回归测试。 |
 | **P2** | `LegacyWidgets` 在应用外壳启动时为页面宿主 Teleport 全部页面组件，见 `frontend/src/app/layout/AppShell.vue:285-296`、`frontend/src/components/LegacyWidgets.vue:145-168`。页面宿主本身全部常驻于 `#page-cache`，见 `Web_UI/app.html:69-181`。隐藏页面仍需创建组件树并保留监听器和响应式状态。 | 仅常驻通用桥接组件。页面组件按当前路由懒加载，离开页面时销毁或采用明确的 keep-alive 白名单。 | 降低首屏初始化成本、内存占用和隐藏页面副作用。 | 全部前端页面和路由切换 | 需要重新设计旧全局桥接的生命周期，回归范围较大。 |
-| **P2** | 产物校验器用文件修改时间判断构建新旧，见 `scripts/check_console_assets.js:159-170`。本地当前提交的源码树和清单哈希未报告差异，但 `npm run test:assets` 仍因产物与源码存在毫秒级时间顺序差异而失败。 | 以构建时记录的 Git tree hash 或提交号作为主要判据，文件时间只作为辅助信息。对全新检出和归档解压场景增加专门测试。 | 避免 CI 和发布流程因检出时间顺序产生误报。 | 前端构建、发布门禁和回滚核验 | 修改校验规则需要同步更新构建和发布脚本。 |
+| **P1** | 当前前端源码与入库产物未完成一次可验证的构建闭环。校验器按源码树哈希和 `.build-meta.json` 判断产物，见 `scripts/check_console_assets.js:90-131`；当前工作区缺少 `Web_UI/console-assets/.build-meta.json`，`node scripts/check_console_assets.js` 失败。 | 恢复前端依赖、重建产物并更新清单，确保源码修复能进入实际页面。 | 前端构建、发布门禁和页面功能 | 需要完整前端依赖，构建可能产生较大产物变更。 |
 
 ### 11.3 本地复评命令与结果
 
@@ -233,13 +234,13 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 | `npm run test:versions` | 通过 | 19 个脚本和样式引用的版本号一致。 |
 | `node --check Service/dfx_platform/ops.js`、`node --check Web_UI/common/nav.js`、`node --check Web_UI/common/api.js` | 通过 | 本次静态检查涉及的 JavaScript 语法有效。 |
 | `bash -n scripts/check_webui_anchors.sh` | 通过 | 锚点检查脚本语法有效。 |
-| `npm run test:assets` | 未通过 | 仅报告产物与源码的修改时间顺序问题，未报告源码树哈希或产物文件哈希差异。 |
-| `npm run test:ratchet` | 未完成 | 本地缺少 `node_modules/jest`，脚本无法收集 Jest 失败集。 |
-| `frontend` 的 `vue-tsc`、Vitest、完整 Jest 和 Playwright | 未完成 | 依赖安装受内部 npm 源不可达影响，临时复用的外部依赖目录仍缺少 `pinia`、`vitest` 等包，类型检查和构建在依赖解析阶段失败。未连接真实数据库、外部平台或测试服务。 |
+| `node scripts/check_console_assets.js` | 未通过 | `frontend/src` 已有源码变更，但 `Web_UI/console-assets/.build-meta.json` 缺失，前端产物闭环未完成。 |
+| `npm run test:node` | 部分通过 | 共 42 个测试，30 个通过，12 个因 `express`、`js-yaml` 等依赖缺失而失败。 |
+| `npm run test:ratchet`、完整 Jest、Vitest、vue-tsc 和 Playwright | 未完成 | 当前工作区未安装完整 root 和 frontend 依赖，无法完成完整测试套件。未连接真实数据库、外部平台或测试服务。 |
 
 ### 11.4 最新结论
 
-本次远端迁移已基本完成页面主体从旧脚本到 Vue 的收口，导航、页面宿主和 API 层仍保留较多兼容桥。当前最需要优先处理的是运维环境接口的明文凭据暴露和鉴权边界，其次是详情页内联事件的上下文转义问题。前端构建门禁的时间判断应在下一次发布前修正，否则会持续产生无法区分真实过期产物与新检出环境的红灯。
+本次远端迁移已基本完成页面主体从旧脚本到 Vue 的收口，导航、页面宿主和 API 层仍保留兼容桥。当前非安全范围内最需要优先处理的是前端产物构建闭环、完整依赖测试、数据库迁移验收和 API 进程内任务迁移。明文凭据、CORS、Cookie、CSRF、权限审计和内联事件注入仍按用户指令保留为后续安全专项。
 
 ### 11.5 本轮第一章节修复结果
 
@@ -273,7 +274,7 @@ WebSocket 注册见 `Service/api_server/server.js:378-382`，AI 会话模块位�
 | 前端兼容桥优化 | 业务页面改为 `defineAsyncComponent`，宿主协议暂时保留 | `frontend/src/components/LegacyWidgets.vue:65-104` |
 | 请求体限制配置化 | 普通 JSON、报告 JSON 和 URL 编码请求体分级限制 | `config/request_limits.yaml:1-10`、`Service/api_server/server.js:72-82` |
 | 前端产物校验稳定化 | Vite 写入 `.build-meta.json`，校验器使用源码树指纹，不再依赖 mtime | `frontend/vite.config.mjs:1-57`、`scripts/check_console_assets.js:103-190` |
-| 核心 API 机器可读契约 | 增加健康检查和流水线核心接口 OpenAPI JSON 及路由校验 | `docs/api/openapi.json`、`scripts/check_openapi_contract.js:1-55` |
+| 核心 API 机器可读契约 | 已增加健康检查和流水线核心接口 OpenAPI JSON 及路由校验，完整 API 仍未覆盖 | `docs/api/openapi.json`、`scripts/check_openapi_contract.js:1-55` |
 | 失效脚本清理 | 删除指向不存在文件的 `scheduler` 和 `inspect-scheduler` npm 脚本，增加脚本引用检查 | `package.json:5-25`、`scripts/check_package_scripts.js:1-28` |
 | 部署文档和 systemd 模板 | 完成文档校正和模板补充 | `deploy/ops-platform.service.example:1-15`、`DEPLOY.md:380-405` |
 

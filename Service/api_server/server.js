@@ -186,6 +186,7 @@ externalService.opsDb.initDatabase({ ensureSchema: ensureSchemaOnStartup })
     }
     // 监控路由仍可访问健康检查模块，但后台定时任务只由 scheduler owner 启动。
     const envHealth = require('../export_service/env_health');
+    envHealth.configure(externalService.opsDb, externalService.hardwareDb, monitorModule);
     monitorModule.setEnvHealthModule(envHealth);
     if (schedulerOwner) {
       envHealth.start(externalService.opsDb, externalService.hardwareDb, monitorModule);

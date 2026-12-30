@@ -608,14 +608,18 @@ function resetSshBackoff(nodeIp) {
 
 // ========== 启动 ==========
 
+function configure(db, hwDb, monModule) {
+    opsDb = db;
+    hardwareDb = hwDb;
+    monitorModule = monModule;
+}
+
 function start(db, hwDb, monModule) {
     if (healthCheckTimer || healthCheckStartupTimer) {
         log.info('[环境健康] 已经启动，跳过重复初始化');
         return;
     }
-    opsDb = db;
-    hardwareDb = hwDb;
-    monitorModule = monModule;
+    configure(db, hwDb, monModule);
 
     const monitorConfig = config.loadMonitorConfig();
     const healthCheckConfig = monitorConfig.health_check || {};
@@ -647,6 +651,7 @@ function stop() {
 }
 
 module.exports = {
+    configure,
     start,
     stop,
     doEnvHealthCheck,

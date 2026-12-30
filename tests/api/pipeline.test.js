@@ -9,6 +9,10 @@ jest.mock('../../Service/dfx_platform/pipeline', () => {
   const router = express.Router();
 
   router.get('/api/pipelines', (req, res) => res.json({ data: [] }));
+  router.get('/api/pipelines/sync-builds-progress', (req, res) => {
+    if (!req.query.job_id) return res.status(404).json({ success: false, error: '同步任务不存在或已无权访问' });
+    res.json({ success: true, data: { job_id: req.query.job_id, status: 'succeeded', running: false, total: 1, done: 1, errors: [], synced: { pipelines: 1, builds: 2, cases: 5, failures: 1 } } });
+  });
   router.get('/api/pipelines/:id', (req, res) => {
     if (req.params.id === '99999') return res.status(404).json({ error: '流水线不存在' });
     res.json({ data: {} });
@@ -35,10 +39,6 @@ jest.mock('../../Service/dfx_platform/pipeline', () => {
     if (ids.length > 50) return res.status(409).json({ success: false, reason: 'selection_too_large' });
     if (!ids.length) return res.status(409).json({ success: false, reason: 'empty_selection' });
     res.json({ success: true, started: true, total: ids.length, job_id: 'job-test-001' });
-  });
-  router.get('/api/pipelines/sync-builds-progress', (req, res) => {
-    if (!req.query.job_id) return res.status(404).json({ success: false, error: '同步任务不存在或已无权访问' });
-    res.json({ success: true, data: { job_id: req.query.job_id, status: 'succeeded', running: false, total: 1, done: 1, errors: [], synced: { pipelines: 1, builds: 2, cases: 5, failures: 1 } } });
   });
   router.get('/api/pipelines/:pipeline_id/spec-results', (req, res) => res.json({
     data: { build: { build_id: 'B1' }, summary: { total: 1, passed: 1, failed: 0, skipped: 0 }, specs: [{ spec_name: '规格一', result: 'passed' }] },

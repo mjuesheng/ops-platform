@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 
 vi.mock('naive-ui', async () => {
@@ -39,6 +39,7 @@ vi.mock('./SmartTable.vue', async () => {
 vi.mock('../modules/personnel/PersonnelPage.vue', async () => {
   const { defineComponent, h } = await import('vue');
   return {
+    __esModule: true,
     default: defineComponent({
       props: ['onOpenSuites'],
       setup: (props) => () =>
@@ -48,23 +49,23 @@ vi.mock('../modules/personnel/PersonnelPage.vue', async () => {
 });
 vi.mock('../modules/dashboard/DashboardPage.vue', async () => {
   const { defineComponent, h } = await import('vue');
-  return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-dashboard' }, '看板') }) };
+  return { __esModule: true, default: defineComponent({ setup: () => () => h('div', { class: 'mock-dashboard' }, '看板') }) };
 });
 vi.mock('../modules/special-check/SpecialCheckPage.vue', async () => {
   const { defineComponent, h } = await import('vue');
-  return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-special-check' }, '专项检查') }) };
+  return { __esModule: true, default: defineComponent({ setup: () => () => h('div', { class: 'mock-special-check' }, '专项检查') }) };
 });
 vi.mock('../modules/model-library/ModelLibraryPage.vue', async () => {
   const { defineComponent, h } = await import('vue');
-  return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-model-library' }, '模型库') }) };
+  return { __esModule: true, default: defineComponent({ setup: () => () => h('div', { class: 'mock-model-library' }, '模型库') }) };
 });
 vi.mock('../modules/knowledge-library/KnowledgeLibraryPage.vue', async () => {
   const { defineComponent, h } = await import('vue');
-  return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-knowledge-library' }, '知识库') }) };
+  return { __esModule: true, default: defineComponent({ setup: () => () => h('div', { class: 'mock-knowledge-library' }, '知识库') }) };
 });
 vi.mock('../modules/test-plan/TestPlanPage.vue', async () => {
   const { defineComponent, h } = await import('vue');
-  return { default: defineComponent({ setup: () => () => h('div', { class: 'mock-test-plan-page' }, 'DFX计划') }) };
+  return { __esModule: true, default: defineComponent({ setup: () => () => h('div', { class: 'mock-test-plan-page' }, 'DFX计划') }) };
 });
 
 import LegacyWidgets from './LegacyWidgets.vue';
@@ -132,6 +133,7 @@ describe('LegacyWidgets · 元素分发', () => {
     const w = mount(LegacyWidgets);
     await nextTick();
     await nextTick();
+    await flushPromises();
 
     expect(pagination.querySelector('.mock-pagination')).toBeTruthy();
     expect(personnel.querySelector('.mock-personnel')).toBeTruthy();
@@ -159,6 +161,7 @@ describe('LegacyWidgets · 元素分发', () => {
     const w = mount(LegacyWidgets);
     await nextTick();
     await nextTick();
+    await flushPromises();
 
     (personnel.querySelector('.mock-personnel') as HTMLElement).click();
     expect(go).toHaveBeenCalledWith('test-suite');
@@ -188,6 +191,7 @@ describe('LegacyWidgets · 元素分发', () => {
     const w = mount(LegacyWidgets);
     await nextTick();
     await nextTick();
+    await flushPromises();
 
     (personnel.querySelector('.mock-personnel') as HTMLElement).click();
     expect(switchPage).toHaveBeenCalledWith('test-suite');

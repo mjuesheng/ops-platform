@@ -64,6 +64,9 @@ export default defineConfig({
     rollupOptions: {
       input: fileURLToPath(new URL('./src/main.ts', import.meta.url)),
       output: {
+        // 单产物控制台：异步页面 chunk 若单独加载无版本号 query 的 console.js，
+        // 会被浏览器当成第二个 ES 模块执行入口并重新 mount，清空已挂载页面。
+        inlineDynamicImports: true,
         entryFileNames: 'console.js',
         assetFileNames: (asset) =>
           asset.names.some((n) => n.endsWith('.css'))

@@ -99,7 +99,11 @@ function collectMountedFiles() {
   }
 
   const serverFile = path.join(REPO_ROOT, 'Service', 'api_server', 'server.js');
-  const serverText = fs.readFileSync(serverFile, 'utf8');
+  // 路由装配已从 server.js 拆到 module-registry / route-registry，静态分析需合并检查
+  const serverText = [serverFile, path.join(path.dirname(serverFile), 'module-registry.js'), path.join(path.dirname(serverFile), 'route-registry.js')]
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n');
 
   // A
   for (const m of serverText.matchAll(/dfxPlatform\.(\w+)\.(?:init|router)\b/g)) {

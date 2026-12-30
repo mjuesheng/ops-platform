@@ -47,3 +47,16 @@ test('产物与源码哈希统一文本换行，非文本文件保持原始字�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('控制台产物保持单包，不再拆分异步页面 chunk', () => {
+  const root = path.resolve(__dirname, '..');
+  const assetsDir = path.join(root, 'Web_UI', 'console-assets');
+  const files = fs.readdirSync(assetsDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort();
+  assert.deepEqual(files, ['.build-meta.json', 'console.css', 'console.js']);
+  assert.equal(fs.existsSync(path.join(assetsDir, 'assets')), false);
+  const config = fs.readFileSync(path.join(root, 'frontend', 'vite.config.mjs'), 'utf8');
+  assert.match(config, /inlineDynamicImports:\s*true/);
+});

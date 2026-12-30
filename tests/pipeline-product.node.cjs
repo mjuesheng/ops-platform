@@ -87,8 +87,12 @@ test('跨产品批量目标、定时任务以及失效选择在原执行器调�
             timed_tasks:[{variables:[{name:'ENV_VERSION',value:'192.0.2.2'}]}]}),200);
         assert.equal(await run('POST','/api/pipelines/batch-edit',{pipeline_ids:[1],action:'update_timed_tasks',
             timed_tasks:[{variables:[{name:'ENV_VERSION',value:'192.0.2.4'}]}]}),409);
-        assert.equal(await run('POST','/api/pipelines/sync-builds-batch',{pipeline_ids:['alpha','beta']}),409);
-        assert.equal(await run('GET','/api/pipelines/beta/spec-results',{}),409);
+        // HCI 与 SCP 已合并为同一产品：alpha(HCI) 与 beta(SCP) 可以同批同步；
+        // 跨产品应使用独立的 acg-p。
+        assert.equal(await run('POST','/api/pipelines/sync-builds-batch',{pipeline_ids:['alpha','beta']}),200);
+        assert.equal(await run('GET','/api/pipelines/beta/spec-results',{}),200);
+        assert.equal(await run('POST','/api/pipelines/sync-builds-batch',{pipeline_ids:['alpha','acg-p']}),409);
+        assert.equal(await run('GET','/api/pipelines/acg-p/spec-results',{}),409);
         assert.equal(await run('POST','/api/pipelines/sync-builds-batch',{pipeline_ids:Array.from({length:51},(_,i)=>`p-${i}`)}),409);
         assert.equal(await run('PUT','/api/test-scenes/1',{}),200);
         assert.equal(await run('PUT','/api/test-scenes/6',{}),409);

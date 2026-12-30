@@ -68,7 +68,9 @@ const platformSession = require('./modules/platform-session');
 const { createScheduler } = require('./scheduler-runtime');
 const { registerRoutes } = require('./route-registry');
 const { initializeModules } = require('./module-registry');
+const { shouldRunScheduler } = require('../worker/process-role');
 const PORT = process.env.OPS_LISTEN_PORT || config.getApiPort();
+const schedulerOwner = shouldRunScheduler();
 
 log.info(`启动模式: ${isDebug ? 'DEBUG' : 'PRODUCTION'}, 端口: ${PORT}, 本机IP: ${config.getLocalIp()}`);
 
@@ -206,18 +208,21 @@ const moduleRegistry = initializeModules({
   log,
   monitorModule,
   platformTestRole,
+  schedulerOwner,
 });
 const { authRouter, handleOAuthCallback, registerAiWebSocket } = moduleRegistry;
 const { routers } = moduleRegistry;
 
-// 轮询最近活跃执行机的待审批权限并自动回复（shenma 起 codex 会覆盖免审批配置）
-dfxPlatform.permission_auto_approve.init(opsDbPool, log);
-// 定时清理超过保留天数的 csc-codex 运行时会话（config/session_cleanup.yaml）
-// 注意：这两个 init 会自建定时器，不受 OPS_DISABLE_SCHEDULER 约束；
-// 测试环境通过对应 yaml 的 enabled: false 关闭。
-dfxPlatform.session_cleanup.init(opsDbPool, log);
-// 定时把模板能力同步到已开启自动更新的执行机（config/workspace_auto_update.yaml）
-dfxPlatform.workspace_auto_update.init(opsDbPool, log);
+if (schedulerOwner) {
+  // 轮询最近活跃执行机的待审批权限并自动回复（shenma 起 codex 会覆盖免审批配置）
+  dfxPlatform.permission_auto_approve.init(opsDbPool, log);
+  // 定时清理超过保留天数的 csc-codex 运行时会话（config/session_cleanup.yaml）
+  dfxPlatform.session_cleanup.init(opsDbPool, log);
+  // 定时把模板能力同步到已开启自动更新的执行机（config/workspace_auto_update.yaml）
+  dfxPlatform.workspace_auto_update.init(opsDbPool, log);
+} else {
+  log.info('[启动] 独立 worker 接管定时任务，API 进程不启动任务定时器');
+}
 
 registerRoutes(app, {
   platformProducts,
@@ -336,6 +341,7 @@ const scheduler = createScheduler({
   cfg: config,
   logger,
   log,
+  disabled: !schedulerOwner,
 });
 
 const server = app.listen(PORT, process.env.OPS_LISTEN_HOST || (localTestAuth ? '127.0.0.1' : '0.0.0.0'), () => {

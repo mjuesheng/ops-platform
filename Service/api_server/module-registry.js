@@ -6,8 +6,8 @@
  * 该层只负责依赖组装，不注册 Express 路由，也不启动服务监听，便于启动入口
  * 逐步收缩为配置、基础设施和生命周期编排。
  */
-function initializeModules({ dfxPlatform, opsDbPool, hardwareDbPool, externalService, config, log, monitorModule, platformTestRole }) {
-  const opsRouter = dfxPlatform.ops.init(opsDbPool, hardwareDbPool, externalService);
+function initializeModules({ dfxPlatform, opsDbPool, hardwareDbPool, externalService, config, log, monitorModule, platformTestRole, schedulerOwner = true }) {
+  const opsRouter = dfxPlatform.ops.init(opsDbPool, hardwareDbPool, externalService, { schedulerOwner });
   const dashboardRouter = dfxPlatform.dashboard.init(opsDbPool, externalService);
   const envRouter = dfxPlatform.env.init(opsDbPool, hardwareDbPool, externalService);
   const resourcePoolRouter = dfxPlatform.resourcePool.init(opsDbPool, hardwareDbPool, externalService);

@@ -4,6 +4,7 @@
   "description": "dfx-ops-console",
   "scripts": {
     "start": "node Service/api_server/server.js",
+    "worker": "node Service/worker/worker.js",
     "collect-scheduler": "node Service/scheduler/collect_scheduler.js",
     "migrate": "node database/migrate.js",
     "test": "jest --no-coverage",

@@ -395,12 +395,24 @@ node database/migrate.js --env=prod
 node Service/api_server/server.js
 ```
 
-### 6.2 启动服务
+### 6.2 启动独立任务 worker
+
+生产部署推荐使用 `deploy/ops-platform-worker.service.example` 启动后台任务 worker，并为 API 设置
+`OPS_SCHEDULER_MODE=external`。API 进程在 external 模式下不启动定时任务，worker 负责通用任务检查、巡检看门狗、批次回收、日志清理和领域定时任务。
+
+```bash
+OPS_AUTO_MIGRATE=0 OPS_SCHEDULER_MODE=external node Service/api_server/server.js
+OPS_AUTO_MIGRATE=0 OPS_PROCESS_ROLE=worker node Service/worker/worker.js
+```
+
+同一环境只能选择一种调度模式。未设置 `OPS_SCHEDULER_MODE` 时 API 保留内嵌调度器，适合本地兼容启动。发布前应先执行独立数据库迁移，再启动 API 和 worker。
+
+### 6.3 启动服务
 
 复制并调整 unit 后执行 `daemon-reload`、`enable` 和 `start`。模板不会覆盖环境文件，
 数据库和外部服务参数仍由 `config/` 或 `EnvironmentFile` 提供。
 
-### 6.3 查看服务状态
+### 6.4 查看服务状态
 
 ```bash
 systemctl status dfx-ops-console

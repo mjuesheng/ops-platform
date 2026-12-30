@@ -240,7 +240,7 @@ function buildCoreSummary(coreFiles) {
 /**
  * 初始化模块（传入数据库连接池和外部服务）
  */
-function init(dbPool, hwDbPool, extService) {
+function init(dbPool, hwDbPool, extService, { schedulerOwner = true } = {}) {
   pool = dbPool;
   hardwarePool = hwDbPool;
   externalService = extService;
@@ -260,11 +260,15 @@ function init(dbPool, hwDbPool, extService) {
   // 注册经验库路由
   router.use(experience.router);
 
-  // 服务启动时恢复挂起的采集任务轮询
-  resumePendingCollectPolls().catch(err => log.error('[启动] 恢复挂起任务失败:', err?.message || String(err)));
+  if (schedulerOwner) {
+    // 服务启动时恢复挂起的采集任务轮询
+    resumePendingCollectPolls().catch(err => log.error('[启动] 恢复挂起任务失败:', err?.message || String(err)));
 
-  // 服务启动时恢复挂起的巡检任务
-  resumePendingInspectPolls().catch(err => log.error('[启动] 恢复挂起巡检任务失败:', err?.message || String(err)));
+    // 服务启动时恢复挂起的巡检任务
+    resumePendingInspectPolls().catch(err => log.error('[启动] 恢复挂起巡检任务失败:', err?.message || String(err)));
+  } else {
+    log.info('[启动] 外部 worker 负责恢复挂起的采集和巡检任务');
+  }
 
   // 初始化升级模块
   upgrade.init(pool, externalService);
@@ -272,8 +276,10 @@ function init(dbPool, hwDbPool, extService) {
   // 服务启动时同步巡检项配置
   syncInspectionItemsFromConfig().catch(err => log.error('[启动] 巡检项同步失败:', err?.message || String(err)));
 
-  // 服务启动时预加载 TestClaw cron 缓存，避免第一轮 checkScheduledTasks 因缓存为空而漏掉触发
-  loadTestClawCronCache().catch(err => log.error('[启动] 加载 TestClaw cron 缓存失败:', err?.message || String(err)));
+  if (schedulerOwner) {
+    // 服务启动时预加载 TestClaw cron 缓存，避免第一轮 checkScheduledTasks 因缓存为空而漏掉触发
+    loadTestClawCronCache().catch(err => log.error('[启动] 加载 TestClaw cron 缓存失败:', err?.message || String(err)));
+  }
 
   return router;
 }

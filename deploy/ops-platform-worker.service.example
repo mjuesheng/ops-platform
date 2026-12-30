@@ -1,0 +1,16 @@
+[Unit]
+Description=Ops Platform background task worker
+After=network.target
+
+[Service]
+Type=simple
+User=ops-platform
+WorkingDirectory=/opt/ops-platform
+EnvironmentFile=-/etc/ops-platform/ops-platform.env
+Environment=OPS_PROCESS_ROLE=worker
+ExecStart=/usr/bin/node Service/worker/worker.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
